@@ -1,12 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight, PackageCheck, PackageX, Phone, Store } from "lucide-react";
+import {
+  ChevronRight,
+  ImageOff,
+  PackageCheck,
+  PackageX,
+  Phone,
+  Store,
+} from "lucide-react";
 import CloudImage from "@/components/CloudImage";
 import AddToCartButton from "@/components/AddToCartButton";
 import { getProductBySlug, getVendorPublic } from "@/lib/server/catalog";
 import { Container } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
+import { photoTintFor } from "@/lib/photo-tint";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -56,8 +64,11 @@ export default async function ProductPage({ params }: Props) {
 
       <div className="grid gap-10 lg:grid-cols-2">
         <div className="flex flex-col gap-3">
+          {/* ფოტოს გარეშე აქ ცარიელი ჩარჩო რჩებოდა: სიმაღლე ნულამდე ეშვებოდა
+              და გვერდის ნახევარი უბრალოდ ქრებოდა. ახლა ბარათის იმავე ღია
+              ტონში ჩნდება, ანუ სლოტი ჩანს და გვერდი გატეხილი არ არის. */}
           <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-            {product.images[0] && (
+            {product.images[0] ? (
               <CloudImage
                 src={product.images[0]}
                 width={900}
@@ -67,6 +78,14 @@ export default async function ProductPage({ params }: Props) {
                 priority
                 className="aspect-square w-full object-cover"
               />
+            ) : (
+              <div
+                className={`flex aspect-square w-full items-center justify-center ${photoTintFor(
+                  product.id
+                )}`}
+              >
+                <ImageOff size={56} strokeWidth={1.25} />
+              </div>
             )}
           </div>
 
@@ -102,9 +121,15 @@ export default async function ProductPage({ params }: Props) {
               )}
             </div>
 
+            {/* „ამოიწურა" ადრე primary-ში იყო, ანუ ბრენდის ფერში. დიზაინ-
+                სისტემაში primary ბრენდი და მთავარი მოქმედებაა და სხვა
+                არაფერი, ამიტომ უარყოფითი მდგომარეობა მასში არ უნდა
+                ლაპარაკობდეს. მარაგის ამოწურვა არც შეცდომაა და არც საფრთხე,
+                უბრალოდ ფაქტია, ამიტომ ნეიტრალურია. მარაგშია კი mint-ია,
+                სადაც სემანტიკა ზუსტად ემთხვევა. */}
             <p
               className={`flex items-center gap-1.5 text-sm font-medium ${
-                inStock ? "text-mint-600" : "text-primary-600"
+                inStock ? "text-mint-600" : "text-gray-600"
               }`}
             >
               {inStock ? (

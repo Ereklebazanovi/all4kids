@@ -3,33 +3,9 @@ import { ImageOff } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
 import { cn } from "@/lib/cn";
 import { gel } from "@/lib/format";
+import { photoTintFor } from "@/lib/photo-tint";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import type { Product } from "@/types";
-
-/* ფოტოს გარეშე ბარათის ფონი.
-   ერთი ნაცრისფერი ტონი იმას ნიშნავდა, რომ ბადეში რვა ერთნაირი ცარიელი
-   კვადრატი ეწყო და გვერდი დაუმთავრებელი ჩანდა. ღია ტონები იმავე პალიტრიდან
-   იმავე ცარიელ ადგილს ჰაეროვნად აჩვენებს.
-
-   `mint` და `sale` აქ არ არის: მათი მნიშვნელობა სემანტიკურია (თანხა შემოვიდა,
-   ფასდაკლება) და პროდუქტის ბარათზე ისინი სტატუსად წაიკითხებოდა. `berry`
-   პირიქით, დიზაინ-სისტემაში მხოლოდ დეკორატიულია, ანუ სწორედ აქაურია. */
-const photoTints = [
-  "bg-primary-50 text-primary-300",
-  "bg-secondary-50 text-secondary-300",
-  "bg-accent-50 text-accent-400",
-  "bg-berry-50 text-berry-300",
-];
-
-/* ტონი პროდუქტის id-ზეა მიბმული და არა ბადეში პოზიციაზე: ფილტრის შეცვლისას
-   ან მეორე გვერდზე გადასვლისას ბარათმა ფერი არ უნდა იცვალოს. */
-function photoTintFor(productId: string): string {
-  let sum = 0;
-  for (let i = 0; i < productId.length; i += 1) {
-    sum = (sum * 31 + productId.charCodeAt(i)) % 9973;
-  }
-  return photoTints[sum % photoTints.length];
-}
 
 export default function ProductCard({
   product,

@@ -3,3 +3,172 @@
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
+
+# all4kids.ge
+
+Georgian multi-vendor marketplace for children's products and services.
+Next.js App Router + TypeScript + Tailwind v4 + Firebase (Auth/Firestore) + Cloudinary.
+
+## Writing rules (non-negotiable)
+
+- **Never use the em dash character (—) anywhere**: not in UI copy, comments,
+  commit messages, or replies to the user. Use a comma, a colon, or two sentences.
+- All user-facing copy is in Georgian. Code identifiers and comments about
+  mechanics stay in English where that reads more naturally, but explanatory
+  comments are written in Georgian to match the existing codebase.
+- Name things the way a person recognizes them, not the way the system is built.
+  A vendor manages "შეკვეთები", not "subOrders".
+- Errors say what went wrong and what to do next. No apologies, no vagueness.
+- **Never list product categories in hardcoded copy.** What vendors upload is not
+  known in advance, so any sentence naming specific categories becomes false.
+  Sell the mechanism instead (many verified Georgian shops, search by the child's
+  age, one cart, one payment). Category names appear only where they are rendered
+  from Firestore.
+
+## Design system
+
+The single source of truth is `src/app/globals.css`. Never hardcode a hex value,
+a font stack, a radius, or a shadow in a component. If a value is missing from
+the token set, add it to `globals.css` first.
+
+### Color
+
+The target is clean, bright, airy. Earthy, dusty, and vintage tones are banned
+outright: brick, spruce, mustard, and warm sand all read as autumn, and autumn
+is wrong for a children's marketplace. If a new tint looks like it belongs on a
+coffee bag, it does not belong here.
+
+| Token       | Role                                                        |
+| ----------- | ----------------------------------------------------------- |
+| `primary`   | Deep lilac `#5c24bc`. Brand and the main action. Nothing else. |
+| `secondary` | Clean blue `#2463eb`. Structure, links, admin panel accent.  |
+| `accent`    | Sun `#fbbd23`. Highlight and "needs attention" only.         |
+| `mint`      | Semantic success `#059467`. Money in, delivered, approved.   |
+| `sale`      | Coral red `#d52035`. Sale badges and destructive only.       |
+| `berry`     | Pink `#ea57a1`. Decorative surfaces only, never a status.    |
+| `gray`      | Neutral, slightly cool ramp. Never use a warm or beige gray. |
+
+**Red is a job, not a brand.** `primary` used to be red and did three jobs at
+once: brand, sale, and delete. Every main button therefore spoke in a warning
+tone. The red now lives in `sale`, where that association is an asset. Never
+reach for `sale` to make something look important.
+
+**Light steps (50-400) are surfaces and highlights. Dark steps (600-900) are
+text and buttons. 500 is the in-between and often fails AA against white**, so
+white text on a colored fill starts at 600.
+
+`mint` and `sale` are semantic at their saturated end (500 and above) and must
+never be used decoratively there. Their 50/100 tints are ordinary surfaces and
+may be used freely, which is how the age chips get a mint and a coral without
+claiming "success" or "discount". `berry` is the opposite: decorative only, it
+must never encode a state.
+
+Page background is `var(--page)` (`#f8fafc`), cards and the home hero are pure
+white. Those two tones deliberately differ by one step: on an all-white page a
+white card disappears, and that single step is what makes the interface feel
+airy rather than flat.
+
+Every foreground and background pair in the token set clears WCAG AA (4.5:1).
+If you introduce a new pair, measure it before shipping it.
+
+### Typography
+
+- `font-display` (Noto Serif Georgian) for `h1`/`h2`/`h3` and stat values.
+  Applied automatically by the base layer, do not re-declare per component.
+- `font-sans` (Noto Sans Georgian) for everything else.
+- `font-mono` (Geist Mono) only for IDs and hashes.
+- **Any font must carry Georgian glyphs.** Geist, Inter, and most Latin-only
+  faces silently fall back to a system font and make the whole page look broken.
+- Add `tnum` to any element with aligned digits (prices, tables, counters).
+- `label-caps` is the small uppercase eyebrow label utility.
+
+### Components
+
+Compose from `src/components/ui/` instead of writing new markup:
+
+- `Button`, `ButtonLink` with variants `primary | secondary | outline | ghost | danger`
+- `Field`, `Input`, `Textarea`, `Select` for all form controls
+- `Container` (`wide | narrow | form`), `Card`, `Badge`, `Notice`, `EmptyState`,
+  `Skeleton`, `SectionHeading`
+- `PanelShell`, `PanelHeading`, `StatTile` for the vendor and admin panels
+
+Panels are information design, not documents: summary tiles first, state encoded
+as a `Badge` as well as text, one clear next action per row.
+
+### Things this project deliberately avoids
+
+Gradient heroes, everything centered, emoji as section markers, heavy rounding
+on every surface, decorative numbered steps, and shadows used as decoration
+rather than elevation. Light theme only for now, chosen so product photography
+reads consistently.
+
+## Catalog structure
+
+Three layers, and mixing them up is the fastest way to ruin the catalog.
+
+**1. Categories: two levels, platform-owned.** A parent (stable, roughly 8 of
+them) and children under it. A product always points at a child via
+`categoryId`. Filtering by a parent automatically includes every child, see
+`categoryIdsForFilter` in `src/lib/taxonomy.ts`. Only an admin can create,
+rename, or delete a category, from `/admin/categories`. Vendors choose from the
+list and can submit a `categoryRequests` document asking for a new one, which
+keeps them unblocked without letting the taxonomy fragment into
+"სათამაშო" / "სათამაშოები" / "საბავშვო სათამაშოები".
+
+**2. Attributes: cross-cutting, where the real filtering value is.** `ageGroups`
+(a product can belong to several) and `gender` on the product, plus optional
+`brand`. These cut across categories, so "3-6 წლის გოგონასთვის" returns clothes,
+toys, and books together. Age is the primary filter for a children's
+marketplace: parents shop by age, not by category. Both are required in the
+vendor form but optional in the type, because products created before these
+fields existed do not have them.
+
+**3. Tags: free text, SEO long tail.** Vendors type whatever they want. Tags feed
+search only, never the main filters, so the mess stays contained.
+
+Home page and the header bar show parents only. Children appear as a second row
+inside the catalog once a parent is selected.
+
+## Architecture rules
+
+- **Money and stock never move on the client.** Order creation, payment results,
+  and payouts run through Route Handlers backed by `firebase-admin`
+  (`src/lib/server/`) inside Firestore transactions. Prices are always re-read
+  from the database, never trusted from the request body.
+- **Never read a whole collection to render a page.** Firestore bills documents
+  read, not queries. Filtering must happen in the query (`where` + `limit` +
+  `offset`), counts must use `count()` aggregation (one aggregation bills as one
+  read per 1000 matched documents), and anything left to JavaScript must be
+  capped. A single home page once cost 339 document reads and burned the daily
+  free quota at 109 products; that mistake is what `src/lib/server/catalog.ts`
+  is now shaped to prevent.
+- **Firestore only filters fields that physically exist on the document.**
+  Computed values are denormalized on write in `src/services/products.ts`:
+  `parentCategoryId` (so filtering a section is one equality, not an `in`),
+  `effectivePrice` (`salePrice ?? price`, so price ranges and price sorting are
+  native), and `inStock` (`stock > 0` as a boolean, so it does not collide with
+  the price range filter). Never compute these anywhere else.
+- **A new query needs a new composite index.** Add it to
+  `firestore.indexes.json` and deploy with
+  `firebase deploy --only firestore:indexes`. Without the index the query throws
+  at runtime, and the error message contains a link that creates it.
+- Firestore expands a query into disjunctions and caps the product at 30, so
+  `array-contains-any` on `ageGroups` (up to 6) times `gender in` (2) is safe,
+  but adding brands can overflow. `buildQuery` measures that budget and falls
+  back to filtering in memory over a capped window.
+- `firestore.rules` is the real access control. UI role checks are convenience
+  only. After changing rules, publish them in the Firebase console.
+- Files under `src/lib/server/` import `server-only` and must never be imported
+  from a client component.
+- Monetization values (commission, delivery fee, subscription price) live in the
+  `settings/platform` document and are editable from `/admin/settings`. Never
+  hardcode them.
+- Slugs are Latin transliterations (`src/lib/slug.ts`). Georgian characters in a
+  URL break routing and look broken when shared.
+- `CldImage` is a client component. Server pages must use `@/components/CloudImage`.
+
+## Verifying
+
+Run `npm run build` after any change: it type-checks the whole project.
+For money-related changes, write a throwaway end-to-end script that exercises the
+real API, asserts the balances, and cleans up the test data afterwards.

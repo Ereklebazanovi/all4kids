@@ -1,0 +1,74 @@
+"use client";
+
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import { onAuthStateChanged, type User as FirebaseUser } from "firebase/auth";
+import { doc, onSnapshot } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase/clientApp";
+import { COLLECTIONS } from "@/lib/firebase/collections";
+import type { User } from "@/types";
+
+interface AuthContextValue {
+  /** Firebase Auth-ის მომხმარებელი (null → არაა შესული) */
+  firebaseUser: FirebaseUser | null;
+  /** Firestore-ის users/{uid} პროფილი როლით */
+  profile: User | null;
+  /** true სანამ საწყისი მდგომარეობა დგინდება */
+  loading: boolean;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [profile, setProfile] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let unsubProfile: (() => void) | undefined;
+
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      unsubProfile?.();
+      unsubProfile = undefined;
+      setFirebaseUser(user);
+
+      if (!user) {
+        setProfile(null);
+        setLoading(false);
+        return;
+      }
+
+      // პროფილს ვუსმენთ live, როლის შეცვლა (მაგ. vendor-ად დამტკიცება) მაშინვე აისახება
+      unsubProfile = onSnapshot(
+        doc(db, COLLECTIONS.users, user.uid),
+        (snap) => {
+          setProfile(snap.exists() ? (snap.data() as User) : null);
+          setLoading(false);
+        },
+        () => setLoading(false)
+      );
+    });
+
+    return () => {
+      unsubProfile?.();
+      unsubAuth();
+    };
+  }, []);
+
+  return (
+    <AuthContext.Provider value={{ firebaseUser, profile, loading }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth უნდა გამოიძახოთ AuthProvider-ის შიგნით");
+  return ctx;
+}

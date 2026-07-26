@@ -1,0 +1,385 @@
+import "server-only";
+
+import { adminDb } from "@/lib/firebase/adminApp";
+import { COLLECTIONS } from "@/lib/firebase/collections";
+import type { AgeGroup, Category, Gender, Product, Vendor } from "@/types";
+
+/* ==========================================================================
+   კატალოგის წაკითხვა.
+
+   წესი, რომელიც ერთხელ უკვე დავარღვიე და ძვირი დაგვიჯდა:
+   Firestore ითვლის წაკითხულ დოკუმენტებს და არა მოთხოვნებს. ყოველი პროდუქტი,
+   რომელსაც ვკითხულობთ, ფულია. ამიტომ ფილტრაცია ბაზის მხარეს ხდება, გვერდი
+   `limit`-ით მოდის და რიცხვები `count()` აგრეგაციით ითვლება, რომელიც ათას
+   დოკუმენტს ერთ წაკითხვად ითვლის.
+
+   რაც აქ არასდროს უნდა გაჩნდეს: მთელი კოლექციის წაკითხვა და მერე JS-ში
+   გაფილტვრა. სწორედ ამან დაწვა დღიური ლიმიტი ას პროდუქტზე.
+   ========================================================================== */
+
+function toProduct(d: FirebaseFirestore.QueryDocumentSnapshot): Product {
+  return { ...(d.data() as Omit<Product, "id">), id: d.id };
+}
+
+/* --- მოკლევადიანი ქეში ---
+   კატეგორიები და ვენდორები იშვიათად იცვლება, ფასეტების რიცხვები კი ერთ
+   გვერდზე მრავალჯერ სჭირდება. წუთიანი ქეში ამ განმეორებებს ხსნის.
+   ფასი და მარაგი აქედან არასდროს იკითხება: შეკვეთა მათ ტრანზაქციაში,
+   პირდაპირ ბაზიდან ამოწმებს. */
+const CACHE_TTL_MS = 60_000;
+const store = new Map<string, { at: number; value: unknown }>();
+
+async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = store.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value as T;
+  const value = await load();
+  store.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/** ვენდორმა ან ადმინმა კატალოგი შეცვალა, შემდეგი კითხვა ბაზას მიაკითხოს */
+export function invalidateCatalogCache(): void {
+  store.clear();
+}
+
+export type ProductSort = "new" | "price-asc" | "price-desc";
+
+export interface CatalogFilters {
+  /** ერთი კატეგორია. მთავარზე ფილტრაცია ავტომატურად მოიცავს ქვე-კატეგორიებს */
+  category?: Category;
+  ageGroups?: AgeGroup[];
+  gender?: Gender;
+  brands?: string[];
+  minPrice?: number;
+  maxPrice?: number;
+  inStock?: boolean;
+  query?: string;
+  sort?: ProductSort;
+}
+
+/**
+ * მოთხოვნის აწყობა ფილტრებიდან. აბრუნებს იმასაც, რა დარჩა კოდისთვის.
+ *
+ * რატომ არ არის აქ ფასი და ბრენდი:
+ * Firestore-ს ყოველი ფილტრის კომბინაცია ცალკე კომპოზიციური ინდექსი სჭირდება
+ * და მათი რაოდენობა ნამრავლივით იზრდება. კატეგორია, ასაკი, სქესი, მარაგი და
+ * სამი დალაგება უკვე 73 ინდექსია. ფასის დიაპაზონისა და ბრენდის დამატება ამ
+ * რიცხვს ოთხჯერ გაზრდიდა და Firestore-ის ლიმიტს (200) გადააჭარბებდა.
+ *
+ * ამიტომ ბაზაში რჩება ის, რითაც მშობელი მართლა ათვალიერებს კატალოგს, ხოლო
+ * ფასი, ბრენდი და ტექსტი შემოსაზღვრულ ფანჯარაში, კოდში მუშავდება.
+ */
+function buildQuery(filters: CatalogFilters) {
+  let q: FirebaseFirestore.Query = adminDb
+    .collection(COLLECTIONS.products)
+    .where("status", "==", "approved");
+
+  // --- კატეგორია: ტოლობა და არა `in`, რადგან მშობელი ველად წერია პროდუქტში ---
+  if (filters.category) {
+    q =
+      filters.category.parentId === null
+        ? q.where("parentCategoryId", "==", filters.category.id)
+        : q.where("categoryId", "==", filters.category.id);
+  }
+
+  if (filters.ageGroups?.length) {
+    q = q.where("ageGroups", "array-contains-any", filters.ageGroups);
+  }
+
+  // უნისექსი ორივე არჩევანში ჩანს, ამიტომ ორივე მნიშვნელობას ვთხოვთ
+  if (filters.gender) {
+    q = q.where("gender", "in", [filters.gender, "unisex"]);
+  }
+
+  if (filters.inStock) {
+    q = q.where("inStock", "==", true);
+  }
+
+  const needsMemoryPass =
+    Boolean(filters.query?.trim()) ||
+    (filters.brands?.length ?? 0) > 0 ||
+    filters.minPrice != null ||
+    filters.maxPrice != null;
+
+  return { q, needsMemoryPass };
+}
+
+function applySort(
+  q: FirebaseFirestore.Query,
+  filters: CatalogFilters
+): FirebaseFirestore.Query {
+  if (filters.sort === "price-asc") return q.orderBy("effectivePrice", "asc");
+  if (filters.sort === "price-desc") return q.orderBy("effectivePrice", "desc");
+  return q.orderBy("createdAt", "desc");
+}
+
+/** ტექსტის ძებნა კოდში: Firestore-ს სრული ტექსტის ძებნა არ აქვს */
+function matchesQuery(product: Product, term: string): boolean {
+  return (
+    product.name.toLowerCase().includes(term) ||
+    product.description.toLowerCase().includes(term) ||
+    (product.brand ?? "").toLowerCase().includes(term) ||
+    (product.tags ?? []).some((tag) => tag.toLowerCase().includes(term))
+  );
+}
+
+/** კოდის მხარეს დამუშავებული პროდუქტების ჭერი, რომ ხარჯი შემოსაზღვრული იყოს */
+const MEMORY_PASS_CAP = 400;
+
+export interface CatalogPage {
+  products: Product[];
+  /** სულ რამდენი ერთეული აკმაყოფილებს მიმდინარე ფილტრს */
+  total: number;
+  /** ჭერს მივაღწიეთ და რიცხვი შესაძლოა არასრული იყოს (მხოლოდ ძებნისას) */
+  approximate: boolean;
+}
+
+export async function getCatalogPage(
+  filters: CatalogFilters,
+  page: number,
+  pageSize: number
+): Promise<CatalogPage> {
+  const { q, needsMemoryPass } = buildQuery(filters);
+  const sorted = applySort(q, filters);
+
+  if (!needsMemoryPass) {
+    /* სწრაფი გზა: ბაზა თავად ჭრის გვერდს.
+       `offset` გამოტოვებულ დოკუმენტებსაც ითვლის, ამიტომ ღირებულება
+       გვერდის ნომერზეა დამოკიდებული და არა კატალოგის ზომაზე. */
+    const [snap, countSnap] = await Promise.all([
+      sorted
+        .offset((page - 1) * pageSize)
+        .limit(pageSize)
+        .get(),
+      sorted.count().get(),
+    ]);
+
+    return {
+      products: snap.docs.map(toProduct),
+      total: countSnap.data().count,
+      approximate: false,
+    };
+  }
+
+  /* ნელი გზა: ძებნა, ბრენდი ან ფასის დიაპაზონი.
+     ჭერამდე ვკითხულობთ, ვფილტრავთ და კოდში ვჭრით გვერდს.
+     ბაზის ფილტრები უკვე გამოყენებულია, ანუ ეს ფანჯარა მცირეა. */
+  const snap = await sorted.limit(MEMORY_PASS_CAP).get();
+  let list = snap.docs.map(toProduct);
+
+  const term = filters.query?.trim().toLowerCase();
+  if (term) list = list.filter((product) => matchesQuery(product, term));
+
+  const brands = filters.brands ?? [];
+  if (brands.length > 0) {
+    list = list.filter((product) => brands.includes(product.brand ?? ""));
+  }
+
+  if (filters.minPrice != null || filters.maxPrice != null) {
+    list = list.filter((product) => {
+      const price = product.effectivePrice ?? product.salePrice ?? product.price;
+      if (filters.minPrice != null && price < filters.minPrice) return false;
+      if (filters.maxPrice != null && price > filters.maxPrice) return false;
+      return true;
+    });
+  }
+
+  return {
+    products: list.slice((page - 1) * pageSize, page * pageSize),
+    total: list.length,
+    approximate: snap.size === MEMORY_PASS_CAP,
+  };
+}
+
+/* --- ფასეტების რიცხვები ---
+   თითოეული ვარიანტისთვის ერთი `count()`. ერთი აგრეგაცია ათას დოკუმენტამდე
+   ერთ წაკითხვად ითვლება, ანუ მთელი სვეტი რამდენიმე წაკითხვად გვიჯდება.
+   ყველა ერთდროულად მიდის, რომ დაყოვნება არ დაგროვდეს. */
+
+async function countFor(filters: CatalogFilters): Promise<number> {
+  const { q, needsMemoryPass } = buildQuery(filters);
+  // ძებნისას ზუსტი რიცხვი ბაზას არ შეუძლია, ასეთ დროს ფასეტები არ ჩანს
+  if (needsMemoryPass) return 0;
+  const snap = await q.count().get();
+  return snap.data().count;
+}
+
+export interface CatalogFacets {
+  categories: Map<string, number>;
+  ages: Map<AgeGroup, number>;
+  genders: Map<Gender, number>;
+  /** ძებნისას რიცხვები არ ითვლება და ფილტრი უბრალოდ რიცხვების გარეშე ჩანს */
+  available: boolean;
+}
+
+export async function getCatalogFacets(
+  filters: CatalogFilters,
+  /** რომელი კატეგორიების დათვლა ღირს: ეკრანზე ჩანს მხოლოდ ეს */
+  visibleCategories: Category[],
+  ages: AgeGroup[],
+  genders: Gender[]
+): Promise<CatalogFacets> {
+  const key = JSON.stringify({
+    c: filters.category?.id ?? null,
+    a: filters.ageGroups ?? [],
+    g: filters.gender ?? null,
+    b: filters.brands ?? [],
+    min: filters.minPrice ?? null,
+    max: filters.maxPrice ?? null,
+    s: filters.inStock ?? false,
+    q: filters.query ?? "",
+    v: visibleCategories.map((item) => item.id),
+  });
+
+  return cached(`facets:${key}`, async () => {
+    /* თუ რომელიმე ფილტრი კოდში მუშავდება (ძებნა, ბრენდი, ფასი), ბაზას
+       ზუსტი რიცხვის დათვლა არ შეუძლია. ასეთ დროს რიცხვებს საერთოდ არ
+       ვაჩვენებთ: ნულების ჩვენება ან მიახლოება ტყუილი იქნებოდა და
+       მომხმარებელს არარსებულ ცარიელ კატეგორიებს დაანახებდა. */
+    if (buildQuery(filters).needsMemoryPass) {
+      return {
+        categories: new Map<string, number>(),
+        ages: new Map<AgeGroup, number>(),
+        genders: new Map<Gender, number>(),
+        available: false,
+      };
+    }
+
+    // თითოეული ღერძი საკუთარი თავის გარეშე ითვლება, რომ სხვა ვარიანტებიც ჩანდეს
+    const [categoryCounts, ageCounts, genderCounts] = await Promise.all([
+      Promise.all(
+        visibleCategories.map((category) =>
+          countFor({ ...filters, category }).then(
+            (count) => [category.id, count] as const
+          )
+        )
+      ),
+      Promise.all(
+        ages.map((age) =>
+          countFor({ ...filters, ageGroups: [age] }).then(
+            (count) => [age, count] as const
+          )
+        )
+      ),
+      Promise.all(
+        genders.map((gender) =>
+          countFor({ ...filters, gender }).then(
+            (count) => [gender, count] as const
+          )
+        )
+      ),
+    ]);
+
+    return {
+      categories: new Map(categoryCounts),
+      ages: new Map(ageCounts),
+      genders: new Map(genderCounts),
+      available: true,
+    };
+  });
+}
+
+/**
+ * ბრენდების სია. ცალკე დოკუმენტიდან იკითხება და არა პროდუქტების სკანირებით,
+ * თორემ სწორედ ის მთელი კოლექციის წაკითხვა დაბრუნდებოდა, რაც ავიცილეთ.
+ */
+export async function getBrandOptions(): Promise<string[]> {
+  return cached("catalog:brands", async () => {
+    const snap = await adminDb
+      .collection(COLLECTIONS.settings)
+      .doc("catalogFacets")
+      .get();
+    if (!snap.exists) return [];
+    const brands = (snap.data()?.brands as string[] | undefined) ?? [];
+    return [...brands].sort((a, b) => a.localeCompare(b));
+  });
+}
+
+/** მთავარი გვერდის ვიტრინა: მხოლოდ ის, რაც ეკრანზე ჩანს */
+export function getLatestProducts(count: number): Promise<Product[]> {
+  return cached(`products:latest:${count}`, async () => {
+    const snap = await adminDb
+      .collection(COLLECTIONS.products)
+      .where("status", "==", "approved")
+      .orderBy("createdAt", "desc")
+      .limit(count)
+      .get();
+    return snap.docs.map(toProduct);
+  });
+}
+
+/** მთავარი გვერდის ფილებზე რიცხვები, თითო განყოფილებაზე ერთი აგრეგაცია */
+export function getCategoryCounts(
+  categories: Category[]
+): Promise<Map<string, number>> {
+  const ids = categories.map((item) => item.id).join(",");
+  return cached(`counts:categories:${ids}`, async () => {
+    const entries = await Promise.all(
+      categories.map(async (category) => {
+        const field =
+          category.parentId === null ? "parentCategoryId" : "categoryId";
+        const snap = await adminDb
+          .collection(COLLECTIONS.products)
+          .where("status", "==", "approved")
+          .where(field, "==", category.id)
+          .count()
+          .get();
+        return [category.id, snap.data().count] as const;
+      })
+    );
+    return new Map(entries);
+  });
+}
+
+export async function getProductBySlug(slug: string): Promise<Product | null> {
+  // URL-იდან მოსული პარამეტრი შეიძლება კოდირებული იყოს (ძველი ქართული slug-ები)
+  let decoded = slug;
+  try {
+    decoded = decodeURIComponent(slug);
+  } catch {
+    /* არასწორი კოდირება, ვიყენებთ თავდაპირველს */
+  }
+
+  const snap = await adminDb
+    .collection(COLLECTIONS.products)
+    .where("slug", "==", decoded)
+    .where("status", "==", "approved")
+    .limit(1)
+    .get();
+  return snap.empty ? null : toProduct(snap.docs[0]);
+}
+
+export function getProductCategories(): Promise<Category[]> {
+  return cached("categories:product", async () => {
+    const snap = await adminDb
+      .collection(COLLECTIONS.categories)
+      .where("kind", "==", "product")
+      .get();
+    return snap.docs
+      .map((d) => ({ ...(d.data() as Omit<Category, "id">), id: d.id }))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  });
+}
+
+/**
+ * ვენდორის სახელები id-ის მიხედვით.
+ * მრავალვენდორიან მარკეტპლეისში მყიდველს უნდა ესმოდეს, ვისგან ყიდულობს.
+ */
+export function getVendorNames(): Promise<Map<string, string>> {
+  return cached("vendors:names", async () => {
+    const snap = await adminDb
+      .collection(COLLECTIONS.vendors)
+      .where("status", "==", "approved")
+      .get();
+    return new Map(
+      snap.docs.map((d) => [d.id, (d.data() as Vendor).businessName])
+    );
+  });
+}
+
+export async function getVendorPublic(vendorId: string): Promise<Vendor | null> {
+  const snap = await adminDb.collection(COLLECTIONS.vendors).doc(vendorId).get();
+  return snap.exists
+    ? ({ ...(snap.data() as Omit<Vendor, "id">), id: snap.id } as Vendor)
+    : null;
+}

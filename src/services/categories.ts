@@ -1,0 +1,115 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  updateDoc,
+  where,
+} from "firebase/firestore";
+import { db } from "@/lib/firebase/clientApp";
+import { COLLECTIONS } from "@/lib/firebase/collections";
+import { makeSlug } from "@/lib/slug";
+import type { Category, CategoryRequest } from "@/types";
+
+/** ყველა კატეგორია ორივე დონიდან */
+export async function getAllCategories(): Promise<Category[]> {
+  const snap = await getDocs(collection(db, COLLECTIONS.categories));
+  return snap.docs.map((d) => ({ ...(d.data() as Omit<Category, "id">), id: d.id }));
+}
+
+export interface CategoryInput {
+  name: string;
+  parentId: string | null;
+  kind: "product" | "service";
+  description?: string;
+}
+
+export async function createCategory(input: CategoryInput): Promise<string> {
+  // ახალი ბოლოში ჩადგება, თანმიმდევრობა ადმინს ხელით შეუძლია შეცვალოს
+  const siblings = await getDocs(
+    query(
+      collection(db, COLLECTIONS.categories),
+      where("parentId", "==", input.parentId)
+    )
+  );
+
+  const ref = await addDoc(collection(db, COLLECTIONS.categories), {
+    name: input.name,
+    slug: makeSlug(input.name),
+    parentId: input.parentId,
+    kind: input.kind,
+    sortOrder: siblings.size,
+    ...(input.description ? { description: input.description } : {}),
+  });
+  return ref.id;
+}
+
+export async function renameCategory(
+  categoryId: string,
+  name: string
+): Promise<void> {
+  await updateDoc(doc(db, COLLECTIONS.categories, categoryId), { name });
+}
+
+export async function deleteCategory(categoryId: string): Promise<void> {
+  await deleteDoc(doc(db, COLLECTIONS.categories, categoryId));
+}
+
+/** რამდენი პროდუქტი ეყრდნობა ამ კატეგორიას, წაშლამდე შესამოწმებლად */
+export async function countProductsInCategories(
+  categoryIds: string[]
+): Promise<number> {
+  const snap = await getDocs(collection(db, COLLECTIONS.products));
+  return snap.docs.filter((d) =>
+    categoryIds.includes((d.data() as { categoryId: string }).categoryId)
+  ).length;
+}
+
+/* ---------- კატეგორიის მოთხოვნები ---------- */
+
+export async function requestCategory(input: {
+  vendorId: string;
+  vendorName: string;
+  suggestedName: string;
+  parentCategoryId: string | null;
+  note?: string;
+}): Promise<void> {
+  await addDoc(collection(db, COLLECTIONS.categoryRequests), {
+    ...input,
+    status: "pending",
+    createdAt: Date.now(),
+  });
+}
+
+export async function getCategoryRequests(): Promise<CategoryRequest[]> {
+  const snap = await getDocs(collection(db, COLLECTIONS.categoryRequests));
+  return snap.docs
+    .map((d) => ({ ...(d.data() as Omit<CategoryRequest, "id">), id: d.id }))
+    .sort((a, b) => {
+      const order = { pending: 0, approved: 1, rejected: 2 } as const;
+      return order[a.status] - order[b.status] || b.createdAt - a.createdAt;
+    });
+}
+
+export async function getVendorCategoryRequests(
+  vendorId: string
+): Promise<CategoryRequest[]> {
+  const snap = await getDocs(
+    query(
+      collection(db, COLLECTIONS.categoryRequests),
+      where("vendorId", "==", vendorId)
+    )
+  );
+  return snap.docs
+    .map((d) => ({ ...(d.data() as Omit<CategoryRequest, "id">), id: d.id }))
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function setCategoryRequestStatus(
+  requestId: string,
+  status: "approved" | "rejected"
+): Promise<void> {
+  await updateDoc(doc(db, COLLECTIONS.categoryRequests, requestId), { status });
+}

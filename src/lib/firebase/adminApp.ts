@@ -3,7 +3,6 @@ import "server-only";
 import { initializeApp, getApps, getApp, cert, type App } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
-import { getStorage } from "firebase-admin/storage";
 
 const adminApp: App = getApps().length
   ? getApp()
@@ -17,8 +16,13 @@ const adminApp: App = getApps().length
       storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
     });
 
+/* firebase-admin Node 22-ს ან უფრო ახალს ითხოვს, რაც `package.json`-ის
+   `engines`-შია ჩაწერილი. მიზეზი ისაა, რომ jwks-rsa `require('jose')`-ს
+   იძახებს, jose კი მხოლოდ ESM-ია, და ასეთი require მხოლოდ Node 22.12-იდან
+   მუშაობს. ძველ Node-ზე ყოველი სერვერული გვერდი ჩავარდება.
+
+   Storage არ იმპორტირდება: სურათებს Cloudinary ინახავს. */
 export const adminAuth = getAuth(adminApp);
 export const adminDb = getFirestore(adminApp);
-export const adminStorage = getStorage(adminApp);
 
 export default adminApp;

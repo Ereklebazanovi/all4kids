@@ -16,10 +16,12 @@ const adminApp: App = getApps().length
       storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
     });
 
-/* firebase-admin Node 22-ს ან უფრო ახალს ითხოვს, რაც `package.json`-ის
-   `engines`-შია ჩაწერილი. მიზეზი ისაა, რომ jwks-rsa `require('jose')`-ს
-   იძახებს, jose კი მხოლოდ ESM-ია, და ასეთი require მხოლოდ Node 22.12-იდან
-   მუშაობს. ძველ Node-ზე ყოველი სერვერული გვერდი ჩავარდება.
+/* firebase-admin → jwks-rsa → jose. jwks-rsa `require('jose')`-ს იძახებს,
+   jose-ის ახალი ვერსია კი მხოლოდ ESM-ია. ლოკალურ Node-ზე ეს მუშაობს,
+   სერვერლეს გარემოში კი ERR_REQUIRE_ESM-ით ვარდებოდა და ყოველი გვერდი
+   500-ს აბრუნებდა. `package.json`-ის `overrides` jose-ს მე-4 ვერსიაზე
+   აბრუნებს, რომელიც CommonJS-ია. jwks-rsa მისგან მხოლოდ importJWK-ს და
+   exportSPKI-ს იყენებს, ორივე იქაც არსებობს.
 
    Storage არ იმპორტირდება: სურათებს Cloudinary ინახავს. */
 export const adminAuth = getAuth(adminApp);

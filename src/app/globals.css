@@ -1,26 +1,235 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ==========================================================================
+   all4kids.ge დიზაინ-სისტემა
+   ერთადერთი წყარო ფერების, ტიპოგრაფიისა და ფორმებისთვის.
+   ახალი კომპონენტი მხოლოდ აქედან იღებს მნიშვნელობებს, თავისას არ იგონებს.
+   ========================================================================== */
+
+@theme {
+  /* --- ტიპოგრაფია ---
+     ქართული ასოებით. Geist-ს ქართული გლიფები არ აქვს, ამიტომ არ გამოიყენება. */
+  --font-display: var(--font-noto-serif-ge), Georgia, serif;
+  --font-sans: var(--font-noto-sans-ge), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  /* --- ნეიტრალები ---
+     ნეიტრალური და ოდნავ გრილი. თბილი ქვიშისფერი ნაცრისფერი განზრახ ამოღებულია:
+     სწორედ ის აძლევდა საიტს შემოდგომის და ვინტაჟის იერს. */
+  --color-gray-50: #f8fafc;
+  --color-gray-100: #f1f5f8;
+  --color-gray-200: #e5eaf0;
+  --color-gray-300: #ced5de;
+  --color-gray-400: #9aa6b6;
+  --color-gray-500: #69778c;
+  --color-gray-600: #4c586b;
+  --color-gray-700: #374153;
+  --color-gray-800: #252d3c;
+  --color-gray-900: #181e2a;
+
+  /* ==========================================================================
+     ქრომატული ღერძები.
+
+     მიმართულება: სუფთა, ნათელი, ჰაეროვანი. მიწისფერი და ვინტაჟური ტონები
+     მთლიანად ამოღებულია, რადგან საბავშვო მარკეტპლეისს შემოდგომის იერი
+     უცხოა.
+
+     ერთი წესი, რომელიც ყოველთვის უნდა შემოწმდეს: ღია საფეხურები (50-400)
+     ზედაპირებისა და ხაზგასმისთვისაა, მუქი (600-900) ტექსტისა და ღილაკებისთვის.
+     500 შუალედურია და თეთრ ტექსტთან ხშირად ვერ გადის AA-ს. ღილაკზე თეთრი
+     ტექსტი ყოველთვის 600-იდან იწყება.
+     ========================================================================== */
+
+  /* --- Primary: ღრმა იასამნისფერი ---
+     ბრენდი და მთავარი მოქმედება.
+
+     ადრე აქ წითელი იდგა და ერთი ტოკენი სამ სხვადასხვა საქმეს აკეთებდა:
+     ბრენდს, ფასდაკლებას და წაშლას. შედეგად ყოველი მთავარი ღილაკი
+     „ყურადღება, საფრთხე" ტონში ლაპარაკობდა. წითელი არ გამქრალა, ის
+     `sale`-ში გადავიდა, სადაც ეს ასოციაცია სიკეთეა და არა ხელისშემშლელი. */
+  --color-primary-50: #faf5ff;
+  --color-primary-100: #efe1fe;
+  --color-primary-200: #dac1fb;
+  --color-primary-300: #b891f3;
+  --color-primary-400: #915fe7;
+  --color-primary-500: #6e33db;
+  --color-primary-600: #5c24bc;
+  --color-primary-700: #4e2197;
+  --color-primary-800: #411f75;
+  --color-primary-900: #381d5d;
+
+  /* --- Sale: მარჯნისფერი წითელი ---
+     მხოლოდ ფასდაკლების ბეჯი და დესტრუქციული ქმედება. ბრენდის ფერი არაა
+     და ვიტრინაზე დიდ ზედაპირს არასდროს იკავებს. */
+  --color-sale-50: #fff0f0;
+  --color-sale-100: #ffe0e0;
+  --color-sale-200: #ffc2c2;
+  --color-sale-300: #ff9999;
+  --color-sale-400: #ff6b6b;
+  --color-sale-500: #ed4551;
+  --color-sale-600: #d52035;
+  --color-sale-700: #af182f;
+  --color-sale-800: #8c172a;
+  --color-sale-900: #741627;
+
+  /* --- Secondary: სუფთა ცისფერი ---
+     სტრუქტურა, ბმულები, ადმინის პანელის აქცენტი.
+     ნაძვისფერი ამოღებულია: ის მუქი იყო და გვერდს ამძიმებდა. */
+  --color-secondary-50: #f0f6ff;
+  --color-secondary-100: #dcebfe;
+  --color-secondary-200: #bad8fd;
+  --color-secondary-300: #91c3fd;
+  --color-secondary-400: #61a6fa;
+  --color-secondary-500: #3c83f6;
+  --color-secondary-600: #2463eb;
+  --color-secondary-700: #1c4aca;
+  --color-secondary-800: #1b3ba1;
+  --color-secondary-900: #1c3282;
+
+  /* --- Accent: მზისფერი ---
+     ხაზგასმა და „ყურადღება სჭირდება". სუფთა და ნათელი,
+     მდოგვის ან სპილენძის ნატამალის გარეშე. */
+  --color-accent-50: #fffbeb;
+  --color-accent-100: #fef2c3;
+  --color-accent-200: #fde68c;
+  --color-accent-300: #fcd44f;
+  --color-accent-400: #fbbd23;
+  --color-accent-500: #f59f0a;
+  --color-accent-600: #db7706;
+  --color-accent-700: #b35309;
+  --color-accent-800: #91400d;
+  --color-accent-900: #76350f;
+
+  /* --- სემანტიკური: წარმატება ---
+     სტატუსის ფერი, ბრენდის აქცენტისგან განცალკევებული.
+     დეკორაციად არასდროს გამოიყენება, კატეგორიების ბარათებშიც არა. */
+  --color-mint-50: #edfdf5;
+  --color-mint-100: #d1fae5;
+  --color-mint-200: #a5f3cf;
+  --color-mint-300: #6ee7b7;
+  --color-mint-400: #36d399;
+  --color-mint-500: #10b77f;
+  --color-mint-600: #059467;
+  --color-mint-700: #047756;
+  --color-mint-800: #066046;
+  --color-mint-900: #064c39;
+
+  /* --- Berry: ვარდისფერი ---
+     mint-ის ზუსტი საპირისპირო: მხოლოდ დეკორატიული ზედაპირი,
+     სტატუსს არასდროს აღნიშნავს. კატეგორიების და ასაკის ბარათებისთვის.
+     ადრეული `lilac` აქედან ამოღებულია, რადგან primary თავად გახდა
+     იასამნისფერი და ორი მსგავსი ღერძი სისტემას აბნევდა. */
+  --color-berry-50: #fff0f6;
+  --color-berry-100: #fedcea;
+  --color-berry-200: #fbb6d5;
+  --color-berry-300: #f485bb;
+  --color-berry-400: #ea57a1;
+  --color-berry-500: #dd2c88;
+  --color-berry-600: #ba2173;
+  --color-berry-700: #941e5f;
+  --color-berry-800: #761e50;
+  --color-berry-900: #5f1b43;
+
+  /* --- ფორმები ---
+     ოდნავ უფრო რბილი, ვიდრე ადრე. ჰაეროვან ინტერფეისს მკვეთრი კუთხე
+     ამძიმებს, მაგრამ ყველაფრის მძიმედ მომრგვალებას მაინც ვერიდებით. */
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+
+  /* --- ჩრდილები ---
+     ნეიტრალური და რბილი. თბილი შეფერილობა ამოღებულია, ისიც ხუნებდა
+     ზედაპირებს. ჩრდილი სიღრმისთვისაა და არა დეკორაციისთვის. */
+  --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.04);
+  --shadow-sm: 0 1px 3px rgb(15 23 42 / 0.06), 0 1px 2px rgb(15 23 42 / 0.04);
+  --shadow-md: 0 6px 16px rgb(15 23 42 / 0.07), 0 2px 6px rgb(15 23 42 / 0.04);
+  --shadow-lg: 0 16px 40px rgb(15 23 42 / 0.10), 0 6px 12px rgb(15 23 42 / 0.05);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
+/* --- გვერდის ფონი ---
+   MVP ეტაპზე შეგნებულად მხოლოდ ღია თემა: ონლაინ მაღაზიაში პროდუქტის ფოტო
+   თეთრ ფონზე უნდა იკითხებოდეს ისე, როგორც რეალურ ვიტრინაში. */
+@layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    /* გვერდი ძალიან სუფთა და ოდნავ გრილი, ბარათები კი აბსოლუტურად თეთრი.
+       აბსოლუტურად თეთრ გვერდზე თეთრი ბარათი ქრება, ამიტომ ეს ორი ტონი
+       განზრახ არ ემთხვევა: სწორედ ეს ერთი საფეხური აძლევს ინტერფეისს
+       ჰაეროვნებას და ბარათებს სიმსუბუქეს. */
+    --page: #f8fafc;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background: var(--page);
+    color: var(--color-gray-900);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* სათაურები სერიფით, დაბალანსებული სტრიქონებით */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    letter-spacing: -0.015em;
+  }
+
+  /* კლავიატურით ნავიგაცია ყოველთვის ხილულია */
+  :focus-visible {
+    outline: 2px solid var(--color-secondary-500);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-accent-200);
+    color: var(--color-gray-900);
+  }
+
+  /* ციფრები სვეტებში ერთმანეთის ქვეშ ეწყობა */
+  table,
+  .tnum {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
+
+@utility label-caps {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* --- გვერდის გახსნის ანიმაცია ---
+   თანმიმდევრული გამოჩენა, რომ hero "გაიღვიძოს" და არა ერთბაშად გამოჩნდეს. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility rise-in {
+  animation: rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+

@@ -1,0 +1,197 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  LogOut,
+  Menu,
+  PackageCheck,
+  ShieldCheck,
+  Store,
+  Truck,
+  UserRound,
+  X,
+} from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+import { logout } from "@/services/auth";
+import CartIndicator from "@/components/CartIndicator";
+import CatalogMenu from "@/components/CatalogMenu";
+import SearchBar from "@/components/SearchBar";
+import Logo from "@/components/Logo";
+import { Container } from "@/components/ui/Surface";
+
+export default function Header() {
+  const { firebaseUser, profile, loading } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  /* ვინახავთ, რომელ გვერდზე გაიხსნა მენიუ. გვერდის შეცვლისას ის თავისით
+     იკეტება და ეფექტში მდგომარეობის ცვლილება აღარ გვჭირდება. */
+  const [menuAt, setMenuAt] = useState<string | null>(null);
+  const menuOpen = menuAt === pathname;
+
+  async function handleLogout() {
+    await logout();
+    setMenuAt(null);
+    router.push("/");
+  }
+
+  const panel =
+    profile?.role === "superadmin"
+      ? { href: "/admin", label: "ადმინის პანელი", icon: ShieldCheck }
+      : profile?.role === "vendor"
+        ? { href: "/vendor", label: "ჩემი პანელი", icon: Store }
+        : null;
+
+  return (
+    <header className="sticky top-0 z-40">
+      {/* ზოლი 1: ბრენდის დაპირებები.
+          თითქმის შავი ზოლი გვერდის თავზე საბავშვო საიტს ამძიმებდა და
+          პირველივე შეხედვით ტონს აგებდა. ბრენდის ცისფერი იმავე ფუნქციას
+          ასრულებს, მაგრამ არ იღუშება. */}
+      <div className="bg-secondary-700 text-secondary-100">
+        <Container>
+          <div className="flex h-9 items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-5">
+              <span className="flex items-center gap-1.5">
+                <PackageCheck size={13} className="text-accent-300" />
+                შემოწმებული მაღაზიები
+              </span>
+              <span className="hidden items-center gap-1.5 sm:flex">
+                <Truck size={13} className="text-accent-300" />
+                მიტანის სერვისი
+              </span>
+            </div>
+            
+            <Link
+              href="/become-partner"
+              className="font-medium text-accent-300 transition-colors hover:text-accent-200"
+            >
+              გაყიდე all4kids-ზე
+            </Link>
+          </div>
+        </Container>
+      </div>
+
+      {/* ზოლი 2: ლოგო, კატალოგი, ძებნა, მოქმედებები.
+          relative სჭირდება, რომ კატალოგის პანელი ზუსტად ამის ქვეშ გაიშალოს. */}
+      <div className="relative border-b border-gray-200 bg-(--page)/95 backdrop-blur">
+        <Container>
+          <div className="flex h-16 items-center gap-3 md:gap-5">
+            <Logo className="shrink-0" />
+
+            <CatalogMenu />
+
+            <SearchBar className="hidden flex-1 md:block" />
+
+            <div className="ml-auto flex items-center gap-1 md:ml-0 md:shrink-0">
+              {panel && (
+                <Link
+                  href={panel.href}
+                  className="hidden items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-secondary-700 transition-colors hover:bg-secondary-50 lg:flex"
+                >
+                  <panel.icon size={15} />
+                  {panel.label}
+                </Link>
+              )}
+
+              <CartIndicator />
+
+              {loading ? (
+                <div className="h-9 w-20 animate-pulse rounded-md bg-gray-200/70" />
+              ) : firebaseUser ? (
+                <div className="hidden items-center gap-1 sm:flex">
+                  <span className="flex max-w-36 items-center gap-1.5 truncate px-2 text-sm text-gray-700">
+                    <UserRound size={15} className="shrink-0 text-gray-400" />
+                    {profile?.displayName || firebaseUser.email}
+                  </span>
+                  <button
+                    onClick={handleLogout}
+                    className="rounded-md p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900"
+                    aria-label="გასვლა"
+                  >
+                    <LogOut size={16} />
+                  </button>
+                </div>
+              ) : (
+                <div className="hidden items-center gap-2 sm:flex">
+                  <Link
+                    href="/login"
+                    className="rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100"
+                  >
+                    შესვლა
+                  </Link>
+                  <Link
+                    href="/register"
+                    className="rounded-full bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800"
+                  >
+                    რეგისტრაცია
+                  </Link>
+                </div>
+              )}
+
+              <button
+                onClick={() => setMenuAt(menuOpen ? null : pathname)}
+                className="rounded-md p-2 text-gray-700 transition-colors hover:bg-gray-100 sm:hidden"
+                aria-label={menuOpen ? "მენიუს დახურვა" : "მენიუ"}
+                aria-expanded={menuOpen}
+              >
+                {menuOpen ? <X size={20} /> : <Menu size={20} />}
+              </button>
+            </div>
+          </div>
+
+          <div className="pb-3 md:hidden">
+            <SearchBar />
+          </div>
+        </Container>
+      </div>
+
+      {menuOpen && (
+        <div className="border-b border-gray-200 bg-white sm:hidden">
+          <Container>
+            <nav className="flex flex-col py-2">
+              <Link
+                href={panel ? panel.href : "/become-partner"}
+                className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
+              >
+                {panel ? panel.label : "გახდი პარტნიორი"}
+              </Link>
+
+              <div className="my-2 border-t border-gray-200" />
+
+              {firebaseUser ? (
+                <>
+                  <span className="px-2 py-2 text-xs text-gray-500">
+                    {profile?.displayName || firebaseUser.email}
+                  </span>
+                  <button
+                    onClick={handleLogout}
+                    className="rounded-md px-2 py-3 text-left text-sm text-primary-700 hover:bg-primary-50"
+                  >
+                    გასვლა
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
+                  >
+                    შესვლა
+                  </Link>
+                  <Link
+                    href="/register"
+                    className="rounded-md px-2 py-3 text-sm font-medium text-primary-700 hover:bg-primary-50"
+                  >
+                    რეგისტრაცია
+                  </Link>
+                </>
+              )}
+            </nav>
+          </Container>
+        </div>
+      )}
+    </header>
+  );
+}

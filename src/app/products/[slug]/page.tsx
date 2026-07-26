@@ -1,0 +1,165 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ChevronRight, PackageCheck, PackageX, Phone, Store } from "lucide-react";
+import CloudImage from "@/components/CloudImage";
+import AddToCartButton from "@/components/AddToCartButton";
+import { getProductBySlug, getVendorPublic } from "@/lib/server/catalog";
+import { Container } from "@/components/ui/Surface";
+import { gel } from "@/lib/format";
+
+interface Props {
+  params: Promise<{ slug: string }>;
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const product = await getProductBySlug(slug);
+  if (!product) return { title: "პროდუქტი ვერ მოიძებნა" };
+
+  const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+  const description = product.description.slice(0, 160);
+
+  return {
+    title: product.name,
+    description,
+    openGraph: {
+      title: product.name,
+      description,
+      images: product.images[0]
+        ? [
+            `https://res.cloudinary.com/${cloud}/image/upload/w_1200,h_630,c_fill/${product.images[0]}`,
+          ]
+        : [],
+    },
+  };
+}
+
+export default async function ProductPage({ params }: Props) {
+  const { slug } = await params;
+  const product = await getProductBySlug(slug);
+  if (!product) notFound();
+
+  const vendor = await getVendorPublic(product.vendorId);
+  const hasSale = product.salePrice != null;
+  const inStock = product.stock > 0;
+
+  return (
+    <Container className="py-8">
+      <nav className="mb-6 flex items-center gap-1.5 text-sm text-gray-500">
+        <Link href="/products" className="hover:text-gray-800">
+          პროდუქტები
+        </Link>
+        <ChevronRight size={14} className="text-gray-300" />
+        <span className="truncate text-gray-800">{product.name}</span>
+      </nav>
+
+      <div className="grid gap-10 lg:grid-cols-2">
+        <div className="flex flex-col gap-3">
+          <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+            {product.images[0] && (
+              <CloudImage
+                src={product.images[0]}
+                width={900}
+                height={900}
+                crop="fill"
+                alt={product.name}
+                priority
+                className="aspect-square w-full object-cover"
+              />
+            )}
+          </div>
+
+          {product.images.length > 1 && (
+            <div className="flex flex-wrap gap-2">
+              {product.images.slice(1).map((image) => (
+                <CloudImage
+                  key={image}
+                  src={image}
+                  width={160}
+                  height={160}
+                  crop="fill"
+                  alt=""
+                  className="h-20 w-20 rounded-md border border-gray-200 object-cover"
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-3">
+            <h1 className="font-display text-3xl leading-tight font-bold text-gray-900">
+              {product.name}
+            </h1>
+
+            <div className="tnum flex items-baseline gap-3">
+              <span className="text-3xl font-bold text-gray-900">
+                {gel(hasSale ? product.salePrice! : product.price)}
+              </span>
+              {hasSale && (
+                <s className="text-lg text-gray-400">{gel(product.price)}</s>
+              )}
+            </div>
+
+            <p
+              className={`flex items-center gap-1.5 text-sm font-medium ${
+                inStock ? "text-mint-600" : "text-primary-600"
+              }`}
+            >
+              {inStock ? (
+                <>
+                  <PackageCheck size={16} />
+                  მარაგშია
+                </>
+              ) : (
+                <>
+                  <PackageX size={16} />
+                  ამოიწურა
+                </>
+              )}
+            </p>
+          </div>
+
+          <AddToCartButton product={product} />
+
+          {product.description && (
+            <div className="flex flex-col gap-2 border-t border-gray-200 pt-6">
+              <h2 className="font-display text-base font-semibold text-gray-900">
+                აღწერა
+              </h2>
+              <p className="text-sm leading-relaxed whitespace-pre-line text-gray-700">
+                {product.description}
+              </p>
+            </div>
+          )}
+
+          {vendor && (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-gray-200 bg-white p-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-md bg-secondary-50 text-secondary-600">
+                  <Store size={18} />
+                </span>
+                <div>
+                  <p className="label-caps text-gray-500">გამყიდველი</p>
+                  <p className="font-medium text-gray-900">
+                    {vendor.businessName}
+                  </p>
+                </div>
+              </div>
+              {vendor.contacts.phone && (
+                <a
+                  href={`tel:${vendor.contacts.phone}`}
+                  className="tnum flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-400 hover:bg-gray-50"
+                >
+                  <Phone size={14} />
+                  {vendor.contacts.phone}
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </Container>
+  );
+}

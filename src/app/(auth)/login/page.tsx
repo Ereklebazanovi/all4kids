@@ -1,0 +1,101 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { authErrorMessage, loginWithEmail, loginWithGoogle } from "@/services/auth";
+import { Button } from "@/components/ui/Button";
+import { Field, Input } from "@/components/ui/Field";
+import { Card, Container, Notice } from "@/components/ui/Surface";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  async function run(action: () => Promise<void>) {
+    setError("");
+    setSubmitting(true);
+    try {
+      await action();
+      router.push("/");
+    } catch (caught) {
+      setError(authErrorMessage(caught));
+      setSubmitting(false);
+    }
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    run(() => loginWithEmail(email, password));
+  }
+
+  return (
+    <Container size="form" className="py-16">
+      <Card className="flex flex-col gap-6 p-7">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="font-display text-2xl font-bold text-gray-900">შესვლა</h1>
+          <p className="text-sm text-gray-600">
+            შედით ანგარიშში შეკვეთის გასაფორმებლად.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <Field label="ელფოსტა" required>
+            <Input
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </Field>
+
+          <Field label="პაროლი" required>
+            <Input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </Field>
+
+          {error && <Notice>{error}</Notice>}
+
+          <Button type="submit" size="lg" full disabled={submitting}>
+            {submitting ? "მუშავდება" : "შესვლა"}
+          </Button>
+        </form>
+
+        <div className="flex items-center gap-3">
+          <span className="h-px flex-1 bg-gray-200" />
+          <span className="text-xs text-gray-400">ან</span>
+          <span className="h-px flex-1 bg-gray-200" />
+        </div>
+
+        <Button
+          variant="outline"
+          size="lg"
+          full
+          disabled={submitting}
+          onClick={() => run(loginWithGoogle)}
+        >
+          Google-ით შესვლა
+        </Button>
+
+        <p className="text-center text-sm text-gray-600">
+          არ გაქვთ ანგარიში?{" "}
+          <Link
+            href="/register"
+            className="font-medium text-secondary-700 hover:underline"
+          >
+            რეგისტრაცია
+          </Link>
+        </p>
+      </Card>
+    </Container>
+  );
+}

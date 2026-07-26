@@ -113,7 +113,7 @@ export default function ActiveFilters({
           href={catalogHref({ sort: current.sort }, {})}
           className="ml-1 text-sm text-gray-500 underline-offset-2 transition-colors hover:text-gray-800 hover:underline"
         >
-          ყველაფრის მოხსნა
+          ფილტრის მოხსნა
         </Link>
       )}
     </div>

@@ -27,12 +27,23 @@ import {
   isGender,
 } from "@/lib/taxonomy";
 import { catalogHref, parseList, type CatalogParams } from "@/lib/catalog-url";
+import { cn } from "@/lib/cn";
 import type { AgeGroup, Gender } from "@/types";
 
 export const dynamic = "force-dynamic";
 
 /** ერთ გვერდზე რამდენი პროდუქტი ჩანს. ბადე 2, 3 და 4 სვეტიანია, ამიტომ 24 იყოფა */
 const PAGE_SIZE = 24;
+
+/** ქვე-კატეგორიის ჩიპი გვერდის თავში. არჩეული სავსეა, დანარჩენი კონტურით */
+function chipClass(active: boolean): string {
+  return cn(
+    "rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors",
+    active
+      ? "bg-primary-600 text-white"
+      : "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-primary-50 hover:text-primary-800 hover:ring-primary-300"
+  );
+}
 
 /** ფასის ველი მომხმარებელს შეაქვს, ამიტომ სანდო არ არის */
 function toPrice(value?: string): number | undefined {
@@ -109,15 +120,16 @@ export default async function ProductsPage({
 
   const tree = buildCategoryTree(categories);
 
+  /** არჩეული განყოფილების ქვე-კატეგორიები: გვერდის თავში მეორე რიგად ჩანს */
+  const rootChildren = activeRoot
+    ? (tree.find((node) => node.category.id === activeRoot.id)?.children ?? [])
+    : [];
+
   /* ფასეტებში მხოლოდ ის კატეგორიები ითვლება, რომლებიც ეკრანზე ჩანს:
      ან რვა მთავარი, ან არჩეული განყოფილება თავის შვილებთან ერთად.
      ყოველი ზედმეტი ვარიანტი ერთი ზედმეტი აგრეგაციაა. */
   const visibleCategories = activeRoot
-    ? [
-        activeRoot,
-        ...(tree.find((node) => node.category.id === activeRoot.id)?.children ??
-          []),
-      ]
+    ? [activeRoot, ...rootChildren]
     : tree.map((node) => node.category);
 
   const page = Math.max(1, Number(params.page) || 1);
@@ -227,6 +239,35 @@ export default async function ProductsPage({
               className="w-full max-w-sm md:w-80"
             />
           </div>
+
+          {/* --- ქვე-კატეგორიები: მეორე რიგი ---
+              ტაქსონომია ორდონიანია და ჰედერში მხოლოდ მშობლები ჩანს, თორემ
+              ერთ ჩამოსაშლელში ორმოცდაათი ბმული გროვდება. ქვე-კატეგორია
+              სწორედ აქ ჩნდება, მშობლის არჩევის შემდეგ.
+
+              რიგი იხვევა და არ სქროლავს: შვილი მაქსიმუმ ექვსია, ანუ ორ
+              სტრიქონში ვიწრო ეკრანზეც ჯდება. ჰორიზონტალური სქროლი მალავს,
+              რომ სიას გაგრძელება აქვს. */}
+          {rootChildren.length > 0 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link
+                href={catalogHref(current, { category: activeRoot!.slug })}
+                className={chipClass(activeCategory?.id === activeRoot!.id)}
+              >
+                ყველა
+              </Link>
+
+              {rootChildren.map((child) => (
+                <Link
+                  key={child.id}
+                  href={catalogHref(current, { category: child.slug })}
+                  className={chipClass(activeCategory?.id === child.id)}
+                >
+                  {child.name}
+                </Link>
+              ))}
+            </div>
+          )}
         </Container>
       </div>
 

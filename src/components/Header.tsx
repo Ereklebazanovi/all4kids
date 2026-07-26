@@ -19,6 +19,7 @@ import CartIndicator from "@/components/CartIndicator";
 import CatalogMenu from "@/components/CatalogMenu";
 import SearchBar from "@/components/SearchBar";
 import Logo from "@/components/Logo";
+import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Surface";
 
 export default function Header() {
@@ -62,7 +63,7 @@ export default function Header() {
                 მიტანის სერვისი
               </span>
             </div>
-            
+
             <Link
               href="/become-partner"
               className="font-medium text-accent-300 transition-colors hover:text-accent-200"
@@ -75,14 +76,19 @@ export default function Header() {
 
       {/* ზოლი 2: ლოგო, კატალოგი, ძებნა, მოქმედებები.
           relative სჭირდება, რომ კატალოგის პანელი ზუსტად ამის ქვეშ გაიშალოს. */}
-      <div className="relative border-b border-gray-200 bg-(--page)/95 backdrop-blur">
+      {/* ფონი თეთრია და არა `--page`: ვიტრინა თეთრია, ანუ ნაცრისფერი ჰედერი
+          მის ზემოთ ერთსაფეხურიან ნაკერს ქმნიდა. სხვა გვერდებზე გვერდის ფონი
+          ნაცრისფერია, ანუ თეთრი ჰედერი იქ ისედაც სწორად, ამაღლებულად ჩანს. */}
+      <div className="relative border-b border-gray-200 bg-white/95 backdrop-blur">
         <Container>
           <div className="flex h-16 items-center gap-3 md:gap-5">
             <Logo className="shrink-0" />
 
             <CatalogMenu />
 
-            <SearchBar className="hidden flex-1 md:block" />
+            {/* ძებნას ჭერი აქვს: `flex-1` მარტო მას ჰედერის ნახევარზე მეტს
+                აძლევდა და პირველ ეკრანზე ვიტრინაზე მეტ ყურადღებას იპარავდა. */}
+            <SearchBar className="hidden flex-1 md:block md:max-w-lg" />
 
             <div className="ml-auto flex items-center gap-1 md:ml-0 md:shrink-0">
               {panel && (
@@ -114,19 +120,19 @@ export default function Header() {
                   </button>
                 </div>
               ) : (
+                /* რეგისტრაცია ადრე `bg-gray-900` იყო, თითქმის შავი. ორი
+                   პრობლემა: დიზაინ-სისტემაში მთავარი მოქმედება primary-ია და
+                   სხვა არაფერი, ხოლო პრაქტიკაში ეს შავი ლაქა პირველ ეკრანზე
+                   ყველაზე მძიმე ელემენტი იყო და ვიტრინის ღილაკს ჯაბნიდა.
+                   ახლა ბრენდის ფერშია და ვიტრინის ღილაკზე პატარაა, ანუ
+                   იერარქია იკითხება. */
                 <div className="hidden items-center gap-2 sm:flex">
-                  <Link
-                    href="/login"
-                    className="rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100"
-                  >
+                  <ButtonLink href="/login" variant="ghost" size="sm">
                     შესვლა
-                  </Link>
-                  <Link
-                    href="/register"
-                    className="rounded-full bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800"
-                  >
+                  </ButtonLink>
+                  <ButtonLink href="/register" size="sm" className="rounded-full px-4">
                     რეგისტრაცია
-                  </Link>
+                  </ButtonLink>
                 </div>
               )}
 

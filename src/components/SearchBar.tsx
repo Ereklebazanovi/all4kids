@@ -25,7 +25,10 @@ export default function SearchBar({
         name="q"
         value={value}
         onChange={(event) => setValue(event.target.value)}
-        placeholder="მოძებნეთ სათამაშო, ტანსაცმელი, ბრენდი"
+        /* კატეგორიებს არ ჩამოვთვლით: ვენდორები რას ატვირთავენ, წინასწარ არ
+           ვიცით და „სათამაშო, ტანსაცმელი" მოძველებული დაპირება იყო. ბრენდი
+           კატეგორია არ არის და ძებნა მას მართლა ამოწმებს (matchesQuery). */
+        placeholder="მოძებნეთ პროდუქტი ან ბრენდი"
         aria-label="პროდუქტების ძებნა"
         className="h-10 w-full rounded-full border border-gray-300 bg-white pl-9 pr-4 text-sm text-gray-900 transition-colors placeholder:text-gray-400 hover:border-gray-400 focus:border-secondary-500 focus:outline-none focus:ring-2 focus:ring-secondary-500/20"
       />

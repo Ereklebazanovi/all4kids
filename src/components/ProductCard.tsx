@@ -1,9 +1,35 @@
 import Link from "next/link";
 import { ImageOff } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
+import { cn } from "@/lib/cn";
 import { gel } from "@/lib/format";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import type { Product } from "@/types";
+
+/* ფოტოს გარეშე ბარათის ფონი.
+   ერთი ნაცრისფერი ტონი იმას ნიშნავდა, რომ ბადეში რვა ერთნაირი ცარიელი
+   კვადრატი ეწყო და გვერდი დაუმთავრებელი ჩანდა. ღია ტონები იმავე პალიტრიდან
+   იმავე ცარიელ ადგილს ჰაეროვნად აჩვენებს.
+
+   `mint` და `sale` აქ არ არის: მათი მნიშვნელობა სემანტიკურია (თანხა შემოვიდა,
+   ფასდაკლება) და პროდუქტის ბარათზე ისინი სტატუსად წაიკითხებოდა. `berry`
+   პირიქით, დიზაინ-სისტემაში მხოლოდ დეკორატიულია, ანუ სწორედ აქაურია. */
+const photoTints = [
+  "bg-primary-50 text-primary-300",
+  "bg-secondary-50 text-secondary-300",
+  "bg-accent-50 text-accent-400",
+  "bg-berry-50 text-berry-300",
+];
+
+/* ტონი პროდუქტის id-ზეა მიბმული და არა ბადეში პოზიციაზე: ფილტრის შეცვლისას
+   ან მეორე გვერდზე გადასვლისას ბარათმა ფერი არ უნდა იცვალოს. */
+function photoTintFor(productId: string): string {
+  let sum = 0;
+  for (let i = 0; i < productId.length; i += 1) {
+    sum = (sum * 31 + productId.charCodeAt(i)) % 9973;
+  }
+  return photoTints[sum % photoTints.length];
+}
 
 export default function ProductCard({
   product,
@@ -28,7 +54,14 @@ export default function ProductCard({
       href={`/products/${product.slug}`}
       className="group flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white transition-all hover:border-gray-300 hover:shadow-md"
     >
-      <div className="relative aspect-square overflow-hidden bg-gray-50">
+      {/* ფოტოს არსებობისას ფონს მნიშვნელობა არ აქვს, სურათი მთლიანად ფარავს.
+          ფოტოს გარეშე კი ეს ფონი ერთადერთი, რაც ჩანს, ამიტომ ის ღია ტონია. */}
+      <div
+        className={cn(
+          "relative aspect-square overflow-hidden",
+          product.images[0] ? "bg-gray-100" : photoTintFor(product.id)
+        )}
+      >
         {product.images[0] ? (
           <CloudImage
             src={product.images[0]}
@@ -39,9 +72,11 @@ export default function ProductCard({
             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
           />
         ) : (
-          // ფოტოს გარეშე ბარათი გატეხილი არ უნდა ჩანდეს
+          /* ფოტოს გარეშე ბარათი გატეხილი არ უნდა ჩანდეს.
+             აიქონს ფერს არ ვაძლევთ: ის მშობლის ტონს იმემკვიდრეობს, ანუ
+             ფონთან ყოველთვის ერთ ოჯახშია. */
           <div className="flex h-full w-full items-center justify-center">
-            <ImageOff size={28} className="text-gray-300" strokeWidth={1.5} />
+            <ImageOff size={28} strokeWidth={1.5} />
           </div>
         )}
 

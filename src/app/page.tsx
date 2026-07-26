@@ -14,9 +14,10 @@ import {
 } from "@/lib/server/catalog";
 import ProductCard from "@/components/ProductCard";
 import KidArt from "@/components/KidArt";
+import AgePicker from "@/components/AgePicker";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container, EmptyState } from "@/components/ui/Surface";
-import { AGE_GROUPS, buildCategoryTree } from "@/lib/taxonomy";
+import { buildCategoryTree } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
@@ -43,29 +44,24 @@ const assurances = [
    ოთხივე იმავე პალიტრიდანაა, ამიტომ ფერადოვანია და არა ჭრელი.
    mint აქ განზრახ არ არის: ის სტატუსის ფერია (თანხა შემოვიდა, მიტანილია)
    და დეკორაციად გამოყენება მის მნიშვნელობას შლის. */
-/* ასაკის ბარათების ფერები.
-   თითოეულ საფეხურს თავისი ტონი აქვს: ერთი შეხედვით ჩანს, რომ ესენი
-   ცალკეული არჩევანია და არა ერთი გრძელი სია. ბარათი ჩვეულებრივ თეთრია,
-   ფერი მხოლოდ მაუსზე და ჩარჩოში ჩნდება, რომ ზოლი არ გაჭრელდეს.
-
-   mint აქ დაშვებულია: სემანტიკურია მისი მაძღარი ბოლო (500-იდან ზემოთ),
-   ღია ტონი კი უბრალოდ ზედაპირია. `sale` იმავე წესით, კაშკაშა წითელი
-   ბეჯი სხვაა და ღია მარჯნისფერი ფონი სხვა. */
-const ageTints: Record<string, string> = {
-  "0-1": "hover:bg-mint-50 hover:ring-mint-300 hover:text-mint-800",
-  "1-3": "hover:bg-accent-50 hover:ring-accent-300 hover:text-accent-800",
-  "3-6": "hover:bg-secondary-50 hover:ring-secondary-300 hover:text-secondary-800",
-  "6-9": "hover:bg-berry-50 hover:ring-berry-300 hover:text-berry-800",
-  "9-12": "hover:bg-primary-50 hover:ring-primary-300 hover:text-primary-800",
-  "12+": "hover:bg-sale-50 hover:ring-sale-300 hover:text-sale-800",
-};
-
 const tileTints = [
   "bg-accent-50 border-accent-200 hover:border-accent-400",
   "bg-berry-50 border-berry-200 hover:border-berry-400",
   "bg-primary-50 border-primary-200 hover:border-primary-400",
   "bg-secondary-50 border-secondary-200 hover:border-secondary-400",
 ];
+
+/* ტონი კატეგორიის id-ზეა მიბმული და არა სიაში პოზიციაზე.
+   პოზიციაზე მიბმულს ერთი ნაკლი აქვს: ადმინი კატეგორიებს გადაალაგებს ან
+   ერთს დაამატებს და მთელი ვიტრინა ფერს იცვლის. id არ იცვლება, ანუ
+   „სათამაშოები" სამუდამოდ იმავე ტონში რჩება და ვიზუალური მეხსიერება მუშაობს. */
+function tintFor(categoryId: string): string {
+  let sum = 0;
+  for (let i = 0; i < categoryId.length; i += 1) {
+    sum = (sum * 31 + categoryId.charCodeAt(i)) % 9973;
+  }
+  return tileTints[sum % tileTints.length];
+}
 
 export default async function Home() {
   const [products, allCategories, vendorNames] = await Promise.all([
@@ -88,38 +84,47 @@ export default async function Home() {
           იკითხება და არა შემთხვევით ლაქად. */}
       <section className="relative overflow-hidden border-b border-gray-200 bg-white">
         <Container>
-          <div className="grid items-end gap-6 lg:grid-cols-[1.15fr_0.85fr] lg:gap-10">
-            <div className="flex flex-col items-start pt-12 sm:pt-16 lg:py-20">
+          {/* სვეტების პროპორცია ტექსტისა და ილუსტრაციის რეალურ სიგანეს მიჰყვება.
+              ადრე 1.15fr იყო, ტექსტი კი შიგნით max-w-lg-ით 512 პიქსელზე
+              იჭრებოდა: სვეტის ბოლო და ილუსტრაციის დასაწყისი ერთმანეთს ვერ
+              ხვდებოდა და შუაში დაახლოებით 380 პიქსელი ცარიელი რჩებოდა. */}
+          <div className="grid items-end gap-6 lg:grid-cols-[1.2fr_0.8fr] lg:gap-8">
+            <div className="flex flex-col items-start pt-10 sm:pt-12 lg:py-12">
               <span
                 className="label-caps rise-in rounded-full bg-primary-50 px-3 py-1.5 text-primary-700"
                 style={{ animationDelay: "40ms" }}
               >
-               საბავშვო ნივთების ყველაზე დიდი არჩევანი
-
-
+                {/* ადრე „ყველაზე დიდი არჩევანი" წერდა. კატალოგში ოცდაერთი
+                    პროდუქტია, ანუ განცხადება, რომელსაც რიცხვი არ უჭერს მხარს.
+                    სუპერლატივი, რომელიც მომხმარებელს იმავე წამში უარყოფს,
+                    სანდოობას აკლებს და არა მატებს. */}
+                ქართული მარკეტპლეისი ბავშვებისთვის
               </span>
 
+              {/* მეორე სტრიქონი ცალკე ბლოკია და არა შემთხვევითი გადატანა.
+                  ადრე სათაური 60 პიქსელზე თავად იწყვებოდა მძიმის შემდეგ და
+                  სად გაიწყვეტდა, ეკრანის სიგანეზე იყო დამოკიდებული. */}
               <h1
-                className="rise-in mt-5 max-w-xl font-display text-[2.125rem] leading-[1.12] font-bold text-gray-900 sm:text-5xl xl:text-6xl"
+                className="rise-in mt-5 max-w-xl font-display text-[2rem] leading-[1.15] font-bold text-gray-900 sm:text-[2.5rem] xl:text-5xl"
                 style={{ animationDelay: "120ms" }}
               >
-                ყველაფერი ბავშვებისთვის,{" "}
-                <span className="text-primary-600">ერთ სივრცეში</span>
+                ყველაფერი ბავშვებისთვის,
+                <span className="block text-primary-600">ერთ სივრცეში</span>
               </h1>
 
               {/* ქოფი შეგნებულად არ ჩამოთვლის კატეგორიებს: კატალოგის შემადგენლობა
                   ვენდორებზეა დამოკიდებული და ტექსტი არ უნდა მოძველდეს.
                   კატეგორიების სახელები მხოლოდ ბაზიდან ირენდერება. */}
               <p
-                className="rise-in mt-4 max-w-lg leading-relaxed text-gray-600 sm:mt-5 sm:text-lg"
+                className="rise-in mt-4 max-w-lg leading-relaxed text-gray-600 sm:text-lg"
                 style={{ animationDelay: "200ms" }}
               >
-                ტანსაცმელი, სათამაშოები, განვითარება და მოვლა. აღმოაჩინეთ წამყვანი ქართული მაღაზიების პროდუქცია, შეაგროვეთ ერთ კალათაში და შეიძინეთ მარტივად.
-
+                შემოწმებული ქართული მაღაზიები, ერთი კალათა, ერთი გადახდა.
+                მოძებნეთ ზუსტად ბავშვის ასაკის მიხედვით.
               </p>
 
               <div
-                className="rise-in mt-7 flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:gap-3"
+                className="rise-in mt-6 flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:gap-3"
                 style={{ animationDelay: "280ms" }}
               >
                 <ButtonLink
@@ -139,57 +144,64 @@ export default async function Home() {
               </div>
             </div>
 
+            {/* ილუსტრაცია სვეტში დაცენტრებულია და არა მარჯვენა კიდეზე
+                მიწებებული. ფიგურა სვეტზე ორჯერ ვიწროა, ამიტომ `justify-end`
+                მთელ სიცარიელეს ერთ მხარეს, ტექსტთან აგროვებდა. */}
             <div
-              className="rise-in flex justify-center lg:justify-end"
+              className="rise-in flex justify-center"
               style={{ animationDelay: "360ms" }}
             >
               {/* w-fit საჭიროა, რომ დისკი ზუსტად ბავშვზე იყოს დაცენტრებული
                   და არა მთელ სვეტზე. ღია ცისფერია და არა თბილი: ილუსტრაცია
                   თბილ ტონებშია, ამიტომ გრილი ფონი მას წინ წამოსწევს, თბილი
-                  კი შეერწყმებოდა და ორივე დაიხუნებოდა. */}
+                  კი შეერწყმებოდა და ორივე დაიხუნებოდა.
+
+                  ფენები და არა ერთი დისკი. სიმშრალის ერთი მიზეზი ის იყო, რომ
+                  გვერდზე არსად არაფერი არაფრის უკან არ იდგა: ყველაფერი ერთ
+                  სიბრტყეზე იყო და თეთრი თეთრზე ეწყო. სამი ზომის ფორმა
+                  ერთმანეთის უკან სიღრმეს იძლევა გრადიენტისა და ჩრდილის
+                  გარეშე, რომლებსაც ეს პროექტი განზრახ არიდებს.
+
+                  `berry` სწორედ ამისთვისაა: დიზაინ-სისტემაში ის მხოლოდ
+                  დეკორატიულია და სტატუსს ვერ აღნიშნავს. */}
               <div className="relative w-fit">
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute bottom-0 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full bg-secondary-100 sm:h-56 sm:w-56 lg:h-80 lg:w-80"
+                  className="pointer-events-none absolute -top-4 left-1/2 h-48 w-48 -translate-x-1/2 rounded-full bg-secondary-50 sm:h-64 sm:w-64 lg:h-88 lg:w-88"
+                />
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute bottom-0 left-1/2 h-40 w-40 -translate-x-1/2 rounded-full bg-secondary-100 sm:h-52 sm:w-52 lg:h-72 lg:w-72"
+                />
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute right-0 top-8 h-3 w-3 rounded-full bg-accent-300 sm:h-4 sm:w-4 lg:top-12"
+                />
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute bottom-10 left-0 h-5 w-5 rounded-full bg-berry-100 sm:h-7 sm:w-7"
                 />
                 <KidArt
                   kid={5}
                   priority
-                  className="relative h-64 sm:h-80 lg:h-112"
+                  className="relative h-56 sm:h-72 lg:h-96"
                 />
               </div>
             </div>
           </div>
-        </Container>
-      </section>
 
-      {/* --- ასაკის ზოლი ---
-          ადრე აქ კატეგორიების მოძრავი ლენტა იდგა, რომელიც მხოლოდ იმეორებდა
-          ზემოთ ნათქვამს. ასაკი კი მშობლის რეალური კითხვაა და პირდაპირ
-          გაფილტრულ კატალოგში შეჰყავს. */}
-      {/* მზისფერი ზოლი ვიტრინის ცისფერი დისკის შემდეგ: ორი ტონი ერთმანეთს
-          ცვლის და გვერდი მონოტონური აღარ არის */}
-      <section className="border-b border-accent-200 bg-accent-50">
-        <Container className="py-6">
-          <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:gap-6">
-            <p className="shrink-0 font-display text-base font-semibold text-gray-900">
-              რამდენი წლისაა ბავშვი?
-            </p>
-            {/* ასაკები სუფთა თეთრი ბარათებია: ring თხელ საზღვარს იძლევა,
-                ჩრდილი კი მათ ფონიდან წევს. ფერადი კონტური აღარ არის. */}
-            <div className="-mx-4 flex gap-2.5 overflow-x-auto px-4 py-0.5 sm:mx-0 sm:flex-wrap sm:px-0">
-              {AGE_GROUPS.map((group) => (
-                <Link
-                  key={group.value}
-                  href={`/products?age=${group.value}`}
-                  className={`tnum shrink-0 rounded-full bg-white px-4 py-2 text-sm font-medium text-gray-800 shadow-sm ring-1 ring-gray-200 transition-all hover:-translate-y-0.5 hover:shadow-md ${
-                    ageTints[group.value]
-                  }`}
-                >
-                  {group.label}
-                </Link>
-              ))}
-            </div>
+          {/* --- ასაკის არჩევანი ---
+              ადრე ეს ცალკე ყვითელი ზოლი იყო ვიტრინის ქვემოთ. ორი პრობლემა
+              ჰქონდა. პირველი, `bg-accent-50` პლუს `border-accent-200`
+              დიზაინ-სისტემაში `Notice tone="pending"`-ს ნიშნავს, ანუ
+              ნავიგაცია გამაფრთხილებელი შეტყობინების ენით ლაპარაკობდა.
+              მეორე, ცალკე სექცია მთელ ეკრანს ჭამდა და ლეპტოპზე კატალოგს
+              ხედვის ქვემოთ ისროდა.
+
+              ახლა ვიტრინის შიგნითაა, გამყოფი ხაზით. ასაკი მშობლის მთავარი
+              ფილტრია, ამიტომ მთავარ ეკრანზე უნდა იდგეს და არა მის ქვემოთ. */}
+          <div className="border-t border-gray-200 py-5">
+            <AgePicker />
           </div>
         </Container>
       </section>
@@ -216,18 +228,21 @@ export default async function Home() {
               </div>
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {categories.map((category, index) => {
+                {categories.map((category) => {
                   const count = counts.get(category.id) ?? 0;
                   return (
                     <Link
                       key={category.id}
                       href={`/products?category=${category.slug}`}
-                      className={`group flex items-center justify-between gap-2 rounded-xl border px-4 py-3.5 transition-colors ${
-                        tileTints[index % tileTints.length]
-                      }`}
+                      className={`group flex items-center justify-between gap-2 rounded-xl border px-4 py-3.5 transition-colors ${tintFor(
+                        category.id
+                      )}`}
                     >
+                      {/* სახელი ორ სტრიქონამდე იშლება და არ იჭრება.
+                          მოჭრილი „დღესასწაული და საჩუქრე..." ბარათზე
+                          შეცდომად იკითხებოდა და არა დიზაინად. */}
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-gray-900">
+                        <span className="block text-sm leading-snug font-medium text-gray-900">
                           {category.name}
                         </span>
                         <span className="tnum mt-0.5 block text-xs text-gray-500">
@@ -285,17 +300,33 @@ export default async function Home() {
             )}
           </section>
 
-          <section className="grid gap-7 rounded-xl border border-gray-200 bg-white p-6 sm:grid-cols-3 sm:gap-8 sm:p-10">
+        </div>
+      </Container>
+
+      {/* --- დაპირებების ზოლი ---
+          ადრე ეს თეთრი ბარათი იყო ღია ნაცრისფერ ფონზე, ანუ გვერდის მესამე
+          თითქმის თეთრი ზედაპირი. სიმშრალის ერთი მიზეზი სწორედ ის იყო, რომ
+          მთელ გვერდს ერთი და იგივე ტემპერატურა ჰქონდა და თვალს არსად არ
+          ჰქონდა შესვენება.
+
+          ახლა კიდიდან კიდემდე გადის ბრენდის ღია ტონში. გვერდი რიტმს იძენს:
+          თეთრი ვიტრინა, ღია ნაცრისფერი კატალოგი, იასამნისფერი ზოლი, მუქი
+          ბლოკი. ერთი ფერადი ველი და არა ხუთი, ანუ არ ჭრელდება. */}
+      <section className="border-y border-primary-100 bg-primary-50">
+        <Container className="py-12 sm:py-14">
+          <div className="grid gap-7 sm:grid-cols-3 sm:gap-8">
             {assurances.map((item, index) => {
+              /* აიქონის ფონი თეთრია და არა ღია ტონი: ზოლი უკვე იასამნისფერია
+                 და `bg-primary-50` ჩიპი მასზე უბრალოდ გაქრებოდა. */
               const iconTints = [
-                "bg-primary-50 text-primary-600",
-                "bg-secondary-50 text-secondary-600",
-                "bg-accent-50 text-accent-700",
+                "text-primary-600",
+                "text-secondary-600",
+                "text-accent-700",
               ];
               return (
                 <div key={item.title} className="flex flex-col gap-2.5">
                   <span
-                    className={`flex h-11 w-11 items-center justify-center rounded-xl ${iconTints[index]}`}
+                    className={`flex h-11 w-11 items-center justify-center rounded-xl bg-white shadow-xs ${iconTints[index]}`}
                   >
                     <item.icon size={20} />
                   </span>
@@ -308,29 +339,31 @@ export default async function Home() {
                 </div>
               );
             })}
-          </section>
+          </div>
+        </Container>
+      </section>
 
-          {/* ერთადერთი მუქი ბლოკი გვერდზე, რიტმისთვის */}
-          <section className="flex flex-col items-start gap-6 rounded-xl bg-gray-900 p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:p-10">
-            <div className="max-w-xl">
-              <p className="label-caps text-accent-300">პარტნიორებს</p>
-              <h2 className="mt-2 font-display text-xl font-bold sm:text-3xl">
-                გაყიდეთ all4kids-ზე საკომისიოს გამჭვირვალე პირობებით
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-gray-300">
-                თქვენი პანელი, თქვენი შეკვეთები, ფინანსური ჟურნალი და ზუსტი
-                ინფორმაცია იმის შესახებ, რა თანხა და როდის მოგერიცხებათ.
-              </p>
-            </div>
-            <ButtonLink
-              href="/become-partner"
-              size="lg"
-              className="w-full shrink-0 rounded-full px-7 sm:w-auto"
-            >
-              განაცხადის გაგზავნა
-            </ButtonLink>
-          </section>
-        </div>
+      <Container className="py-12 sm:py-14">
+        {/* ერთადერთი მუქი ბლოკი გვერდზე, რიტმისთვის */}
+        <section className="flex flex-col items-start gap-6 rounded-xl bg-gray-900 p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:p-10">
+          <div className="max-w-xl">
+            <p className="label-caps text-accent-300">პარტნიორებს</p>
+            <h2 className="mt-2 font-display text-xl font-bold sm:text-3xl">
+              გაყიდეთ all4kids-ზე საკომისიოს გამჭვირვალე პირობებით
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-gray-300">
+              თქვენი პანელი, თქვენი შეკვეთები, ფინანსური ჟურნალი და ზუსტი
+              ინფორმაცია იმის შესახებ, რა თანხა და როდის მოგერიცხებათ.
+            </p>
+          </div>
+          <ButtonLink
+            href="/become-partner"
+            size="lg"
+            className="w-full shrink-0 rounded-full px-7 sm:w-auto"
+          >
+            განაცხადის გაგზავნა
+          </ButtonLink>
+        </section>
       </Container>
     </>
   );

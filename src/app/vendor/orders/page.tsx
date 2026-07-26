@@ -1,0 +1,179 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { MapPin, Phone } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+import {
+  getVendorOrders,
+  setSubOrderStatus,
+  type VendorOrder,
+} from "@/services/orders";
+import { PanelHeading } from "@/components/panel/PanelShell";
+import { Button } from "@/components/ui/Button";
+import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/Surface";
+import { formatDateTime, gel } from "@/lib/format";
+import type { FulfillmentStatus } from "@/types";
+
+const statusMeta: Record<
+  FulfillmentStatus,
+  { label: string; tone: "neutral" | "pending" | "success" | "info" }
+> = {
+  new: { label: "ახალი", tone: "pending" },
+  confirmed: { label: "დადასტურებული", tone: "info" },
+  shipped: { label: "გზაშია", tone: "info" },
+  delivered: { label: "მიწოდებული", tone: "success" },
+  cancelled: { label: "გაუქმებული", tone: "neutral" },
+};
+
+/** შემდეგი ნაბიჯი მიმდინარე სტატუსიდან */
+const nextStep: Partial<
+  Record<FulfillmentStatus, { status: FulfillmentStatus; label: string }>
+> = {
+  new: { status: "confirmed", label: "შეკვეთის დადასტურება" },
+  confirmed: { status: "shipped", label: "გაგზავნილად მონიშვნა" },
+  shipped: { status: "delivered", label: "მიწოდებულად მონიშვნა" },
+};
+
+export default function VendorOrdersPage() {
+  const { firebaseUser } = useAuth();
+  const [orders, setOrders] = useState<VendorOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    getVendorOrders(firebaseUser.uid)
+      .then(setOrders)
+      .finally(() => setLoading(false));
+  }, [firebaseUser]);
+
+  async function advance(order: VendorOrder, status: FulfillmentStatus) {
+    setBusyId(order.orderId);
+    try {
+      await setSubOrderStatus(order.orderId, order.vendorId, status);
+      setOrders((previous) =>
+        previous.map((item) =>
+          item.orderId === order.orderId ? { ...item, status } : item
+        )
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <>
+      <PanelHeading
+        title="შეკვეთები"
+        description="აქ მხოლოდ თქვენი პროდუქტების შეკვეთები ჩანს. მყიდველს თავად დაუკავშირდით მიტანის დასაზუსტებლად."
+      />
+
+      {loading ? (
+        <Skeleton className="h-48" />
+      ) : orders.length === 0 ? (
+        <EmptyState
+          title="შეკვეთები ჯერ არ არის"
+          description="როგორც კი ვინმე შეიძენს თქვენს პროდუქტს, შეკვეთა აქ გამოჩნდება."
+        />
+      ) : (
+        <ul className="flex flex-col gap-4">
+          {orders.map((order) => {
+            const meta = statusMeta[order.status];
+            const step = nextStep[order.status];
+            const busy = busyId === order.orderId;
+
+            return (
+              <Card as="li" key={order.orderId} className="flex flex-col">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-4">
+                  <div>
+                    <p className="font-mono text-xs text-gray-400">
+                      {order.orderId.slice(0, 8)}
+                    </p>
+                    <p className="tnum text-sm text-gray-600">
+                      {formatDateTime(order.createdAt)}
+                    </p>
+                  </div>
+                  <Badge tone={meta.tone}>{meta.label}</Badge>
+                </div>
+
+                <div className="grid gap-4 p-4 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <p className="label-caps text-gray-500">მიმღები</p>
+                    <p className="font-medium text-gray-900">
+                      {order.customerName}
+                    </p>
+                    <a
+                      href={`tel:${order.customerPhone}`}
+                      className="tnum flex w-fit items-center gap-1.5 text-sm text-secondary-700 hover:underline"
+                    >
+                      <Phone size={14} />
+                      {order.customerPhone}
+                    </a>
+                    <p className="flex items-start gap-1.5 text-sm leading-relaxed text-gray-600">
+                      <MapPin size={14} className="mt-0.5 shrink-0 text-gray-400" />
+                      {order.deliveryAddress}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <p className="label-caps text-gray-500">შეკვეთილი</p>
+                    <ul className="flex flex-col gap-1">
+                      {order.items.map((item) => (
+                        <li
+                          key={item.productId}
+                          className="tnum flex justify-between gap-3 text-sm text-gray-700"
+                        >
+                          <span className="truncate">
+                            {item.name}
+                            <span className="text-gray-400"> × {item.quantity}</span>
+                          </span>
+                          <span className="shrink-0">
+                            {gel(item.price * item.quantity)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                <div className="tnum flex flex-col gap-1 border-t border-gray-200 bg-gray-50 p-4 text-sm">
+                  <div className="flex justify-between text-gray-600">
+                    <span>პროდუქტები</span>
+                    <span>{gel(order.itemsTotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-gray-600">
+                    <span>მიტანა</span>
+                    <span>{gel(order.deliveryFee)}</span>
+                  </div>
+                  <div className="flex justify-between text-gray-600">
+                    <span>პლატფორმის საკომისიო ({order.commissionPercent}%)</span>
+                    <span className="text-primary-600">
+                      −{gel(order.commissionAmount)}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex justify-between border-t border-gray-200 pt-2 font-semibold text-mint-700">
+                    <span>თქვენი შემოსავალი</span>
+                    <span>{gel(order.vendorEarnings)}</span>
+                  </div>
+                </div>
+
+                {step && (
+                  <div className="border-t border-gray-200 p-4">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => advance(order, step.status)}
+                    >
+                      {busy ? "მუშავდება" : step.label}
+                    </Button>
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}

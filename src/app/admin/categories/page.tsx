@@ -1,0 +1,436 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Check, ChevronDown, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  countProductsInCategories,
+  createCategory,
+  deleteCategory,
+  getAllCategories,
+  getCategoryRequests,
+  renameCategory,
+  setCategoryRequestStatus,
+} from "@/services/categories";
+import { buildCategoryTree, type CategoryNode } from "@/lib/taxonomy";
+import { PanelHeading } from "@/components/panel/PanelShell";
+import { Button } from "@/components/ui/Button";
+import { Field, Input, Select } from "@/components/ui/Field";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  Notice,
+  SectionHeading,
+  Skeleton,
+} from "@/components/ui/Surface";
+import { formatDate } from "@/lib/format";
+import type { Category, CategoryRequest } from "@/types";
+
+export default function AdminCategoriesPage() {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [requests, setRequests] = useState<CategoryRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
+
+  // ახალი კატეგორიის ფორმა
+  const [newName, setNewName] = useState("");
+  const [newParent, setNewParent] = useState("");
+  const [newKind, setNewKind] = useState<"product" | "service">("product");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    const [all, list] = await Promise.all([
+      getAllCategories(),
+      getCategoryRequests(),
+    ]);
+    setCategories(all);
+    setRequests(list);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const tree = buildCategoryTree(categories);
+  const roots = categories.filter((item) => item.parentId === null);
+
+  function toggle(id: string) {
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleCreate(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    const name = newName.trim();
+    if (name.length < 2) {
+      setError("კატეგორიის სახელი ძალიან მოკლეა.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const parentId = newParent || null;
+      // ქვე-კატეგორია მშობლის ტიპს იმემკვიდრეობს
+      const parent = roots.find((item) => item.id === parentId);
+      await createCategory({
+        name,
+        parentId,
+        kind: parent ? parent.kind : newKind,
+      });
+      setNewName("");
+      await load();
+    } catch {
+      setError("კატეგორიის შექმნა ვერ მოხერხდა.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRename(category: Category) {
+    const name = editingName.trim();
+    if (name.length < 2) return;
+    await renameCategory(category.id, name);
+    setEditingId(null);
+    await load();
+  }
+
+  async function handleDelete(node: Category, children: Category[]) {
+    const ids = [node.id, ...children.map((item) => item.id)];
+    const inUse = await countProductsInCategories(ids);
+    if (inUse > 0) {
+      setError(
+        `„${node.name}" ვერ წაიშლება: ${inUse} პროდუქტი ამ კატეგორიაშია. ` +
+          "ჯერ გადაიტანეთ პროდუქტები სხვა კატეგორიაში."
+      );
+      return;
+    }
+    if (
+      !confirm(
+        children.length > 0
+          ? `წაიშალოს „${node.name}" და მისი ${children.length} ქვე-კატეგორია?`
+          : `წაიშალოს „${node.name}"?`
+      )
+    ) {
+      return;
+    }
+    setError("");
+    for (const id of ids) await deleteCategory(id);
+    await load();
+  }
+
+  async function resolveRequest(
+    request: CategoryRequest,
+    status: "approved" | "rejected"
+  ) {
+    if (status === "approved") {
+      const parent = roots.find((item) => item.id === request.parentCategoryId);
+      await createCategory({
+        name: request.suggestedName,
+        parentId: request.parentCategoryId,
+        kind: parent ? parent.kind : "product",
+      });
+    }
+    await setCategoryRequestStatus(request.id, status);
+    await load();
+  }
+
+  if (loading) {
+    return (
+      <>
+        <PanelHeading title="კატეგორიები" />
+        <Skeleton className="h-64" />
+      </>
+    );
+  }
+
+  const pendingRequests = requests.filter((item) => item.status === "pending");
+
+  return (
+    <>
+      <PanelHeading
+        title="კატეგორიები"
+        description="ტაქსონომია ორდონიანია და მხოლოდ თქვენ მართავთ. ვენდორი მხოლოდ ქვე-კატეგორიას ირჩევს, რაც კატალოგს სუფთად ინახავს."
+      />
+
+      <div className="flex flex-col gap-8">
+        {error && <Notice>{error}</Notice>}
+
+        {/* ვენდორების მოთხოვნები */}
+        {pendingRequests.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <SectionHeading title="ვენდორების მოთხოვნები" />
+            <ul className="flex flex-col gap-2.5">
+              {pendingRequests.map((request) => {
+                const parent = roots.find(
+                  (item) => item.id === request.parentCategoryId
+                );
+                return (
+                  <Card
+                    as="li"
+                    key={request.id}
+                    className="flex flex-wrap items-center gap-4 p-4"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-gray-900">
+                        {request.suggestedName}
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        {request.vendorName}
+                        {parent ? `, სასურველი განყოფილება: ${parent.name}` : ""}
+                        {`, ${formatDate(request.createdAt)}`}
+                      </p>
+                      {request.note && (
+                        <p className="mt-1 text-sm text-gray-600">{request.note}</p>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        onClick={() => resolveRequest(request, "approved")}
+                      >
+                        <Check size={14} />
+                        დამატება
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => resolveRequest(request, "rejected")}
+                      >
+                        <X size={14} />
+                        უარი
+                      </Button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+
+        {/* ახლის დამატება */}
+        <section className="flex flex-col gap-3">
+          <SectionHeading title="ახალი კატეგორია" />
+          <Card className="p-5">
+            <form
+              onSubmit={handleCreate}
+              className="grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]"
+            >
+              <Field label="სახელი" required>
+                <Input
+                  type="text"
+                  value={newName}
+                  onChange={(event) => setNewName(event.target.value)}
+                  placeholder="მაგალითად, ხის სათამაშოები"
+                />
+              </Field>
+
+              <Field label="სად ჩაჯდეს">
+                <Select
+                  value={newParent}
+                  onChange={(event) => setNewParent(event.target.value)}
+                >
+                  <option value="">მთავარ კატეგორიად</option>
+                  {roots.map((root) => (
+                    <option key={root.id} value={root.id}>
+                      {root.name} ({root.kind === "product" ? "პროდუქტი" : "სერვისი"})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Button type="submit" disabled={saving}>
+                <Plus size={16} />
+                {saving ? "ინახება" : "დამატება"}
+              </Button>
+            </form>
+
+            {!newParent && (
+              <div className="mt-4 max-w-xs">
+                <Field label="მთავარი კატეგორიის ტიპი">
+                  <Select
+                    value={newKind}
+                    onChange={(event) =>
+                      setNewKind(event.target.value as "product" | "service")
+                    }
+                  >
+                    <option value="product">პროდუქტები</option>
+                    <option value="service">სერვისები</option>
+                  </Select>
+                </Field>
+              </div>
+            )}
+          </Card>
+        </section>
+
+        {/* ხე */}
+        <section className="flex flex-col gap-3">
+          <SectionHeading title="ტაქსონომია" />
+          {tree.length === 0 ? (
+            <EmptyState title="კატეგორიები ჯერ არ არის" />
+          ) : (
+            <div className="flex flex-col gap-6">
+              {(["product", "service"] as const).map((kind) => {
+                const group = tree.filter((node) => node.category.kind === kind);
+                if (group.length === 0) return null;
+                return (
+                  <div key={kind} className="flex flex-col gap-2">
+                    <p className="label-caps text-gray-500">
+                      {kind === "product" ? "პროდუქტები" : "სერვისები"}
+                    </p>
+                    <ul className="flex flex-col gap-2">
+                      {group.map((node) => (
+                        <CategoryRow
+                          key={node.category.id}
+                          node={node}
+                          open={expanded.has(node.category.id)}
+                          onToggle={() => toggle(node.category.id)}
+                          editingId={editingId}
+                          editingName={editingName}
+                          onEditStart={(category) => {
+                            setEditingId(category.id);
+                            setEditingName(category.name);
+                          }}
+                          onEditChange={setEditingName}
+                          onEditCancel={() => setEditingId(null)}
+                          onEditSave={handleRename}
+                          onDelete={handleDelete}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+function CategoryRow({
+  node,
+  open,
+  onToggle,
+  editingId,
+  editingName,
+  onEditStart,
+  onEditChange,
+  onEditCancel,
+  onEditSave,
+  onDelete,
+}: {
+  node: CategoryNode;
+  open: boolean;
+  onToggle: () => void;
+  editingId: string | null;
+  editingName: string;
+  onEditStart: (category: Category) => void;
+  onEditChange: (value: string) => void;
+  onEditCancel: () => void;
+  onEditSave: (category: Category) => void;
+  onDelete: (category: Category, children: Category[]) => void;
+}) {
+  const { category, children } = node;
+
+  function renderActions(target: Category, targetChildren: Category[]) {
+    if (editingId === target.id) {
+      return (
+        <div className="flex items-center gap-1.5">
+          <Input
+            value={editingName}
+            onChange={(event) => onEditChange(event.target.value)}
+            className="h-8 w-44 py-1"
+            autoFocus
+          />
+          <Button size="sm" onClick={() => onEditSave(target)}>
+            <Check size={14} />
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onEditCancel}>
+            <X size={14} />
+          </Button>
+        </div>
+      );
+    }
+    return (
+      <div className="flex gap-1">
+        <button
+          onClick={() => onEditStart(target)}
+          className="rounded-md p-2 text-gray-500 transition-colors hover:bg-secondary-50 hover:text-secondary-700"
+          aria-label={`${target.name} სახელის შეცვლა`}
+        >
+          <Pencil size={15} />
+        </button>
+        <button
+          onClick={() => onDelete(target, targetChildren)}
+          className="rounded-md p-2 text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600"
+          aria-label={`${target.name} წაშლა`}
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <Card as="li">
+      <div className="flex items-center gap-2 p-3">
+        <button
+          onClick={onToggle}
+          className="rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+          aria-label={open ? "დახურვა" : "გახსნა"}
+          aria-expanded={open}
+        >
+          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+        </button>
+
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-gray-900">{category.name}</p>
+          <p className="font-mono text-xs text-gray-400">{category.slug}</p>
+        </div>
+
+        <Badge tone={children.length > 0 ? "info" : "neutral"}>
+          {children.length} ქვე-კატეგორია
+        </Badge>
+
+        {renderActions(category, children)}
+      </div>
+
+      {open && (
+        <ul className="border-t border-gray-100 bg-gray-50">
+          {children.length === 0 ? (
+            <li className="px-4 py-3 text-sm text-gray-500">
+              ქვე-კატეგორია ჯერ არ არის. დაამატეთ ზემოთა ფორმიდან.
+            </li>
+          ) : (
+            children.map((child) => (
+              <li
+                key={child.id}
+                className="flex items-center gap-3 border-b border-gray-100 px-4 py-2.5 last:border-0"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm text-gray-800">
+                    {child.name}
+                  </span>
+                  <span className="block font-mono text-xs text-gray-400">
+                    {child.slug}
+                  </span>
+                </span>
+                {renderActions(child, [])}
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+    </Card>
+  );
+}

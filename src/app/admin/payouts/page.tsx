@@ -1,0 +1,171 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Banknote, RefreshCw } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
+import { Button } from "@/components/ui/Button";
+import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
+import { gel } from "@/lib/format";
+
+interface PayoutPreview {
+  vendorId: string;
+  businessName: string;
+  amount: number;
+  grossSales: number;
+  commissionAmount: number;
+  orderCount: number;
+}
+
+export default function AdminPayoutsPage() {
+  const { firebaseUser } = useAuth();
+  const [previews, setPreviews] = useState<PayoutPreview[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const load = useCallback(async () => {
+    if (!firebaseUser) return;
+    setLoading(true);
+    setError("");
+    try {
+      const token = await firebaseUser.getIdToken();
+      const response = await fetch("/api/admin/payouts", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error ?? "სია ვერ ჩაიტვირთა");
+        return;
+      }
+      setPreviews(data.previews);
+    } catch {
+      setError("ქსელის შეცდომა. სცადეთ ხელახლა.");
+    } finally {
+      setLoading(false);
+    }
+  }, [firebaseUser]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function handlePayout(preview: PayoutPreview) {
+    if (!firebaseUser) return;
+
+    const confirmed = confirm(
+      `დაფიქსირდეს ${gel(preview.amount)} გადარიცხვა „${preview.businessName}"-სთვის?\n\n` +
+        "დაეთანხმეთ მხოლოდ მაშინ, თუ თანხა ბანკიდან უკვე გადარიცხეთ."
+    );
+    if (!confirmed) return;
+
+    const note = prompt("კომენტარი. ვენდორი ამ ტექსტს დაინახავს:") ?? "";
+
+    setBusyId(preview.vendorId);
+    setError("");
+    setMessage("");
+    try {
+      const token = await firebaseUser.getIdToken();
+      const response = await fetch("/api/admin/payouts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ vendorId: preview.vendorId, note }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error ?? "ოპერაცია ვერ შესრულდა");
+        return;
+      }
+      setMessage(
+        `„${preview.businessName}" დაფიქსირდა: ${gel(preview.amount)} გადარიცხული.`
+      );
+      setPreviews((previous) =>
+        previous.filter((item) => item.vendorId !== preview.vendorId)
+      );
+    } catch {
+      setError("ქსელის შეცდომა. სცადეთ ხელახლა.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const total = previews.reduce((sum, preview) => sum + preview.amount, 0);
+
+  return (
+    <>
+      <PanelHeading
+        title="ანგარიშსწორება"
+        description="სია ავტომატურად ითვლის, თითოეულ ვენდორს რა თანხა ეკუთვნის საკომისიოს გამოკლებით. გადარიცხეთ ბანკიდან და შემდეგ დააფიქსირეთ აქ."
+        action={
+          <Button variant="outline" size="sm" disabled={loading} onClick={load}>
+            <RefreshCw size={14} />
+            განახლება
+          </Button>
+        }
+      />
+
+      <div className="flex flex-col gap-4">
+        {error && <Notice>{error}</Notice>}
+        {message && <Notice tone="success">{message}</Notice>}
+
+        {loading ? (
+          <Skeleton className="h-48" />
+        ) : previews.length === 0 ? (
+          <EmptyState
+            title="გადასარიცხი თანხები არ არის"
+            description="ყველა ვენდორთან ანგარიშსწორება დასრულებულია."
+          />
+        ) : (
+          <>
+            <StatTile
+              label="სულ გადასარიცხი"
+              value={gel(total)}
+              tone="warning"
+              hint={`${previews.length} ვენდორი`}
+            />
+
+            <ul className="flex flex-col gap-2.5">
+              {previews.map((preview) => (
+                <Card
+                  as="li"
+                  key={preview.vendorId}
+                  className="flex flex-wrap items-center gap-4 p-4"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-gray-900">
+                      {preview.businessName}
+                    </p>
+                    <p className="tnum text-xs text-gray-500">
+                      {preview.orderCount} შეკვეთა, გაყიდვები{" "}
+                      {gel(preview.grossSales)}, საკომისიო{" "}
+                      {gel(preview.commissionAmount)}
+                    </p>
+                  </div>
+
+                  <p className="tnum text-lg font-bold text-mint-700">
+                    {gel(preview.amount)}
+                  </p>
+
+                  <Button
+                    size="sm"
+                    disabled={busyId === preview.vendorId}
+                    onClick={() => handlePayout(preview)}
+                  >
+                    <Banknote size={14} />
+                    {busyId === preview.vendorId
+                      ? "მუშავდება"
+                      : "გადარიცხვის დაფიქსირება"}
+                  </Button>
+                </Card>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

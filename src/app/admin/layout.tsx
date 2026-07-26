@@ -1,0 +1,61 @@
+"use client";
+
+import type { ReactNode } from "react";
+import {
+  Banknote,
+  FolderTree,
+  LayoutDashboard,
+  PackageCheck,
+  Settings,
+  ShoppingBag,
+  Store,
+} from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+import PanelShell, { type PanelNavItem } from "@/components/panel/PanelShell";
+import { ButtonLink } from "@/components/ui/Button";
+import { Container, EmptyState, Skeleton } from "@/components/ui/Surface";
+
+const navItems: PanelNavItem[] = [
+  { href: "/admin", label: "მიმოხილვა", icon: LayoutDashboard },
+  { href: "/admin/vendors", label: "ვენდორები", icon: Store },
+  { href: "/admin/products", label: "მოდერაცია", icon: PackageCheck },
+  { href: "/admin/categories", label: "კატეგორიები", icon: FolderTree },
+  { href: "/admin/orders", label: "შეკვეთები", icon: ShoppingBag },
+  { href: "/admin/payouts", label: "ანგარიშსწორება", icon: Banknote },
+  { href: "/admin/settings", label: "პარამეტრები", icon: Settings },
+];
+
+export default function AdminLayout({ children }: { children: ReactNode }) {
+  const { profile, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <Container className="py-10">
+        <Skeleton className="h-72" />
+      </Container>
+    );
+  }
+
+  if (profile?.role !== "superadmin") {
+    return (
+      <Container size="form" className="py-16">
+        <EmptyState
+          title="წვდომა შეზღუდულია"
+          description="ეს განყოფილება მხოლოდ ადმინისტრატორისთვისაა."
+          action={<ButtonLink href="/">მთავარ გვერდზე</ButtonLink>}
+        />
+      </Container>
+    );
+  }
+
+  return (
+    <PanelShell
+      eyebrow="ადმინისტრირება"
+      title="all4kids.ge"
+      items={navItems}
+      accent="secondary"
+    >
+      {children}
+    </PanelShell>
+  );
+}

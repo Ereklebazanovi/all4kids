@@ -1,0 +1,104 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useAuth } from "@/context/AuthContext";
+import { getVendorProducts } from "@/services/products";
+import { getVendorOrders } from "@/services/orders";
+import { getVendorProfile } from "@/services/finance";
+import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
+import { ButtonLink } from "@/components/ui/Button";
+import { EmptyState, Skeleton } from "@/components/ui/Surface";
+import { gel } from "@/lib/format";
+
+interface Stats {
+  products: number;
+  pendingProducts: number;
+  orders: number;
+  newOrders: number;
+  balance: number;
+}
+
+export default function VendorHomePage() {
+  const { firebaseUser, profile } = useAuth();
+  const [stats, setStats] = useState<Stats | null>(null);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const uid = firebaseUser.uid;
+    Promise.all([
+      getVendorProducts(uid),
+      getVendorOrders(uid),
+      getVendorProfile(uid),
+    ]).then(([products, orders, vendor]) =>
+      setStats({
+        products: products.length,
+        pendingProducts: products.filter((item) => item.status === "pending").length,
+        orders: orders.length,
+        newOrders: orders.filter((item) => item.status === "new").length,
+        balance: vendor?.pendingBalance ?? 0,
+      })
+    );
+  }, [firebaseUser]);
+
+  return (
+    <>
+      <PanelHeading
+        title={`მოგესალმებით${profile?.displayName ? `, ${profile.displayName}` : ""}`}
+        description="აქ ტვირთავთ პროდუქტებს, ამუშავებთ შეკვეთებს და თვალს ადევნებთ ფინანსებს."
+      />
+
+      {!stats ? (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-6">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <StatTile
+              label="პროდუქტები"
+              value={String(stats.products)}
+              hint={
+                stats.pendingProducts > 0
+                  ? `${stats.pendingProducts} მოდერაციაზეა`
+                  : undefined
+              }
+              href="/vendor/products"
+            />
+            <StatTile
+              label="შეკვეთები"
+              value={String(stats.orders)}
+              tone={stats.newOrders > 0 ? "warning" : "neutral"}
+              hint={
+                stats.newOrders > 0
+                  ? `${stats.newOrders} ახალი, საჭიროა დადასტურება`
+                  : undefined
+              }
+              href="/vendor/orders"
+            />
+            <StatTile
+              label="დასარიცხი ბალანსი"
+              value={gel(stats.balance)}
+              tone="success"
+              hint="მომდევნო ანგარიშსწორებისას"
+              href="/vendor/finance"
+            />
+          </div>
+
+          {stats.products === 0 && (
+            <EmptyState
+              title="ჯერ პროდუქტი არ გაქვთ"
+              description="დაამატეთ პირველი პროდუქტი. გამოქვეყნებამდე მას ადმინისტრატორი შეამოწმებს."
+              action={
+                <ButtonLink href="/vendor/products/new">
+                  პროდუქტის დამატება
+                </ButtonLink>
+              }
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+}

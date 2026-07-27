@@ -108,9 +108,10 @@ export default function CatalogMenu() {
         aria-expanded={open}
         className={cn(
           "flex h-10 shrink-0 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors",
-          /* ღია მდგომარეობა ადრე თითქმის შავი იყო. ღია მენიუ მთავარი
-             მოქმედება არ არის, ამიტომ ბრენდის ღია ტონი კმარა. */
-          open ? "bg-primary-50 text-primary-700" : "text-gray-800 hover:bg-gray-100"
+          /* ღია მდგომარეობა ნეიტრალურია. ღია მენიუ არც ბრენდია და არც
+             მთავარი მოქმედება, უბრალოდ მდგომარეობაა, ამიტომ ფერს არ
+             იმსახურებს. ადრე ჯერ თითქმის შავი იყო, მერე იასამნისფერი. */
+          open ? "bg-gray-100 text-gray-900" : "text-gray-800 hover:bg-gray-100"
         )}
       >
         <LayoutGrid size={16} />

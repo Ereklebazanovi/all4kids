@@ -91,8 +91,12 @@ export default async function Home() {
               ხვდებოდა და შუაში დაახლოებით 380 პიქსელი ცარიელი რჩებოდა. */}
           <div className="grid items-end gap-6 lg:grid-cols-[1.2fr_0.8fr] lg:gap-8">
             <div className="flex flex-col items-start pt-10 sm:pt-12 lg:py-12">
+              {/* ჭიპი ნეიტრალურია და არა იასამნისფერი. სათაურის ფერადი
+                  სტრიქონი მის ზუსტად ქვემოთ დგას: ორივე რომ იასამნისფერი
+                  იყო, ერთმანეთს ასუსტებდნენ. ახლა ფერი მხოლოდ სათაურზეა
+                  და უფრო ძლიერად ისმის. */}
               <span
-                className="label-caps rise-in rounded-full bg-primary-50 px-3 py-1.5 text-primary-700"
+                className="label-caps rise-in rounded-full bg-gray-100 px-3 py-1.5 text-gray-700"
                 style={{ animationDelay: "40ms" }}
               >
                 {/* ადრე „ყველაზე დიდი არჩევანი" წერდა. კატალოგში ოცდაერთი
@@ -311,10 +315,15 @@ export default async function Home() {
           მთელ გვერდს ერთი და იგივე ტემპერატურა ჰქონდა და თვალს არსად არ
           ჰქონდა შესვენება.
 
-          ახლა კიდიდან კიდემდე გადის ბრენდის ღია ტონში. გვერდი რიტმს იძენს:
-          თეთრი ვიტრინა, ღია ნაცრისფერი კატალოგი, იასამნისფერი ზოლი, მუქი
-          ბლოკი. ერთი ფერადი ველი და არა ხუთი, ანუ არ ჭრელდება. */}
-      <section className="border-y border-primary-100 bg-primary-50">
+          ახლა კიდიდან კიდემდე გადის და ლურჯია, არა იასამნისფერი. ეს გვერდის
+          ყველაზე დიდი ფერადი ზედაპირია: იასამნისფრად ის ბრენდის ფერს ისედაც
+          ჭარბ გვერდზე კიდევ ერთხელ იმეორებდა. ლურჯი მეორე ოჯახს შემოაქვს,
+          ანუ გვერდი ორ ტონზე დგას და არა ერთზე, და სწორედ ეს ქმნის
+          ჰაეროვნებას.
+
+          როლები არ ერევა: ლურჯი აქ ზედაპირია და არა მოქმედება. მთავარი
+          ღილაკი იასამნისფერი რჩება. */}
+      <section className="border-y border-secondary-100 bg-secondary-50">
         <Container className="py-12 sm:py-14">
           <div className="grid gap-7 sm:grid-cols-3 sm:gap-8">
             {assurances.map((item, index) => {

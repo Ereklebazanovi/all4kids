@@ -21,17 +21,23 @@ const command = process.argv[2];
 /* `set` ერთ ბრძანებაში აკეთებს სამივე საქმეს: ჩანაწერს ფაილში, ჩამოტვირთვას
    და ბაზაში ჩაწერას. სამი ნაბიჯი (ფაილის რედაქტირება, fetch, apply) ერთი
    ფოტოს შესაცვლელად ზედმეტად ბევრი იყო და ადვილი იყო შუაში გაჩერება. */
+/* ყველა ბრძანება ერთსა და იმავე საქაღალდეს იყენებს.
+   ადრე `set` ./tmp-photos-ში წერდა, ხოლო ხელით გაშვებული `apply` სხვა
+   საქაღალდიდან იკითხავდა. ორი საქაღალდე ორ სიას ნიშნავდა და `apply`-მ
+   ერთხელ უკვე გადააწერა ხელით არჩეულ ფოტოებს ძველი პარტია. */
+const DEFAULT_DIR = "./tmp-photos";
 const isSet = command === "set";
-const dir = isSet ? "./tmp-photos" : process.argv[3];
+// `||` და არა `??`: ცარიელი არგუმენტიც ნაგულისხმევზე უნდა გადავიდეს
+const dir = isSet ? DEFAULT_DIR : process.argv[3] || DEFAULT_DIR;
 const only = isSet ? process.argv[3] : process.argv[4];
 const setValue = process.argv[4];
 
-if (!command || !dir || (isSet && (!only || !setValue))) {
+if (!command || (isSet && (!only || !setValue))) {
   console.error(
     "გამოყენება:\n" +
       '  node demo-photos.mjs set "<კატეგორია>" <ბმული ან ნომერი>\n' +
-      "  node demo-photos.mjs fetch <საქაღალდე> [კატეგორია]\n" +
-      "  node demo-photos.mjs apply <საქაღალდე> [კატეგორია]"
+      "  node demo-photos.mjs fetch [საქაღალდე] [კატეგორია]\n" +
+      "  node demo-photos.mjs apply [საქაღალდე] [კატეგორია]"
   );
   process.exit(1);
 }

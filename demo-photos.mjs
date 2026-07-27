@@ -50,6 +50,42 @@ const QUERIES = [
 
 const PEXELS_KEY = process.env.PEXELS_API_KEY;
 
+/**
+ * ხელით არჩეული ფოტოები.
+ *
+ * `demo-photos.json`-ში კატეგორიის გვერდით Pexels-ის ბმული რომ ჩაწერო,
+ * ავტომატური ძებნის ნაცვლად ზუსტად ის ფოტო ჩამოიტვირთება. ცარიელი ველი
+ * ნიშნავს „იპოვე თავად".
+ *
+ * ასე ფოტოს შესაცვლელად კოდში შესვლა არ არის საჭირო: pexels.com-ზე ეძებ,
+ * მისამართს აკოპირებ და ფაილში სვამ.
+ */
+async function loadOverrides() {
+  try {
+    const raw = await readFile(
+      path.join(process.cwd(), "demo-photos.json"),
+      "utf8"
+    );
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+/** Pexels-ის მისამართის ბოლოში პროდუქტის ნომერი დგას: .../photo/slug-123456/ */
+function photoIdFrom(value) {
+  const match = String(value).match(/(\d+)\/?\s*$/);
+  return match ? match[1] : null;
+}
+
+async function photoById(id) {
+  const res = await fetch(`https://api.pexels.com/v1/photos/${id}`, {
+    headers: { Authorization: PEXELS_KEY },
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
 /* ---------------------------------------------------------------- fetch */
 
 async function fetchAll() {
@@ -58,19 +94,32 @@ async function fetchAll() {
 
   /** რომელი კანდიდატი ავიღოთ: { "0": 2 } ნიშნავს პირველ კატეგორიაზე მესამეს */
   const pick = JSON.parse(process.env.PICK ?? "{}");
+  const overrides = await loadOverrides();
   const manifest = [];
 
   for (let i = 0; i < QUERIES.length; i += 1) {
     const [category, query] = QUERIES[i];
     const want = pick[String(i)] ?? 0;
+    const chosen = overrides[category];
 
-    const res = await fetch(
-      `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}` +
-        `&per_page=${want + 1}&size=medium`,
-      { headers: { Authorization: PEXELS_KEY } }
-    );
-    const json = await res.json();
-    const photo = (json.photos ?? [])[want];
+    let photo = null;
+    let how = "ძებნით";
+
+    if (chosen && String(chosen).trim()) {
+      const id = photoIdFrom(chosen);
+      photo = id ? await photoById(id) : null;
+      how = photo ? "ხელით" : "ბმული ვერ წაიკითხა, ძებნით";
+    }
+
+    if (!photo) {
+      const res = await fetch(
+        `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}` +
+          `&per_page=${want + 1}&size=medium`,
+        { headers: { Authorization: PEXELS_KEY } }
+      );
+      const json = await res.json();
+      photo = (json.photos ?? [])[want] ?? null;
+    }
 
     if (!photo) {
       console.log(`${i}  ვერ მოიძებნა: ${category}`);
@@ -99,7 +148,11 @@ async function fetchAll() {
       photographer: photo.photographer,
       source: photo.url,
     });
-    console.log(`${i}  ${category}  <-  ${(photo.alt ?? "").slice(0, 45)}`);
+    console.log(
+      `${String(i).padStart(2, " ")}  ${category}  [${how}]  <-  ${(
+        photo.alt ?? ""
+      ).slice(0, 40)}`
+    );
   }
 
   await writeFile(

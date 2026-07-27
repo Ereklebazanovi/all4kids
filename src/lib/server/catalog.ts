@@ -331,6 +331,48 @@ export function getCategoryCounts(
   });
 }
 
+/**
+ * განყოფილების გარეკანი: თითოეულში ბოლოს დამატებული პროდუქტის ფოტო.
+ *
+ * რატომ ბაზიდან და არა ცალკე ატვირთული სურათიდან: ვიტრინა ასე თავად
+ * განახლდება, როცა ვენდორი ახალ ნივთს დადებს, და ადმინს არაფრის მოვლა
+ * არ სჭირდება. `Category`-ს აქვს `imageUrl` ველი, მაგრამ ის არსად ივსება
+ * და ცარიელი მექანიზმი ცარიელ ბარათებს დატოვებდა.
+ *
+ * ხარჯი: თითო განყოფილებაზე ერთი `limit(1)`, ანუ რვა კითხვა მთელ სექციაზე,
+ * და წუთიანი ქეშით. კოლექციის სკანირება არსად არ ხდება. ინდექსი უკვე
+ * არსებობს, იგივე, რასაც კატალოგი იყენებს.
+ */
+export function getCategoryCovers(
+  categories: Category[]
+): Promise<Map<string, string>> {
+  const ids = categories.map((item) => item.id).join(",");
+  return cached(`covers:${ids}`, async () => {
+    const entries = await Promise.all(
+      categories.map(async (category) => {
+        const field =
+          category.parentId === null ? "parentCategoryId" : "categoryId";
+        const snap = await adminDb
+          .collection(COLLECTIONS.products)
+          .where("status", "==", "approved")
+          .where(field, "==", category.id)
+          .orderBy("createdAt", "desc")
+          .limit(1)
+          .get();
+        const image = (snap.docs[0]?.data() as Product | undefined)?.images?.[0];
+        return [category.id, image] as const;
+      })
+    );
+
+    // ფოტოს გარეშე განყოფილება რუკაში საერთოდ არ ხვდება
+    return new Map(
+      entries.filter((entry): entry is readonly [string, string] =>
+        Boolean(entry[1])
+      )
+    );
+  });
+}
+
 export async function getProductBySlug(slug: string): Promise<Product | null> {
   // URL-იდან მოსული პარამეტრი შეიძლება კოდირებული იყოს (ძველი ქართული slug-ები)
   let decoded = slug;

@@ -2,16 +2,19 @@ import Link from "next/link";
 import {
   ArrowRight,
   ArrowUpRight,
+  ImageOff,
   PackageCheck,
   ShieldCheck,
   Truck,
 } from "lucide-react";
 import {
   getCategoryCounts,
+  getCategoryCovers,
   getLatestProducts,
   getProductCategories,
   getVendorNames,
 } from "@/lib/server/catalog";
+import CloudImage from "@/components/CloudImage";
 import ProductCard from "@/components/ProductCard";
 import KidArt from "@/components/KidArt";
 import AgePicker from "@/components/AgePicker";
@@ -74,8 +77,12 @@ export default async function Home() {
   // ვიტრინაზე მხოლოდ მთავარი განყოფილებები ჩანს, ქვე-კატეგორიები კატალოგშია
   const categories = buildCategoryTree(allCategories).map((node) => node.category);
 
-  // რიცხვები აგრეგაციით: თითო განყოფილებაზე ერთი წაკითხვა და არა მთელი კატალოგი
-  const counts = await getCategoryCounts(categories);
+  /* რიცხვები აგრეგაციით და გარეკანები `limit(1)`-ით: თითო განყოფილებაზე
+     თითო კითხვა და არა მთელი კატალოგი. ორივე ერთდროულად მიდის. */
+  const [counts, covers] = await Promise.all([
+    getCategoryCounts(categories),
+    getCategoryCovers(categories),
+  ]);
 
   return (
     <>
@@ -103,7 +110,7 @@ export default async function Home() {
                     პროდუქტია, ანუ განცხადება, რომელსაც რიცხვი არ უჭერს მხარს.
                     სუპერლატივი, რომელიც მომხმარებელს იმავე წამში უარყოფს,
                     სანდოობას აკლებს და არა მატებს. */}
-                ქართული მარკეტპლეისი ბავშვებისთვის
+                ქართული მარკეტპლეისი
               </span>
 
               {/* მეორე სტრიქონი ცალკე ბლოკია და არა შემთხვევითი გადატანა.
@@ -233,32 +240,58 @@ export default async function Home() {
                 </Link>
               </div>
 
+              {/* ბარათებს ფოტო აქვთ და არა მხოლოდ ფერი.
+                  ბრტყელი ფერადი ოთხკუთხედების რიგი ზუსტად ფოტოებიანი
+                  პროდუქტების ბადეს ზემოთ იდგა და სექცია დაუმთავრებელი
+                  ჩანდა. ფოტო ბაზიდან მოდის: განყოფილებაში ბოლოს დამატებული
+                  ნივთი. ფერი არ გამქრალა, ის ახლა ჩარჩოსა და წარწერის
+                  ზოლშია, ანუ განყოფილებები ერთმანეთისგან ისევ გაირჩევა. */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {categories.map((category) => {
                   const count = counts.get(category.id) ?? 0;
+                  const cover = covers.get(category.id);
                   return (
                     <Link
                       key={category.id}
                       href={`/products?category=${category.slug}`}
-                      className={`group flex items-center justify-between gap-2 rounded-xl border px-4 py-3.5 transition-colors ${tintFor(
+                      className={`group flex flex-col overflow-hidden rounded-xl border transition-colors ${tintFor(
                         category.id
                       )}`}
                     >
+                      <div className="relative aspect-4/3 overflow-hidden bg-white">
+                        {cover ? (
+                          <CloudImage
+                            src={cover}
+                            width={480}
+                            height={360}
+                            crop="fill"
+                            alt=""
+                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                          />
+                        ) : (
+                          <span className="flex h-full w-full items-center justify-center text-gray-300">
+                            <ImageOff size={22} strokeWidth={1.5} />
+                          </span>
+                        )}
+                      </div>
+
                       {/* სახელი ორ სტრიქონამდე იშლება და არ იჭრება.
                           მოჭრილი „დღესასწაული და საჩუქრე..." ბარათზე
                           შეცდომად იკითხებოდა და არა დიზაინად. */}
-                      <span className="min-w-0">
-                        <span className="block text-sm leading-snug font-medium text-gray-900">
-                          {category.name}
+                      <div className="flex items-center justify-between gap-2 px-3.5 py-3">
+                        <span className="min-w-0">
+                          <span className="block text-sm leading-snug font-medium text-gray-900">
+                            {category.name}
+                          </span>
+                          <span className="tnum mt-0.5 block text-xs text-gray-500">
+                            {count > 0 ? `${count} ნივთი` : "მალე"}
+                          </span>
                         </span>
-                        <span className="tnum mt-0.5 block text-xs text-gray-500">
-                          {count > 0 ? `${count} ნივთი` : "მალე"}
-                        </span>
-                      </span>
-                      <ArrowRight
-                        size={15}
-                        className="shrink-0 text-gray-300 transition-all group-hover:translate-x-0.5 group-hover:text-primary-500"
-                      />
+                        <ArrowRight
+                          size={15}
+                          className="shrink-0 text-gray-300 transition-all group-hover:translate-x-0.5 group-hover:text-primary-500"
+                        />
+                      </div>
                     </Link>
                   );
                 })}

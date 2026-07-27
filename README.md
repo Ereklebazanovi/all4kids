@@ -77,7 +77,17 @@ node seed-catalog.mjs seed       # სატესტო პროდუქტ�
 node seed-catalog.mjs clean      # მათი წაშლა
 ```
 
-სატესტო პროდუქტებზე სადემონსტრაციო ფოტოების დასადებად:
+ერთი პროდუქტის ფოტოს შესაცვლელად ერთი ბრძანება კმარა. კატეგორიის სახელი და
+Pexels-ის ფოტოს ნომერი (ან მთელი მისამართი):
+
+```bash
+node --env-file=.env.local demo-photos.mjs set "კოსტიუმები" 9428563
+```
+
+ის თავად შეინახავს არჩევანს `demo-photos.json`-ში, ჩამოტვირთავს, Cloudinary-ში
+ატვირთავს და ბაზაში ჩაწერს.
+
+ოცივე ერთდროულად:
 
 ```bash
 node --env-file=.env.local demo-photos.mjs fetch ./tmp-photos

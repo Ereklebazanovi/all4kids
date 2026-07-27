@@ -17,8 +17,7 @@ export default function AgePicker() {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
       <p className="shrink-0 font-display text-base font-semibold text-gray-900">
-        რამდენი წლისაა ბავშვი?
-      </p>
+აირჩიეთ ასაკი</p>
 
       <div className="grid flex-1 grid-cols-3 gap-2 sm:grid-cols-6 sm:gap-3">
         {AGE_GROUPS.map((group) => (

@@ -16,10 +16,22 @@ import sharp from "sharp";
 import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const [, , command, dir, only] = process.argv;
-if (!command || !dir) {
+const command = process.argv[2];
+
+/* `set` ერთ ბრძანებაში აკეთებს სამივე საქმეს: ჩანაწერს ფაილში, ჩამოტვირთვას
+   და ბაზაში ჩაწერას. სამი ნაბიჯი (ფაილის რედაქტირება, fetch, apply) ერთი
+   ფოტოს შესაცვლელად ზედმეტად ბევრი იყო და ადვილი იყო შუაში გაჩერება. */
+const isSet = command === "set";
+const dir = isSet ? "./tmp-photos" : process.argv[3];
+const only = isSet ? process.argv[3] : process.argv[4];
+const setValue = process.argv[4];
+
+if (!command || !dir || (isSet && (!only || !setValue))) {
   console.error(
-    "გამოყენება: node demo-photos.mjs <fetch|apply> <საქაღალდე> [კატეგორია]"
+    "გამოყენება:\n" +
+      '  node demo-photos.mjs set "<კატეგორია>" <ბმული ან ნომერი>\n' +
+      "  node demo-photos.mjs fetch <საქაღალდე> [კატეგორია]\n" +
+      "  node demo-photos.mjs apply <საქაღალდე> [კატეგორია]"
   );
   process.exit(1);
 }
@@ -291,7 +303,28 @@ async function applyAll() {
   process.exit(0);
 }
 
-if (command === "fetch") await fetchAll();
+/** ჩანაწერის შენახვა demo-photos.json-ში, კატეგორიების რიგის შენარჩუნებით */
+async function saveChoice(category, value) {
+  const file = path.join(process.cwd(), "demo-photos.json");
+  const json = JSON.parse(await readFile(file, "utf8"));
+  if (!(category in json)) {
+    const known = Object.keys(json).filter((key) => !key.startsWith("_"));
+    throw new Error(
+      `„${category}" ასეთი კატეგორია არ არსებობს. არსებულები:\n  ` +
+        known.join("\n  ")
+    );
+  }
+  json[category] = value;
+  await writeFile(file, JSON.stringify(json, null, 2) + "\n");
+}
+
+if (isSet) {
+  await saveChoice(only, setValue);
+  console.log(`შენახულია demo-photos.json-ში: ${only}\n`);
+  await fetchAll();
+  console.log("");
+  await applyAll();
+} else if (command === "fetch") await fetchAll();
 else if (command === "apply") await applyAll();
 else {
   console.error("უცნობი ბრძანება");

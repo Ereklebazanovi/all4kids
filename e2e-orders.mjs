@@ -101,6 +101,37 @@ async function api(path, { token, method = "GET", body } = {}) {
   return { status: response.status, data };
 }
 
+/** დამატებითი ვენდორი საკუთარი ტარიფებით */
+async function makeVendor({ deliveryFee = null, commissionPercent = null } = {}) {
+  const stamp = Date.now() + Math.floor(Math.random() * 1000);
+  const user = await auth.createUser({
+    email: `e2e-vendor-${stamp}@example.com`,
+    password: `pw-${stamp}`,
+  });
+  created.users.push(user.uid);
+  await db.collection("users").doc(user.uid).set({
+    uid: user.uid,
+    email: user.email,
+    displayName: `${TAG} ვენდორი`,
+    role: "vendor",
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+  await db.collection("vendors").doc(user.uid).set({
+    ownerUid: user.uid,
+    businessName: `${TAG} მაღაზია ${stamp}`,
+    contacts: {},
+    status: "approved",
+    deliveryFee,
+    commissionPercent,
+    pendingBalance: 0,
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+  created.vendors.push(user.uid);
+  return user.uid;
+}
+
 async function makeProduct(vendorId, { stock, price = 10 }) {
   const now = Date.now();
   const ref = await db.collection("products").add({
@@ -449,6 +480,50 @@ async function scenarioDuplicateItems({ customerToken, vendorId }) {
   check("`inStock` არ დაზიანდა", product.inStock, true);
 }
 
+async function scenarioDeliveryFees({ customerToken }) {
+  console.log("\n6. მიტანის ტარიფი ვენდორების მიხედვით");
+
+  /* პლატფორმის ნაგულისხმევი 5-ია. ორი ვენდორი საკუთარი ტარიფით: ადრე
+     კალათა და checkout აჩვენებდნენ 5 × 2 = 10-ს, სერვერი კი 12 + 7 = 19-ს
+     ჭრიდა. ანუ ნაჩვენები ფასი ჩამოჭრილს არ ემთხვეოდა. */
+  const vendorA = await makeVendor({ deliveryFee: 12 });
+  const vendorB = await makeVendor({ deliveryFee: 7 });
+  const productA = await makeProduct(vendorA, { stock: 5, price: 50 });
+  const productB = await makeProduct(vendorB, { stock: 5, price: 30 });
+
+  const { status, data } = await checkout(customerToken, [
+    { productId: productA, quantity: 1 },
+    { productId: productB, quantity: 1 },
+  ]);
+  check("ორვენდორიანი checkout გავიდა", status, 200);
+  created.orders.push(data.orderId);
+
+  // 50 + 30 = 80 პროდუქტი, 12 + 7 = 19 მიტანა
+  check("სერვერი ინდივიდუალურ ტარიფებს ჭრის", data.totalAmount, 99);
+
+  // ზუსტად ის, რასაც `getDeliveryTotal` კითხულობს კლიენტზე
+  const fees = await Promise.all(
+    [vendorA, vendorB].map(async (id) => {
+      const snap = await db.collection("vendors").doc(id).get();
+      return snap.data().deliveryFee;
+    })
+  );
+  check("ვენდორის ტარიფი პროფილში დევს", fees, [12, 7]);
+  check(
+    "კლიენტის გამოთვლა სერვერს ემთხვევა",
+    80 + fees.reduce((sum, fee) => sum + fee, 0),
+    data.totalAmount
+  );
+
+  const sub = await db
+    .collection("orders")
+    .doc(data.orderId)
+    .collection("subOrders")
+    .doc(vendorA)
+    .get();
+  check("ქვე-შეკვეთაში ტარიფი დაფიქსირდა", sub.data().deliveryFee, 12);
+}
+
 /* ---------- გაშვება ---------- */
 
 async function main() {
@@ -469,6 +544,7 @@ async function main() {
   await scenarioCancel(context);
   await scenarioDeletedProduct(context);
   await scenarioDuplicateItems(context);
+  await scenarioDeliveryFees(context);
 }
 
 main()

@@ -2,8 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { countVendors, itemsSubtotal, useCart } from "@/lib/cartStore";
-import { getSettings } from "@/services/settings";
+import { itemsSubtotal, useCart } from "@/lib/cartStore";
+import { getDeliveryTotal } from "@/services/delivery";
 import { useAuth } from "@/context/AuthContext";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
@@ -22,7 +22,7 @@ export default function CheckoutPage() {
   const { items } = useCart();
 
   const [mounted, setMounted] = useState(false);
-  const [deliveryFee, setDeliveryFee] = useState<number | null>(null);
+  const [delivery, setDelivery] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -31,8 +31,18 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     setMounted(true);
-    getSettings().then((settings) => setDeliveryFee(settings.defaultDeliveryFee));
   }, []);
+
+  /* მიტანა იმავე წესით ითვლება, რითიც სერვერზე: თითო ვენდორზე მისი
+     ინდივიდუალური ტარიფი, ან პლატფორმის ნაგულისხმევი. აქ ეს განსაკუთრებით
+     მნიშვნელოვანია, რადგან ეს ის ბოლო ეკრანია, სადაც მყიდველი თანხას ხედავს
+     დაჭერამდე. ნაჩვენები ჯამი ჩამოჭრილს უნდა ემთხვეოდეს. */
+  useEffect(() => {
+    if (!mounted) return;
+    getDeliveryTotal(useCart.getState().items)
+      .then(setDelivery)
+      .catch(() => {});
+  }, [mounted]);
 
   useEffect(() => {
     if (profile?.displayName) setName(profile.displayName);
@@ -109,7 +119,6 @@ export default function CheckoutPage() {
   }
 
   const subtotal = itemsSubtotal(items);
-  const delivery = deliveryFee != null ? deliveryFee * countVendors(items) : null;
 
   return (
     <Container size="narrow" className="py-10">

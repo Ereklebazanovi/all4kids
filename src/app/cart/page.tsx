@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import { countVendors, itemsSubtotal, useCart } from "@/lib/cartStore";
-import { getSettings } from "@/services/settings";
+import { getDeliveryTotal } from "@/services/delivery";
 import { getProductsStock } from "@/services/products";
 import { ButtonLink } from "@/components/ui/Button";
 import {
@@ -19,14 +19,28 @@ import { gel } from "@/lib/format";
 export default function CartPage() {
   const { items, setQuantity, remove } = useCart();
   const [mounted, setMounted] = useState(false);
-  const [deliveryFee, setDeliveryFee] = useState<number | null>(null);
+  const [delivery, setDelivery] = useState<number | null>(null);
   const [stock, setStock] = useState<Map<string, number>>(new Map());
   const [adjusted, setAdjusted] = useState(false);
 
+  /* მიტანა ვენდორების მიხედვით ითვლება და არა რაოდენობაზე გამრავლებით:
+     ტარიფი თითოეულს შეიძლება თავისი ჰქონდეს. ეს გასაღები იმისთვისაა, რომ
+     რაოდენობის ყოველი ცვლილება ბაზას აღარ მიაკითხოს: მიტანა მხოლოდ მაშინ
+     იცვლება, როცა კალათაში ვენდორების ნაკრები შეიცვალა. */
+  const vendorKey = [...new Set(items.map((item) => item.vendorId))]
+    .sort()
+    .join(",");
+
   useEffect(() => {
     setMounted(true);
-    getSettings().then((settings) => setDeliveryFee(settings.defaultDeliveryFee));
   }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    getDeliveryTotal(useCart.getState().items)
+      .then(setDelivery)
+      .catch(() => {});
+  }, [mounted, vendorKey]);
 
   // მარაგს ბაზიდან ვამოწმებთ, რადგან კალათაში დამატების შემდეგ შეიძლება შეცვლილიყო
   useEffect(() => {
@@ -47,7 +61,6 @@ export default function CartPage() {
       if (changed) setAdjusted(true);
     });
     // ერთხელ, კალათის გახსნისას
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mounted]);
 
   if (!mounted) {
@@ -72,7 +85,6 @@ export default function CartPage() {
 
   const subtotal = itemsSubtotal(items);
   const vendorCount = countVendors(items);
-  const delivery = deliveryFee != null ? deliveryFee * vendorCount : null;
 
   return (
     <Container size="narrow" className="py-10">

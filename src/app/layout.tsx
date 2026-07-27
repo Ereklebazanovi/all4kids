@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Geist_Mono, Noto_Sans_Georgian, Noto_Serif_Georgian } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import ScrollToTop from "@/components/ScrollToTop";
 
 const notoSansGe = Noto_Sans_Georgian({
   variable: "--font-noto-sans-ge",
@@ -45,6 +47,11 @@ export default function RootLayout({
       className={`${notoSansGe.variable} ${notoSerifGe.variable} ${geistMono.variable} h-full`}
     >
       <body className="flex min-h-full flex-col">
+        {/* Suspense აუცილებელია: ScrollToTop `useSearchParams`-ს იყენებს და
+            მის გარეშე მთელი გვერდი კლიენტის მხარეს დარენდერდებოდა. */}
+        <Suspense fallback={null}>
+          <ScrollToTop />
+        </Suspense>
         <AuthProvider>
           <Header />
           <main className="flex-1">{children}</main>

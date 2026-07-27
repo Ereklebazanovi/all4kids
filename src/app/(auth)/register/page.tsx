@@ -9,6 +9,7 @@ import {
   loginWithGoogle,
   registerWithEmail,
 } from "@/services/auth";
+import GoogleMark from "@/components/GoogleMark";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Card, Container, Notice } from "@/components/ui/Surface";
@@ -131,6 +132,7 @@ export default function RegisterPage() {
             disabled={submitting}
             onClick={() => run(loginWithGoogle)}
           >
+            <GoogleMark />
             Google-ით რეგისტრაცია
           </Button>
 

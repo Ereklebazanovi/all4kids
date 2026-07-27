@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authErrorMessage, loginWithEmail, loginWithGoogle } from "@/services/auth";
+import GoogleMark from "@/components/GoogleMark";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Card, Container, Notice } from "@/components/ui/Surface";
@@ -83,6 +84,7 @@ export default function LoginPage() {
           disabled={submitting}
           onClick={() => run(loginWithGoogle)}
         >
+          <GoogleMark />
           Google-ით შესვლა
         </Button>
 

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LogOut,
   Menu,
+  Package,
   PackageCheck,
   ShieldCheck,
   Store,
@@ -101,6 +102,18 @@ export default function Header() {
                 </Link>
               )}
 
+              {/* „სად არის ჩემი შეკვეთა" ყიდვის შემდეგ პირველი კითხვაა.
+                  ნეიტრალურია და არა ფერადი: ეს ნავიგაციაა და არა მოქმედება. */}
+              {firebaseUser && (
+                <Link
+                  href="/orders"
+                  className="hidden items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 lg:flex"
+                >
+                  <Package size={15} />
+                  შეკვეთები
+                </Link>
+              )}
+
               <CartIndicator />
 
               {loading ? (
@@ -175,6 +188,12 @@ export default function Header() {
 
               {firebaseUser ? (
                 <>
+                  <Link
+                    href="/orders"
+                    className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
+                  >
+                    ჩემი შეკვეთები
+                  </Link>
                   <span className="px-2 py-2 text-xs text-gray-500">
                     {profile?.displayName || firebaseUser.email}
                   </span>

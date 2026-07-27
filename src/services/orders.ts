@@ -3,13 +3,15 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit as fsLimit,
+  orderBy,
   query,
   updateDoc,
   where,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import type { FulfillmentStatus, Order, SubOrder } from "@/types";
+import type { FulfillmentStatus, Order, SubOrder, Vendor } from "@/types";
 
 /** ქვე-შეკვეთა + მყიდველის საკონტაქტო მონაცემები (მიტანისთვის საჭირო) */
 export interface VendorOrder extends SubOrder {
@@ -87,4 +89,73 @@ export async function requestCancel(
     doc(db, COLLECTIONS.orders, orderId, COLLECTIONS.subOrders, vendorId),
     { cancelRequested: true, cancelReason: reason, updatedAt: Date.now() }
   );
+}
+
+/** ერთი შეკვეთა მყიდველის თვალით: ვისგან რა მოდის და რა სტადიაზეა */
+export interface CustomerOrder extends Order {
+  parts: {
+    sub: SubOrder;
+    vendorName: string;
+    /** მიტანის შესათანხმებლად, თუ ვენდორს ნომერი აქვს მითითებული */
+    vendorPhone?: string;
+  }[];
+}
+
+/** ერთდროულად რამდენი შეკვეთა ჩანს. ისტორია ჭერის გარეშე არ იკითხება. */
+const CUSTOMER_ORDERS_LIMIT = 20;
+
+/**
+ * მყიდველის შეკვეთები, ახლები პირველ ადგილას.
+ *
+ * ქვე-შეკვეთები თითო შეკვეთაზე ცალკე იკითხება. ეს N+1-ია, მაგრამ N ჭერით
+ * შემოსაზღვრულია: მრავალვენდორიან შეკვეთაში მყიდველს სწორედ ის აინტერესებს,
+ * ვისგან რა მოდის და რომელი ნაწილი სად არის, ანუ ეს მონაცემი აუცილებელია.
+ *
+ * ვენდორების სახელები თითო id-ზე ერთხელ იკითხება და არა თითო ნაწილზე.
+ */
+export async function getCustomerOrders(
+  customerUid: string
+): Promise<CustomerOrder[]> {
+  const ordersSnap = await getDocs(
+    query(
+      collection(db, COLLECTIONS.orders),
+      where("customerUid", "==", customerUid),
+      orderBy("createdAt", "desc"),
+      fsLimit(CUSTOMER_ORDERS_LIMIT)
+    )
+  );
+
+  const orders = ordersSnap.docs.map(
+    (d) => ({ ...(d.data() as Order), id: d.id }) as Order
+  );
+  if (orders.length === 0) return [];
+
+  const subsByOrder = await Promise.all(
+    orders.map(async (order) => {
+      const snap = await getDocs(
+        collection(db, COLLECTIONS.orders, order.id, COLLECTIONS.subOrders)
+      );
+      return snap.docs.map((d) => d.data() as SubOrder);
+    })
+  );
+
+  // ვენდორის პროფილი საჯაროდ იკითხება, ამიტომ სახელიც და ნომერიც აქედან მოდის
+  const vendorIds = [...new Set(subsByOrder.flat().map((sub) => sub.vendorId))];
+  const vendorSnaps = await Promise.all(
+    vendorIds.map((id) => getDoc(doc(db, COLLECTIONS.vendors, id)))
+  );
+  const vendors = new Map(
+    vendorSnaps
+      .filter((snap) => snap.exists())
+      .map((snap) => [snap.id, snap.data() as Vendor])
+  );
+
+  return orders.map((order, index) => ({
+    ...order,
+    parts: subsByOrder[index].map((sub) => ({
+      sub,
+      vendorName: vendors.get(sub.vendorId)?.businessName ?? "გამყიდველი",
+      vendorPhone: vendors.get(sub.vendorId)?.contacts?.phone,
+    })),
+  }));
 }

@@ -230,17 +230,29 @@ async function sheet(manifest) {
 
 /* ---------------------------------------------------------------- apply */
 
-/** Cloudinary-ს ხელმოწერილი ატვირთვა: ხელმოწერა პარამეტრების sha1-ია */
-async function uploadToCloudinary(file, publicId) {
+function cloudinaryConfig() {
   const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
   const key = process.env.CLOUDINARY_API_KEY;
   const secret = process.env.CLOUDINARY_API_SECRET;
   if (!cloud || !key || !secret) throw new Error("Cloudinary-ის ცვლადები აკლია");
+  return { cloud, key, secret };
+}
 
+/** ხელმოწერა: პარამეტრები ანბანურად, სეკრეტი ბოლოში, sha1 */
+function sign(params, secret) {
+  const base = Object.keys(params)
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join("&");
+  return createHash("sha1").update(base + secret).digest("hex");
+}
+
+/** Cloudinary-ს ხელმოწერილი ატვირთვა */
+async function uploadToCloudinary(file, publicId) {
+  const { cloud, key, secret } = cloudinaryConfig();
   const timestamp = Math.floor(Date.now() / 1000);
   const folder = "all4kids/demo";
-  const toSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${secret}`;
-  const signature = createHash("sha1").update(toSign).digest("hex");
+  const params = { folder, public_id: publicId, timestamp };
 
   const form = new FormData();
   form.append("file", new Blob([await readFile(file)]), path.basename(file));
@@ -248,7 +260,7 @@ async function uploadToCloudinary(file, publicId) {
   form.append("timestamp", String(timestamp));
   form.append("public_id", publicId);
   form.append("folder", folder);
-  form.append("signature", signature);
+  form.append("signature", sign(params, secret));
 
   const res = await fetch(
     `https://api.cloudinary.com/v1_1/${cloud}/image/upload`,
@@ -257,6 +269,24 @@ async function uploadToCloudinary(file, publicId) {
   const json = await res.json();
   if (!res.ok) throw new Error(json.error?.message ?? `HTTP ${res.status}`);
   return json.public_id;
+}
+
+/** ძველი ასლის წაშლა, რომ Cloudinary-ში ნაგავი არ დაგროვდეს */
+async function destroyOnCloudinary(publicId) {
+  if (!publicId?.startsWith("all4kids/demo/")) return;
+  const { cloud, key, secret } = cloudinaryConfig();
+  const timestamp = Math.floor(Date.now() / 1000);
+
+  const form = new FormData();
+  form.append("public_id", publicId);
+  form.append("api_key", key);
+  form.append("timestamp", String(timestamp));
+  form.append("signature", sign({ public_id: publicId, timestamp }, secret));
+
+  await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/destroy`, {
+    method: "POST",
+    body: form,
+  });
 }
 
 async function applyAll() {
@@ -294,8 +324,19 @@ async function applyAll() {
       console.log(`გამოტოვდა, პროდუქტი ვერ მოიძებნა: ${item.category}`);
       continue;
     }
-    const publicId = await uploadToCloudinary(item.file, `demo-${doc.id}`);
+    /* მისამართში დროის ნიშანი აუცილებელია.
+       ერთი და იმავე public_id-ით ატვირთვისას მისამართი უცვლელი რჩება,
+       ბრაუზერი და Next-ის სურათების ქეში კი მისამართით ინახავს. შედეგად
+       ბაზაში ახალი ფოტო იდო, ეკრანზე კი ძველი ჩანდა და გამოსწორება
+       შეუძლებელი ჩანდა. ახალი მისამართი ყველა ქეშს გვერდს უვლის. */
+    const previous = doc.data().images?.[0];
+    const publicId = await uploadToCloudinary(
+      item.file,
+      `demo-${doc.id}-${Date.now().toString(36)}`
+    );
     await doc.ref.update({ images: [publicId], updatedAt: Date.now() });
+    // ძველი ასლი აღარავის სჭირდება
+    if (previous && previous !== publicId) await destroyOnCloudinary(previous);
     console.log(`${item.category}  ->  ${publicId}`);
     done += 1;
   }

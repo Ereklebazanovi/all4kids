@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import type { ReactNode } from "react";
 import { Check, ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -9,6 +10,7 @@ import {
   type CatalogParams,
 } from "@/lib/catalog-url";
 import { AGE_GROUPS, GENDER_FILTERS, type CategoryNode } from "@/lib/taxonomy";
+import { GENDER_FACES } from "@/lib/gender-faces";
 import type { CatalogFacets } from "@/lib/server/catalog";
 import type { AgeGroup, Category, Gender } from "@/types";
 
@@ -250,6 +252,10 @@ export default function FilterPanel({
       {/* --- ვისთვის: ერთი არჩევანი, ამიტომ სეგმენტირებული გადამრთველი.
              უნისექსი ცალკე ღილაკად არ არის, ის ორივე არჩევანში ისედაც ჩანს. --- */}
       <Section title="ვისთვის">
+        {/* სახეები იგივეა, რაც ვიტრინაზე. ერთი და იგივე არჩევანი ორ ადგილას
+            ერთნაირად უნდა გამოიყურებოდეს, თორემ მომხმარებელი ორ სხვადასხვა
+            რაღაცად აღიქვამს. არჩეულზე სახე თეთრ წრეში გადადის, რომ ლურჯ
+            ფონზე გამოირჩეოდეს. */}
         <div className="flex rounded-md border border-gray-300 bg-white p-0.5">
           {GENDER_FILTERS.map((option) => {
             const active = activeGender === option.value;
@@ -260,12 +266,27 @@ export default function FilterPanel({
                   gender: active ? undefined : option.value,
                 })}
                 className={cn(
-                  "flex-1 rounded-sm px-2 py-1.5 text-center text-sm transition-colors",
+                  "flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-1.5 text-center text-sm transition-colors",
                   active
                     ? "bg-secondary-600 font-medium text-white"
                     : "text-gray-700 hover:bg-gray-50"
                 )}
               >
+                <span
+                  className={cn(
+                    "flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full transition-colors",
+                    active ? "bg-white" : "bg-gray-100"
+                  )}
+                >
+                  <Image
+                    src={GENDER_FACES[option.value]}
+                    alt=""
+                    aria-hidden
+                    width={48}
+                    height={48}
+                    className="h-5 w-5 object-contain"
+                  />
+                </span>
                 {option.label}
               </Link>
             );

@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   authErrorMessage,
@@ -38,84 +39,109 @@ export default function RegisterPage() {
   }
 
   return (
-    <Container size="form" className="py-16">
-      <Card className="flex flex-col gap-6 p-7">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="font-display text-2xl font-bold text-gray-900">
-            რეგისტრაცია
-          </h1>
-          <p className="text-sm text-gray-600">
-            ანგარიში საჭიროა მხოლოდ შეკვეთის გასაფორმებლად. დათვალიერება
-            თავისუფალია.
+    /* ორი სვეტი: ილუსტრაცია და ფორმა.
+       რეგისტრაცია ერთადერთი გვერდია, სადაც ადამიანი „შემოდის" და არა
+       „ყიდულობს", ამიტომ ილუსტრაცია სწორედ აქ ჯდება: ბავშვის თავიდან
+       ამოსული სამყარო იმას ჰპირდება, რასაც საიტი ჰყიდის.
+
+       ვიწრო ეკრანზე ილუსტრაცია იმალება და არა ზემოთ ჯდება: ფორმა პირველ
+       ეკრანზე უნდა იყოს, თორემ რეგისტრაციამდე სქროლი დასჭირდება. */
+    <Container size="narrow" className="py-12 sm:py-16">
+      <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-14">
+        <div className="hidden flex-col gap-4 lg:flex">
+          <Image
+            src="/illustrations/kids/imagination.jpg"
+            alt=""
+            aria-hidden
+            width={1200}
+            height={1382}
+            priority
+            className="h-auto w-full max-w-sm select-none"
+          />
+          <p className="max-w-sm leading-relaxed text-gray-600">
+            ერთი ანგარიში, ბევრი ქართული მაღაზია. შეკვეთა ერთ კალათაში გროვდება
+            და ერთხელ იხდით.
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <Field label="სახელი" required>
-            <Input
-              type="text"
-              required
-              minLength={2}
-              autoComplete="name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </Field>
+        <Card className="flex flex-col gap-6 p-7">
+          <div className="flex flex-col gap-1.5">
+            <h1 className="font-display text-2xl font-bold text-gray-900">
+              რეგისტრაცია
+            </h1>
+            <p className="text-sm text-gray-600">
+              ანგარიში საჭიროა მხოლოდ შეკვეთის გასაფორმებლად. დათვალიერება
+              თავისუფალია.
+            </p>
+          </div>
 
-          <Field label="ელფოსტა" required>
-            <Input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </Field>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            <Field label="სახელი" required>
+              <Input
+                type="text"
+                required
+                minLength={2}
+                autoComplete="name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </Field>
 
-          <Field label="პაროლი" required hint="მინიმუმ 6 სიმბოლო">
-            <Input
-              type="password"
-              required
-              minLength={6}
-              autoComplete="new-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </Field>
+            <Field label="ელფოსტა" required>
+              <Input
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </Field>
 
-          {error && <Notice>{error}</Notice>}
+            <Field label="პაროლი" required hint="მინიმუმ 6 სიმბოლო">
+              <Input
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </Field>
 
-          <Button type="submit" size="lg" full disabled={submitting}>
-            {submitting ? "მუშავდება" : "ანგარიშის შექმნა"}
-          </Button>
-        </form>
+            {error && <Notice>{error}</Notice>}
 
-        <div className="flex items-center gap-3">
-          <span className="h-px flex-1 bg-gray-200" />
-          <span className="text-xs text-gray-400">ან</span>
-          <span className="h-px flex-1 bg-gray-200" />
-        </div>
+            <Button type="submit" size="lg" full disabled={submitting}>
+              {submitting ? "მუშავდება" : "ანგარიშის შექმნა"}
+            </Button>
+          </form>
 
-        <Button
-          variant="outline"
-          size="lg"
-          full
-          disabled={submitting}
-          onClick={() => run(loginWithGoogle)}
-        >
-          Google-ით რეგისტრაცია
-        </Button>
+          <div className="flex items-center gap-3">
+            <span className="h-px flex-1 bg-gray-200" />
+            <span className="text-xs text-gray-400">ან</span>
+            <span className="h-px flex-1 bg-gray-200" />
+          </div>
 
-        <p className="text-center text-sm text-gray-600">
-          უკვე გაქვთ ანგარიში?{" "}
-          <Link
-            href="/login"
-            className="font-medium text-secondary-700 hover:underline"
+          <Button
+            variant="outline"
+            size="lg"
+            full
+            disabled={submitting}
+            onClick={() => run(loginWithGoogle)}
           >
-            შესვლა
-          </Link>
-        </p>
-      </Card>
+            Google-ით რეგისტრაცია
+          </Button>
+
+          <p className="text-center text-sm text-gray-600">
+            უკვე გაქვთ ანგარიში?{" "}
+            <Link
+              href="/login"
+              className="font-medium text-secondary-700 hover:underline"
+            >
+              შესვლა
+            </Link>
+          </p>
+        </Card>
+      </div>
     </Container>
   );
 }

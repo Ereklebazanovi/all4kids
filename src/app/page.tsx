@@ -15,6 +15,7 @@ import {
 import ProductCard from "@/components/ProductCard";
 import KidArt from "@/components/KidArt";
 import AgePicker from "@/components/AgePicker";
+import GenderPicker from "@/components/GenderPicker";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container, EmptyState } from "@/components/ui/Surface";
 import { buildCategoryTree } from "@/lib/taxonomy";
@@ -200,8 +201,9 @@ export default async function Home() {
 
               ახლა ვიტრინის შიგნითაა, გამყოფი ხაზით. ასაკი მშობლის მთავარი
               ფილტრია, ამიტომ მთავარ ეკრანზე უნდა იდგეს და არა მის ქვემოთ. */}
-          <div className="border-t border-gray-200 py-5">
+          <div className="flex flex-col gap-4 border-t border-gray-200 py-5">
             <AgePicker />
+            <GenderPicker />
           </div>
         </Container>
       </section>

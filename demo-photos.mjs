@@ -9,7 +9,7 @@
  *   node demo-photos.mjs fetch <საქაღალდე>   ჩამოტვირთვა და საკონტროლო ფურცელი
  *   node demo-photos.mjs apply <საქაღალდე>   Cloudinary-ში ატვირთვა და ბაზაში ჩაწერა
  */
-import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import sharp from "sharp";

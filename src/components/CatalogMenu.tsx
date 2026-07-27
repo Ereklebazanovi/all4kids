@@ -13,6 +13,7 @@ import {
 import { getCategories } from "@/services/products";
 import { buildCategoryTree, type CategoryNode } from "@/lib/taxonomy";
 import AgePicker from "@/components/AgePicker";
+import GenderPicker from "@/components/GenderPicker";
 import { cn } from "@/lib/cn";
 import type { Category } from "@/types";
 
@@ -268,8 +269,9 @@ export default function CatalogMenu() {
 
                   {/* ასაკი იმავე კომპონენტით, რაც ვიტრინაზეა. ერთი კონტროლი
                       ორ ადგილას ერთნაირად უნდა გამოიყურებოდეს. */}
-                  <div className="border-t border-gray-200 pt-5">
+                  <div className="flex flex-col gap-4 border-t border-gray-200 pt-5">
                     <AgePicker />
+                    <GenderPicker />
                   </div>
                 </div>
               )}

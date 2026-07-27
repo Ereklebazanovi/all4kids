@@ -58,13 +58,33 @@ export async function getVendorOrders(vendorId: string): Promise<VendorOrder[]> 
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+/** შესრულების სტატუსი წინ. `cancelled` აქ განზრახ არ ჯდება, იხილე ქვემოთ. */
 export async function setSubOrderStatus(
   orderId: string,
   vendorId: string,
-  status: FulfillmentStatus
+  status: Exclude<FulfillmentStatus, "cancelled">
 ): Promise<void> {
   await updateDoc(
     doc(db, COLLECTIONS.orders, orderId, COLLECTIONS.subOrders, vendorId),
     { status, updatedAt: Date.now() }
+  );
+}
+
+/**
+ * გაუქმების მოთხოვნა. ვენდორი მხოლოდ ნიშნავს, გატარება ადმინზეა.
+ *
+ * მიზეზი: გადახდილ შეკვეთაზე გაუქმება ფულს ეხება. მყიდველს თანხა უნდა
+ * დაუბრუნდეს, ვენდორის ბალანსი შემცირდეს და მარაგი დაბრუნდეს. სამივე ერთად,
+ * სერვერზე, ერთ ტრანზაქციაში ხდება. ადრე ვენდორი სტატუსს პირდაპირ წერდა და
+ * ბალანსში სამუდამოდ რჩებოდა თანხა, რომელსაც ვერასდროს მიიღებდა.
+ */
+export async function requestCancel(
+  orderId: string,
+  vendorId: string,
+  reason: string
+): Promise<void> {
+  await updateDoc(
+    doc(db, COLLECTIONS.orders, orderId, COLLECTIONS.subOrders, vendorId),
+    { cancelRequested: true, cancelReason: reason, updatedAt: Date.now() }
   );
 }

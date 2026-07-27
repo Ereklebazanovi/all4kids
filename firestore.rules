@@ -127,12 +127,19 @@ service cloud.firestore {
           || (isSignedIn() && resource.data.vendorId == request.auth.uid)
           || (isSignedIn()
             && get(/databases/$(database)/documents/orders/$(orderId)).data.customerUid == request.auth.uid);
-        // ვენდორი ცვლის მხოლოდ შესრულების სტატუსს
+        /* ვენდორი შეკვეთას მხოლოდ წინ მიაქვს და გაუქმებას ითხოვს.
+           `cancelled` მისთვის დახურულია: გადახდილ შეკვეთაზე გაუქმება ნიშნავს,
+           რომ მყიდველს ფული უნდა დაუბრუნდეს და ვენდორის ბალანსი შემცირდეს.
+           ორივე სერვერზე, ერთ ტრანზაქციაში ხდება (`cancelSubOrder`), ამიტომ
+           ვენდორის პირდაპირი ჩაწერა აქ დაშვებული არ არის: ადრე ის ბალანსს
+           სამუდამოდ არეულს ტოვებდა. */
         allow update: if isAdmin()
           || (isSignedIn()
             && resource.data.vendorId == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['status', 'updatedAt']));
+              .hasOnly(['status', 'updatedAt', 'cancelRequested', 'cancelReason'])
+            && (request.resource.data.status == resource.data.status
+              || request.resource.data.status in ['confirmed', 'shipped', 'delivered']));
         allow create, delete: if false;
       }
     }

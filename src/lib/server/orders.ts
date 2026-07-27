@@ -26,10 +26,119 @@ export interface CheckoutInput {
 }
 
 export class CheckoutError extends Error {}
+export class CancelError extends Error {}
+
+/**
+ * რამდენ ხანს რჩება მარაგი დაჯავშნილი გადახდის მოლოდინში.
+ * საკმარისად გრძელი, რომ ბანკის გვერდზე ბარათი მშვიდად შეიყვანო,
+ * საკმარისად მოკლე, რომ მიტოვებულმა checkout-მა ნივთი დიდხანს არ დაბლოკოს.
+ */
+export const ORDER_TTL_MS = 30 * 60 * 1000;
+
+/** ერთ გასუფთავებაზე რამდენ ვადაგასულ შეკვეთას ვამუშავებთ */
+const RELEASE_BATCH = 20;
 
 /** ლარები, 2 ათწილადამდე, მცურავი წერტილის ცდომილების გარეშე */
 function money(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function productRef(productId: string) {
+  return adminDb.collection(COLLECTIONS.products).doc(productId);
+}
+
+/**
+ * ერთი და იმავე პროდუქტის რამდენიმე ჩანაწერის გაერთიანება.
+ *
+ * ინტერფეისი ასეთ სიას არ აგზავნის, კალათა `productId`-ით აჯგუფებს. მაგრამ
+ * endpoint საჯაროა და ადრე ვალიდაცია ყოველ ჩანაწერს ცალკე ამოწმებდა: ერთი
+ * ცალი მარაგზე `[{p,1},{p,1}]` ორივე შემოწმებას გადიოდა და მარაგი −1 ხდებოდა.
+ * ჯამი ერთხელ ითვლება და ერთხელ მოწმდება.
+ */
+function mergeItems(items: CheckoutItemInput[]): Map<string, number> {
+  const merged = new Map<string, number>();
+  for (const item of items) {
+    const productId = String(item.productId ?? "").trim();
+    const quantity = Number(item.quantity);
+    if (!productId) throw new CheckoutError("პროდუქტი მითითებული არ არის");
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new CheckoutError("რაოდენობა არასწორია");
+    }
+    merged.set(productId, (merged.get(productId) ?? 0) + quantity);
+  }
+  return merged;
+}
+
+/** რამდენი ერთეული უნდა დაუბრუნდეს თითოეულ პროდუქტს */
+function quantitiesByProduct(subOrders: SubOrder[]): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const sub of subOrders) {
+    for (const item of sub.items) {
+      totals.set(
+        item.productId,
+        (totals.get(item.productId) ?? 0) + item.quantity
+      );
+    }
+  }
+  return totals;
+}
+
+interface StockWrite {
+  ref: FirebaseFirestore.DocumentReference;
+  stock: number;
+}
+
+/**
+ * მარაგის დაბრუნების გეგმა. ჯერ კითხულობს და მხოლოდ მერე იწერება,
+ * ორი მიზეზით.
+ *
+ * პირველი: Firestore-ის ტრანზაქცია ყველა წაკითხვას წერამდე ითხოვს.
+ *
+ * მეორე: `update` არარსებულ დოკუმენტზე შეცდომას აგდებს. თუ ვენდორმა
+ * პროდუქტი შეკვეთის შემდეგ წაშალა, მარაგის ბრმა დაბრუნება მთელ ტრანზაქციას
+ * აგდებდა და შეკვეთა სამუდამოდ `pending`-ად რჩებოდა. წაშლილი პროდუქტი ახლა
+ * უბრალოდ გამოტოვდება: დასაბრუნებელი მარაგი აღარსად არის.
+ */
+async function planStockRestore(
+  tx: FirebaseFirestore.Transaction,
+  subOrders: SubOrder[]
+): Promise<StockWrite[]> {
+  const totals = quantitiesByProduct(subOrders);
+  const ids = [...totals.keys()];
+  if (ids.length === 0) return [];
+
+  const refs = ids.map(productRef);
+  const snaps = await tx.getAll(...refs);
+
+  const plan: StockWrite[] = [];
+  snaps.forEach((snap, index) => {
+    if (!snap.exists) return;
+    const current = (snap.data() as Product).stock ?? 0;
+    plan.push({ ref: refs[index], stock: current + totals.get(ids[index])! });
+  });
+  return plan;
+}
+
+/**
+ * მარაგის ჩაწერა.
+ *
+ * `inStock` ყოველთვის `stock`-თან ერთად მოძრაობს. ეს ველი დუბლირებულია
+ * მხოლოდ იმიტომ, რომ Firestore გამოთვლილ მნიშვნელობაზე ვერ ფილტრავს, და
+ * თუ ის ჩამორჩა, ამოწურული პროდუქტი კატალოგში ფილტრში „მარაგშია" რჩება:
+ * მყიდველს ვჰპირდებით ნივთს, რომელსაც checkout-ზე უარს ვეუბნებით.
+ */
+function writeStock(
+  tx: FirebaseFirestore.Transaction,
+  plan: StockWrite[],
+  now: number
+): void {
+  for (const entry of plan) {
+    tx.update(entry.ref, {
+      stock: entry.stock,
+      inStock: entry.stock > 0,
+      updatedAt: now,
+    });
+  }
 }
 
 /**
@@ -44,7 +153,8 @@ export async function createOrder(
   customerUid: string,
   input: CheckoutInput
 ): Promise<{ orderId: string; totalAmount: number }> {
-  if (input.items.length === 0) {
+  const merged = mergeItems(input.items);
+  if (merged.size === 0) {
     throw new CheckoutError("კალათა ცარიელია");
   }
 
@@ -53,33 +163,41 @@ export async function createOrder(
     throw new CheckoutError("გადახდები დროებით გათიშულია");
   }
 
+  /* ვადაგასული ჯავშნები სწორედ აქ თავისუფლდება. ეს ერთადერთი მომენტია,
+     როცა დაკავებული მარაგი მართლა ვინმეს სჭირდება, ამიტომ დამლაგებელი
+     სამუშაოს მოსვლას არ ველოდებით. თუ ჩავარდა, checkout მაინც უნდა
+     გაგრძელდეს: გაწმენდა დამხმარეა და არა წინაპირობა. */
+  try {
+    await releaseExpiredOrders();
+  } catch (error) {
+    console.error("releaseExpiredOrders failed", error);
+  }
+
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc();
 
   const totalAmount = await adminDb.runTransaction(async (tx) => {
     // ---- ყველა წაკითხვა ჯერ (Firestore-ის მოთხოვნა) ----
-    const productRefs = input.items.map((i) =>
-      adminDb.collection(COLLECTIONS.products).doc(i.productId)
-    );
-    const productSnaps = await tx.getAll(...productRefs);
+    const productIds = [...merged.keys()];
+    const productSnaps = await tx.getAll(...productIds.map(productRef));
 
     const products = new Map<string, Product>();
     productSnaps.forEach((snap) => {
       if (snap.exists) {
-        products.set(snap.id, { ...(snap.data() as Omit<Product, "id">), id: snap.id });
+        products.set(snap.id, {
+          ...(snap.data() as Omit<Product, "id">),
+          id: snap.id,
+        });
       }
     });
 
     // ვალიდაცია: არსებობს, გამოქვეყნებულია, მარაგი ყოფნის
-    for (const item of input.items) {
-      const product = products.get(item.productId);
+    for (const [productId, quantity] of merged) {
+      const product = products.get(productId);
       if (!product) throw new CheckoutError("პროდუქტი ვეღარ მოიძებნა");
       if (product.status !== "approved") {
         throw new CheckoutError(`„${product.name}" აღარ იყიდება`);
       }
-      if (!Number.isInteger(item.quantity) || item.quantity < 1) {
-        throw new CheckoutError("რაოდენობა არასწორია");
-      }
-      if (product.stock < item.quantity) {
+      if (product.stock < quantity) {
         throw new CheckoutError(
           `„${product.name}" მარაგშია მხოლოდ ${product.stock} ცალი`
         );
@@ -106,15 +224,15 @@ export async function createOrder(
 
     // ---- გაანგარიშება ვენდორების მიხედვით ----
     const byVendor = new Map<string, OrderItem[]>();
-    for (const item of input.items) {
-      const product = products.get(item.productId)!;
+    for (const [productId, quantity] of merged) {
+      const product = products.get(productId)!;
       const list = byVendor.get(product.vendorId) ?? [];
       list.push({
         productId: product.id,
         name: product.name,
         // ფასი ბაზიდან, არა კლიენტიდან
         price: product.salePrice ?? product.price,
-        quantity: item.quantity,
+        quantity,
         image: product.images[0] ?? "",
       });
       byVendor.set(product.vendorId, list);
@@ -153,6 +271,8 @@ export async function createOrder(
         vendorEarnings,
         status: "new",
         paidOutAt: null,
+        cancelRequested: false,
+        cancelledAt: null,
         createdAt: now,
         updatedAt: now,
       });
@@ -171,6 +291,7 @@ export async function createOrder(
       totalAmount: grandTotal,
       paymentStatus: "pending",
       vendorIds: [...byVendor.keys()],
+      expiresAt: now + ORDER_TTL_MS,
       createdAt: now,
       updatedAt: now,
     };
@@ -180,13 +301,16 @@ export async function createOrder(
       tx.set(orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId), sub);
     }
 
-    // მარაგის რეზერვაცია
-    for (const item of input.items) {
-      tx.update(adminDb.collection(COLLECTIONS.products).doc(item.productId), {
-        stock: FieldValue.increment(-item.quantity),
-        updatedAt: now,
-      });
-    }
+    // მარაგის რეზერვაცია. `stock` ტრანზაქციაში წაკითხულია, ანუ ზუსტი
+    // მნიშვნელობა ვიცით და `inStock`-საც მასთან ერთად ვწერთ.
+    writeStock(
+      tx,
+      [...merged].map(([productId, quantity]) => ({
+        ref: productRef(productId),
+        stock: products.get(productId)!.stock - quantity,
+      })),
+      now
+    );
 
     return grandTotal;
   });
@@ -211,11 +335,16 @@ export async function applyPaymentResult(
     if (!orderSnap.exists) throw new CheckoutError("შეკვეთა ვერ მოიძებნა");
 
     const order = orderSnap.data() as Order;
-    // იდემპოტენტურობა, გადახდის დადასტურება ორჯერ არ უნდა ჩაითვალოს
+    /* იდემპოტენტურობა, გადახდის დადასტურება ორჯერ არ უნდა ჩაითვალოს.
+       აქვე იჭრება ის შემთხვევაც, როცა ვადა უკვე ამოიწურა და მარაგი
+       დაბრუნდა: `expired` აღარ არის `pending` და მეორედ არაფერი მოხდება. */
     if (order.paymentStatus !== "pending") return;
 
     const subSnaps = await tx.get(orderRef.collection(COLLECTIONS.subOrders));
     const subOrders = subSnaps.docs.map((d) => d.data() as SubOrder);
+
+    // წაკითხვები წერამდე: ჩავარდნისას მარაგი უნდა დაბრუნდეს
+    const restore = success ? [] : await planStockRestore(tx, subOrders);
 
     const now = Date.now();
 
@@ -232,20 +361,163 @@ export async function applyPaymentResult(
           updatedAt: now,
         });
       }
+      return;
+    }
+
+    writeStock(tx, restore, now);
+    for (const sub of subOrders) {
+      tx.update(orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId), {
+        status: "cancelled",
+        cancelledAt: now,
+        updatedAt: now,
+      });
+    }
+  });
+}
+
+/**
+ * ერთი ვადაგასული შეკვეთის გათავისუფლება.
+ * ცალკე ტრანზაქციაა, რომ ერთის ჩავარდნამ დანარჩენები არ დააგდოს.
+ */
+async function releaseOne(
+  orderRef: FirebaseFirestore.DocumentReference
+): Promise<boolean> {
+  return adminDb.runTransaction(async (tx) => {
+    const orderSnap = await tx.get(orderRef);
+    if (!orderSnap.exists) return false;
+
+    const order = orderSnap.data() as Order;
+    // ამასობაში გადაიხადეს ან უკვე დამუშავდა
+    if (order.paymentStatus !== "pending") return false;
+    // ვადა ტრანზაქციაშივე მოწმდება, თორემ მოთხოვნასა და ჩაწერას შორის
+    // შემოსული გადახდა უკვე გადახდილ შეკვეთას გააუქმებდა
+    if ((order.expiresAt ?? Number.POSITIVE_INFINITY) > Date.now()) return false;
+
+    const subSnaps = await tx.get(orderRef.collection(COLLECTIONS.subOrders));
+    const subOrders = subSnaps.docs.map((d) => d.data() as SubOrder);
+    const restore = await planStockRestore(tx, subOrders);
+
+    const now = Date.now();
+    tx.update(orderRef, { paymentStatus: "expired", updatedAt: now });
+    writeStock(tx, restore, now);
+    for (const sub of subOrders) {
+      tx.update(orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId), {
+        status: "cancelled",
+        cancelledAt: now,
+        updatedAt: now,
+      });
+    }
+    return true;
+  });
+}
+
+/**
+ * ვადაგასული, გადაუხდელი შეკვეთების გათავისუფლება.
+ *
+ * მარაგი შეკვეთის შექმნისთანავე იჭრება, რომ ორმა მყიდველმა ერთი ბოლო
+ * ერთეული ვერ იყიდოს. დაბრუნების ერთადერთი გზა კი ჩავარდნილი გადახდა იყო:
+ * თუ მყიდველმა ბრაუზერი დახურა, ნივთი სამუდამოდ დაკავებული რჩებოდა და
+ * ვენდორისთვის უბრალოდ ქრებოდა მარაგიდან, მიზეზის გარეშე.
+ *
+ * აბრუნებს გათავისუფლებულთა რაოდენობას.
+ */
+export async function releaseExpiredOrders(
+  limit = RELEASE_BATCH
+): Promise<number> {
+  const snap = await adminDb
+    .collection(COLLECTIONS.orders)
+    .where("paymentStatus", "==", "pending")
+    .where("expiresAt", "<=", Date.now())
+    .limit(limit)
+    .get();
+
+  let released = 0;
+  for (const doc of snap.docs) {
+    try {
+      if (await releaseOne(doc.ref)) released += 1;
+    } catch (error) {
+      // ერთი ჩავარდნილი შეკვეთა დანარჩენების გასუფთავებას არ უნდა აჩერებდეს
+      console.error("releaseOne failed", doc.id, error);
+    }
+  }
+  return released;
+}
+
+/**
+ * გადახდილი ქვე-შეკვეთის გაუქმება. მხოლოდ ადმინიდან.
+ *
+ * რატომ არა ვენდორიდან: გადახდის მომენტში ვენდორის `pendingBalance` უკვე
+ * გაიზარდა და მყიდველმა ფული უკვე გადაიხადა. გაუქმება ნიშნავს, რომ ორივე
+ * უკან უნდა წავიდეს, თანხის რეალური დაბრუნება კი ხელით ხდება (TBC-ის
+ * refund ჯერ არ გვაქვს). ანუ ვიღაცამ ეს ფული ხელით უნდა გაუშვას, და სწორედ
+ * ის უნდა აჭერდეს ღილაკს.
+ *
+ * ერთ ტრანზაქციაში სამივე: მარაგი უკან, ბალანსი უკან, სტატუსი გაუქმებული.
+ */
+export async function cancelSubOrder(
+  orderId: string,
+  vendorId: string,
+  reason?: string
+): Promise<void> {
+  const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
+  const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
+
+  await adminDb.runTransaction(async (tx) => {
+    const orderSnap = await tx.get(orderRef);
+    if (!orderSnap.exists) throw new CancelError("შეკვეთა ვერ მოიძებნა");
+
+    const subSnap = await tx.get(subRef);
+    if (!subSnap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
+
+    const order = orderSnap.data() as Order;
+    const sub = subSnap.data() as SubOrder;
+
+    if (sub.status === "cancelled") {
+      throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
+    }
+    /* გატარებული გადარიცხვა უკან ვერ ბრუნდება: ფული ვენდორის ანგარიშზეა.
+       ასეთი შემთხვევა ხელით უნდა მოგვარდეს, თორემ ბალანსი მინუსში წავა. */
+    if (sub.paidOutAt !== null) {
+      throw new CancelError(
+        "თანხა ვენდორს უკვე გადაერიცხა. გაუქმება ხელით უნდა მოგვარდეს."
+      );
+    }
+
+    const allSubs = (
+      await tx.get(orderRef.collection(COLLECTIONS.subOrders))
+    ).docs.map((d) => d.data() as SubOrder);
+
+    const restore = await planStockRestore(tx, [sub]);
+    const now = Date.now();
+
+    writeStock(tx, restore, now);
+    tx.update(subRef, {
+      status: "cancelled",
+      cancelRequested: false,
+      cancelledAt: now,
+      updatedAt: now,
+      ...(reason ? { cancelReason: reason } : {}),
+    });
+
+    /* ბალანსი მხოლოდ მაშინ მცირდება, თუ გადახდისას გაიზარდა.
+       გადაუხდელ შეკვეთაზე იქ არაფერი დამატებულა. */
+    if (order.paymentStatus === "paid") {
+      tx.update(adminDb.collection(COLLECTIONS.vendors).doc(vendorId), {
+        pendingBalance: FieldValue.increment(-sub.vendorEarnings),
+        updatedAt: now,
+      });
+    }
+
+    /* თუ შეკვეთაში სხვა ვენდორი აღარ დარჩა, მთელი თანხა ბრუნდება და
+       შეკვეთა `refunded` ხდება. თუ დარჩა, შეკვეთა გადახდილი რჩება:
+       მყიდველი დანარჩენ ნივთებს მაინც იღებს. */
+    const stillActive = allSubs.some(
+      (other) => other.vendorId !== vendorId && other.status !== "cancelled"
+    );
+    if (order.paymentStatus === "paid" && !stillActive) {
+      tx.update(orderRef, { paymentStatus: "refunded", updatedAt: now });
     } else {
-      // მარაგის დაბრუნება
-      for (const sub of subOrders) {
-        for (const item of sub.items) {
-          tx.update(adminDb.collection(COLLECTIONS.products).doc(item.productId), {
-            stock: FieldValue.increment(item.quantity),
-            updatedAt: now,
-          });
-        }
-        tx.update(orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId), {
-          status: "cancelled",
-          updatedAt: now,
-        });
-      }
+      tx.update(orderRef, { updatedAt: now });
     }
   });
 }

@@ -1,0 +1,485 @@
+/**
+ * End-to-end შემოწმება შეკვეთის ნაკადზე.
+ *
+ * ეს დროებითი სკრიპტია: ის ამოწმებს იმ ხუთ ხარვეზს, რომელიც `AUDIT.md`-ში
+ * კრიტიკულად იყო მონიშნული, და ბოლოს ყველა სატესტო მონაცემს შლის.
+ *
+ * რას ამოწმებს:
+ *   1. `inStock` მარაგთან ერთად მოძრაობს (გაყიდვისას და დაბრუნებისას)
+ *   2. ვადაგასული შეკვეთა მარაგს აბრუნებს
+ *   3. გაუქმება ბალანსსაც და მარაგსაც აბრუნებს
+ *   4. წაშლილი პროდუქტი შეკვეთას ჩიხში აღარ აგდებს
+ *   5. ერთი პროდუქტი მოთხოვნაში ორჯერ მარაგს მინუსში ვერ აგდებს
+ *
+ * გაშვება (dev სერვერი უნდა მუშაობდეს):
+ *   npm run dev
+ *   node --env-file=.env.local e2e-orders.mjs
+ *
+ * აქ ჩაწერილი მონაცემები ნამდვილ ბაზაშია, ამიტომ ყველა დოკუმენტს
+ * `[e2e]` პრეფიქსი აქვს და `finally` ბლოკი მათ ყოველთვის შლის.
+ */
+
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
+
+const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+const API_KEY = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+const TAG = "[e2e]";
+
+if (!API_KEY) {
+  console.error("NEXT_PUBLIC_FIREBASE_API_KEY აკლია. გაუშვი --env-file=.env.local");
+  process.exit(1);
+}
+
+if (getApps().length === 0) {
+  initializeApp({
+    credential: cert({
+      projectId: process.env.FIREBASE_ADMIN_PROJECT_ID,
+      clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL,
+      privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n"),
+    }),
+  });
+}
+
+const db = getFirestore();
+const auth = getAuth();
+
+/* ---------- პატარა სატესტო ჩარჩო ---------- */
+
+let passed = 0;
+let failed = 0;
+
+function check(label, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (ok) {
+    passed += 1;
+    console.log(`  ✓ ${label}`);
+  } else {
+    failed += 1;
+    console.log(`  ✗ ${label}`);
+    console.log(`      მოველოდი: ${JSON.stringify(expected)}`);
+    console.log(`      მივიღე:   ${JSON.stringify(actual)}`);
+  }
+}
+
+/* ---------- დამხმარეები ---------- */
+
+const created = {
+  users: [],
+  vendors: [],
+  products: [],
+  orders: [],
+};
+
+/** ID ტოკენი uid-ისთვის: custom token, შემდეგ გაცვლა REST-ით */
+async function idTokenFor(uid) {
+  const customToken = await auth.createCustomToken(uid);
+  const response = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${API_KEY}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: customToken, returnSecureToken: true }),
+    }
+  );
+  const data = await response.json();
+  if (!data.idToken) throw new Error(`ტოკენი ვერ მივიღე: ${JSON.stringify(data)}`);
+  return data.idToken;
+}
+
+async function api(path, { token, method = "GET", body } = {}) {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await response.json().catch(() => ({}));
+  return { status: response.status, data };
+}
+
+async function makeProduct(vendorId, { stock, price = 10 }) {
+  const now = Date.now();
+  const ref = await db.collection("products").add({
+    vendorId,
+    name: `${TAG} სატესტო ნივთი`,
+    slug: `e2e-${now}-${Math.random().toString(36).slice(2, 8)}`,
+    description: "სატესტო",
+    price,
+    salePrice: null,
+    images: [],
+    categoryId: "e2e",
+    parentCategoryId: null,
+    stock,
+    effectivePrice: price,
+    inStock: stock > 0,
+    ageGroups: ["3-6"],
+    gender: "unisex",
+    brand: "",
+    tags: [],
+    status: "approved",
+    ratingAvg: 0,
+    ratingCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
+  created.products.push(ref.id);
+  return ref.id;
+}
+
+async function readProduct(productId) {
+  const snap = await db.collection("products").doc(productId).get();
+  return snap.exists ? snap.data() : null;
+}
+
+async function readVendorBalance(vendorId) {
+  const snap = await db.collection("vendors").doc(vendorId).get();
+  return snap.data().pendingBalance;
+}
+
+async function checkout(token, items) {
+  return api("/api/orders", {
+    token,
+    method: "POST",
+    body: {
+      items,
+      customerName: `${TAG} მყიდველი`,
+      customerPhone: "555000000",
+      deliveryAddress: "თბილისი, სატესტო 1",
+    },
+  });
+}
+
+async function pay(token, orderId, success) {
+  return api(`/api/orders/${orderId}/payment-result`, {
+    token,
+    method: "POST",
+    body: { success },
+  });
+}
+
+/* ---------- გარემოს მომზადება ---------- */
+
+async function setup() {
+  const stamp = Date.now();
+
+  const customer = await auth.createUser({
+    email: `e2e-customer-${stamp}@example.com`,
+    password: `pw-${stamp}`,
+  });
+  created.users.push(customer.uid);
+  await db.collection("users").doc(customer.uid).set({
+    uid: customer.uid,
+    email: customer.email,
+    displayName: `${TAG} მყიდველი`,
+    role: "customer",
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+
+  const admin = await auth.createUser({
+    email: `e2e-admin-${stamp}@example.com`,
+    password: `pw-${stamp}`,
+  });
+  created.users.push(admin.uid);
+  await db.collection("users").doc(admin.uid).set({
+    uid: admin.uid,
+    email: admin.email,
+    displayName: `${TAG} ადმინი`,
+    role: "superadmin",
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+
+  const vendorUser = await auth.createUser({
+    email: `e2e-vendor-${stamp}@example.com`,
+    password: `pw-${stamp}`,
+  });
+  created.users.push(vendorUser.uid);
+  await db.collection("users").doc(vendorUser.uid).set({
+    uid: vendorUser.uid,
+    email: vendorUser.email,
+    displayName: `${TAG} ვენდორი`,
+    role: "vendor",
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+  await db.collection("vendors").doc(vendorUser.uid).set({
+    ownerUid: vendorUser.uid,
+    businessName: `${TAG} მაღაზია`,
+    contacts: {},
+    status: "approved",
+    deliveryFee: 5,
+    commissionPercent: 10,
+    pendingBalance: 0,
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+  created.vendors.push(vendorUser.uid);
+
+  return {
+    customerToken: await idTokenFor(customer.uid),
+    adminToken: await idTokenFor(admin.uid),
+    vendorId: vendorUser.uid,
+  };
+}
+
+async function cleanup() {
+  console.log("\nსატესტო მონაცემების წაშლა");
+
+  for (const orderId of created.orders) {
+    const subs = await db
+      .collection("orders")
+      .doc(orderId)
+      .collection("subOrders")
+      .get();
+    for (const sub of subs.docs) await sub.ref.delete();
+    await db.collection("orders").doc(orderId).delete();
+  }
+  for (const productId of created.products) {
+    await db.collection("products").doc(productId).delete();
+  }
+  for (const vendorId of created.vendors) {
+    const payouts = await db
+      .collection("vendors")
+      .doc(vendorId)
+      .collection("payouts")
+      .get();
+    for (const payout of payouts.docs) await payout.ref.delete();
+    await db.collection("vendors").doc(vendorId).delete();
+  }
+  for (const uid of created.users) {
+    await db.collection("users").doc(uid).delete();
+    await auth.deleteUser(uid).catch(() => {});
+  }
+
+  console.log(
+    `  წაიშალა: ${created.orders.length} შეკვეთა, ${created.products.length} პროდუქტი, ` +
+      `${created.vendors.length} ვენდორი, ${created.users.length} მომხმარებელი`
+  );
+}
+
+/* ---------- სცენარები ---------- */
+
+async function scenarioStockAndInStock({ customerToken, vendorId }) {
+  console.log("\n1. მარაგი და `inStock` ერთად მოძრაობს");
+
+  const productId = await makeProduct(vendorId, { stock: 1 });
+
+  const { status, data } = await checkout(customerToken, [
+    { productId, quantity: 1 },
+  ]);
+  check("checkout გავიდა", status, 200);
+  created.orders.push(data.orderId);
+
+  let product = await readProduct(productId);
+  check("მარაგი ნულია", product.stock, 0);
+  check("`inStock` false გახდა", product.inStock, false);
+
+  // ბოლო ერთეულის გაყიდვის შემდეგ კატალოგის ფილტრმა ის აღარ უნდა აჩვენოს
+  const visible = await db
+    .collection("products")
+    .where("status", "==", "approved")
+    .where("inStock", "==", true)
+    .get();
+  check(
+    `კატალოგის „მარაგშია" ფილტრში აღარ ჩანს`,
+    visible.docs.some((d) => d.id === productId),
+    false
+  );
+
+  await pay(customerToken, data.orderId, false);
+  product = await readProduct(productId);
+  check("ჩავარდნის შემდეგ მარაგი დაბრუნდა", product.stock, 1);
+  check("`inStock` ისევ true", product.inStock, true);
+}
+
+async function scenarioExpiry({ customerToken, vendorId }) {
+  console.log("\n2. ვადაგასული შეკვეთა მარაგს აბრუნებს");
+
+  const productId = await makeProduct(vendorId, { stock: 1 });
+
+  const first = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  created.orders.push(first.data.orderId);
+  check("პირველი შეკვეთა გავიდა", first.status, 200);
+  check("მარაგი დაიჭირა", (await readProduct(productId)).stock, 0);
+
+  // მეორე მყიდველი ახლა უარს იღებს, ეს სწორია: ერთეული დაჯავშნილია
+  const blocked = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  check("დაჯავშნილ ერთეულზე მეორე შეკვეთა ვერ გადის", blocked.status, 409);
+
+  // ვადის ხელოვნური გაშვება, თითქოს მყიდველმა ბრაუზერი დახურა
+  await db
+    .collection("orders")
+    .doc(first.data.orderId)
+    .update({ expiresAt: Date.now() - 1000 });
+
+  const productId2 = await makeProduct(vendorId, { stock: 1 });
+  const second = await checkout(customerToken, [
+    { productId: productId2, quantity: 1 },
+  ]);
+  created.orders.push(second.data.orderId);
+  check("მომდევნო checkout გავიდა", second.status, 200);
+
+  const released = await db.collection("orders").doc(first.data.orderId).get();
+  check("ვადაგასული შეკვეთა `expired` გახდა", released.data().paymentStatus, "expired");
+
+  const product = await readProduct(productId);
+  check("მარაგი გათავისუფლდა", product.stock, 1);
+  check("`inStock` ისევ true", product.inStock, true);
+
+  const retry = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  check("გათავისუფლებული ერთეული ისევ იყიდება", retry.status, 200);
+  if (retry.data.orderId) created.orders.push(retry.data.orderId);
+
+  // ვადაგასულის გადახდა უკვე აღარ უნდა გავიდეს
+  const latePay = await pay(customerToken, first.data.orderId, true);
+  const stillExpired = await db
+    .collection("orders")
+    .doc(first.data.orderId)
+    .get();
+  check("დაგვიანებული გადახდა სტატუსს ვერ ცვლის", [
+    latePay.status,
+    stillExpired.data().paymentStatus,
+  ], [200, "expired"]);
+}
+
+async function scenarioCancel({ customerToken, adminToken, vendorId }) {
+  console.log("\n3. გაუქმება ბალანსსაც და მარაგსაც აბრუნებს");
+
+  const productId = await makeProduct(vendorId, { stock: 3, price: 100 });
+
+  const { data } = await checkout(customerToken, [
+    { productId, quantity: 2 },
+  ]);
+  created.orders.push(data.orderId);
+  await pay(customerToken, data.orderId, true);
+
+  // 2 × 100 = 200, საკომისიო 10% = 20, მიტანა 5 → 185
+  const afterPayment = await readVendorBalance(vendorId);
+  check("გადახდის შემდეგ ბალანსი გაიზარდა", afterPayment, 185);
+  check("მარაგი ჩამოიჭრა", (await readProduct(productId)).stock, 1);
+
+  // ვენდორი მოთხოვნას ტოვებს
+  await db
+    .collection("orders")
+    .doc(data.orderId)
+    .collection("subOrders")
+    .doc(vendorId)
+    .update({ cancelRequested: true, cancelReason: `${TAG} ნივთი აღარ არის` });
+
+  const queue = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+  });
+  check(
+    "მოთხოვნა ადმინის რიგში ჩანს",
+    queue.data.rows?.some(
+      (row) => row.orderId === data.orderId && row.vendorId === vendorId
+    ),
+    true
+  );
+
+  const done = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId },
+  });
+  check("ადმინმა გაატარა", done.status, 200);
+
+  check("ბალანსი დაბრუნდა ნულზე", await readVendorBalance(vendorId), 0);
+
+  const product = await readProduct(productId);
+  check("მარაგი დაბრუნდა", product.stock, 3);
+  check("`inStock` true", product.inStock, true);
+
+  const order = await db.collection("orders").doc(data.orderId).get();
+  check("შეკვეთა `refunded` გახდა", order.data().paymentStatus, "refunded");
+
+  const repeat = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId },
+  });
+  check("მეორედ გაუქმება აღარ გადის", repeat.status, 409);
+}
+
+async function scenarioDeletedProduct({ customerToken, vendorId }) {
+  console.log("\n4. წაშლილი პროდუქტი შეკვეთას ჩიხში აღარ აგდებს");
+
+  const productId = await makeProduct(vendorId, { stock: 2 });
+
+  const { data } = await checkout(customerToken, [
+    { productId, quantity: 1 },
+  ]);
+  created.orders.push(data.orderId);
+
+  // ვენდორმა პროდუქტი წაშალა, სანამ მყიდველი იხდიდა
+  await db.collection("products").doc(productId).delete();
+  created.products = created.products.filter((id) => id !== productId);
+
+  const result = await pay(customerToken, data.orderId, false);
+  check("ჩავარდნილი გადახდა დამუშავდა", result.status, 200);
+
+  const order = await db.collection("orders").doc(data.orderId).get();
+  check(
+    "შეკვეთა `pending`-ად აღარ ეკიდება",
+    order.data().paymentStatus,
+    "failed"
+  );
+}
+
+async function scenarioDuplicateItems({ customerToken, vendorId }) {
+  console.log("\n5. ერთი პროდუქტი მოთხოვნაში ორჯერ");
+
+  const productId = await makeProduct(vendorId, { stock: 1 });
+
+  // კალათა ასეთს არ აგზავნის, endpoint კი საჯაროა
+  const result = await checkout(customerToken, [
+    { productId, quantity: 1 },
+    { productId, quantity: 1 },
+  ]);
+  check("ჯამური რაოდენობა მარაგს აღემატება, უარი", result.status, 409);
+  if (result.data.orderId) created.orders.push(result.data.orderId);
+
+  const product = await readProduct(productId);
+  check("მარაგი მინუსში არ წასულა", product.stock, 1);
+  check("`inStock` არ დაზიანდა", product.inStock, true);
+}
+
+/* ---------- გაშვება ---------- */
+
+async function main() {
+  console.log(`შეკვეთის ნაკადის შემოწმება: ${BASE_URL}`);
+
+  const health = await fetch(BASE_URL).catch(() => null);
+  if (!health) {
+    console.error(
+      `\n${BASE_URL} არ პასუხობს. ჯერ გაუშვი \`npm run dev\` ცალკე ტერმინალში.`
+    );
+    process.exit(1);
+  }
+
+  const context = await setup();
+
+  await scenarioStockAndInStock(context);
+  await scenarioExpiry(context);
+  await scenarioCancel(context);
+  await scenarioDeletedProduct(context);
+  await scenarioDuplicateItems(context);
+}
+
+main()
+  .catch((error) => {
+    failed += 1;
+    console.error("\nსკრიპტი შეწყდა:", error);
+  })
+  .finally(async () => {
+    await cleanup().catch((error) =>
+      console.error("გასუფთავება ვერ დასრულდა:", error)
+    );
+    console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
+    process.exit(failed > 0 ? 1 : 0);
+  });

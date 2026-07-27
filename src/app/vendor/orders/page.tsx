@@ -5,12 +5,19 @@ import { MapPin, Phone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
   getVendorOrders,
+  requestCancel,
   setSubOrderStatus,
   type VendorOrder,
 } from "@/services/orders";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
-import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/Surface";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  Notice,
+  Skeleton,
+} from "@/components/ui/Surface";
 import { formatDateTime, gel } from "@/lib/format";
 import type { FulfillmentStatus } from "@/types";
 
@@ -27,7 +34,10 @@ const statusMeta: Record<
 
 /** შემდეგი ნაბიჯი მიმდინარე სტატუსიდან */
 const nextStep: Partial<
-  Record<FulfillmentStatus, { status: FulfillmentStatus; label: string }>
+  Record<
+    FulfillmentStatus,
+    { status: Exclude<FulfillmentStatus, "cancelled">; label: string }
+  >
 > = {
   new: { status: "confirmed", label: "შეკვეთის დადასტურება" },
   confirmed: { status: "shipped", label: "გაგზავნილად მონიშვნა" },
@@ -47,13 +57,42 @@ export default function VendorOrdersPage() {
       .finally(() => setLoading(false));
   }, [firebaseUser]);
 
-  async function advance(order: VendorOrder, status: FulfillmentStatus) {
+  async function advance(
+    order: VendorOrder,
+    status: Exclude<FulfillmentStatus, "cancelled">
+  ) {
     setBusyId(order.orderId);
     try {
       await setSubOrderStatus(order.orderId, order.vendorId, status);
       setOrders((previous) =>
         previous.map((item) =>
           item.orderId === order.orderId ? { ...item, status } : item
+        )
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /* გაუქმებას ვენდორი ითხოვს, ატარებს კი ადმინი: შეკვეთა უკვე გადახდილია
+     და თანხის დაბრუნება ხელით ხდება. */
+  async function askCancel(order: VendorOrder) {
+    const reason = prompt(
+      "რატომ უნდა გაუქმდეს ეს შეკვეთა? ადმინი ამ ტექსტს დაინახავს:"
+    );
+    if (reason === null) return;
+    setBusyId(order.orderId);
+    try {
+      await requestCancel(
+        order.orderId,
+        order.vendorId,
+        reason.trim() || "მიზეზი მითითებული არ არის"
+      );
+      setOrders((previous) =>
+        previous.map((item) =>
+          item.orderId === order.orderId
+            ? { ...item, cancelRequested: true }
+            : item
         )
       );
     } finally {
@@ -157,17 +196,41 @@ export default function VendorOrdersPage() {
                   </div>
                 </div>
 
-                {step && (
+                {/* გაუქმების მოთხოვნა ცალკე რიგშია და არა მთავარ ღილაკთან
+                    გვერდიგვერდ: ერთი მოქმედება წინ მიდის, მეორე უკან, და
+                    შემთხვევითი დაჭერა ძვირი ჯდება. */}
+                {order.cancelRequested ? (
                   <div className="border-t border-gray-200 p-4">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => advance(order, step.status)}
-                    >
-                      {busy ? "მუშავდება" : step.label}
-                    </Button>
+                    <Notice tone="pending">
+                      გაუქმების მოთხოვნა გაგზავნილია. ადმინი შეამოწმებს და
+                      მყიდველს თანხას დაუბრუნებს.
+                    </Notice>
                   </div>
+                ) : (
+                  (step || order.status !== "cancelled") && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-gray-200 p-4">
+                      {step && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => advance(order, step.status)}
+                        >
+                          {busy ? "მუშავდება" : step.label}
+                        </Button>
+                      )}
+                      {order.status !== "cancelled" && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => askCancel(order)}
+                        >
+                          გაუქმების მოთხოვნა
+                        </Button>
+                      )}
+                    </div>
+                  )
                 )}
               </Card>
             );

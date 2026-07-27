@@ -44,11 +44,13 @@ export default function RegisterPage() {
        „ყიდულობს", ამიტომ ილუსტრაცია სწორედ აქ ჯდება: ბავშვის თავიდან
        ამოსული სამყარო იმას ჰპირდება, რასაც საიტი ჰყიდის.
 
-       ვიწრო ეკრანზე ილუსტრაცია იმალება და არა ზემოთ ჯდება: ფორმა პირველ
-       ეკრანზე უნდა იყოს, თორემ რეგისტრაციამდე სქროლი დასჭირდება. */
+       ვიწრო ეკრანზე ილუსტრაცია ჩანს, მაგრამ დაბალი: სიმაღლე შემოსაზღვრულია,
+       რომ ფორმის სათაური ხედვის ქვემოთ არ ჩავარდეს. */
     <Container size="narrow" className="py-12 sm:py-16">
-      <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-14">
-        <div className="hidden flex-col gap-4 lg:flex">
+      <div className="grid items-center gap-8 lg:grid-cols-2 lg:gap-14">
+        <div className="flex flex-col items-center gap-4 lg:items-start">
+          {/* ვიწროზე სიმაღლე 176 პიქსელია და სიგანე მას მიჰყვება, დიდ
+              ეკრანზე კი შეზღუდვა ეხსნება და სვეტს ავსებს. */}
           <Image
             src="/illustrations/kids/imagination.jpg"
             alt=""
@@ -56,11 +58,12 @@ export default function RegisterPage() {
             width={1200}
             height={1382}
             priority
-            className="h-auto w-full max-w-sm select-none"
+            className="h-44 w-auto select-none lg:h-auto lg:w-full lg:max-w-sm"
           />
-          <p className="max-w-sm leading-relaxed text-gray-600">
-            ერთი ანგარიში, ბევრი ქართული მაღაზია. შეკვეთა ერთ კალათაში გროვდება
-            და ერთხელ იხდით.
+          {/* ტექსტი მხოლოდ დიდ ეკრანზე: ვიწროზე ბარათის ქვესათაური იმავეს
+              ამბობს და გამეორება ფორმას ქვემოთ ისროდა. */}
+          <p className="hidden max-w-sm leading-relaxed text-gray-600 lg:block">
+            ერთი ანგარიში, ბევრი ქართული მაღაზია.
           </p>
         </div>
 

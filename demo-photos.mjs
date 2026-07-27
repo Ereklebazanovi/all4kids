@@ -1,0 +1,220 @@
+/**
+ * დროებითი სკრიპტი: სატესტო პროდუქტებისთვის სადემონსტრაციო ფოტოები.
+ *
+ * წყარო: Pexels. ლიცენზია კომერციულ გამოყენებას უშვებს და მითითებას არ
+ * ითხოვს. ფოტოები ყალბ პროდუქტებზე ჯდება და მხოლოდ დემონსტრაციისთვისაა.
+ * ნამდვილ გაშვებამდე: node seed-catalog.mjs clean
+ *
+ * ორი ბრძანება:
+ *   node demo-photos.mjs fetch <საქაღალდე>   ჩამოტვირთვა და საკონტროლო ფურცელი
+ *   node demo-photos.mjs apply <საქაღალდე>   Cloudinary-ში ატვირთვა და ბაზაში ჩაწერა
+ */
+import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import path from "node:path";
+import sharp from "sharp";
+import { initializeApp, cert } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+
+const [, , command, dir] = process.argv;
+if (!command || !dir) {
+  console.error("გამოყენება: node demo-photos.mjs <fetch|apply> <საქაღალდე>");
+  process.exit(1);
+}
+
+/* ქვე-კატეგორია და საძიებო სიტყვა.
+   საძიებოები პროდუქტისკენაა მიმართული და არა განწყობისკენ: „flat lay"
+   და საგნის სახელი უფრო ხშირად აბრუნებს ნივთს და არა პორტრეტს. */
+const QUERIES = [
+  ["ზედა ტანსაცმელი", "kids clothes flat lay"],
+  ["სპორტული", "kids sneakers"],
+  ["ჩანთები და პენალები", "school backpack"],
+  ["ხატვა და ხელსაქმე", "crayons art supplies"],
+  ["შესანახი და ორგანაიზერები", "nursery storage basket"],
+  ["სახლის ფეხსაცმელი", "slippers"],
+  ["კაბები და ქვედაბოლოები", "childrens clothing rack"],
+  ["საცვლები და პიჟამო", "kids pajamas"],
+  ["ავტომობილის სავარძლები", "baby car seat"],
+  ["სამაგიდო თამაშები და პაზლები", "board game pieces"],
+  ["ჰიგიენა", "baby toiletries"],
+  ["ჩვილის ფეხსაცმელი", "baby shoes"],
+  ["ზამთრის", "kids winter boots"],
+  ["შარვლები და კომბინიზონები", "kids jeans denim"],
+  ["კოსტიუმები", "kids costume"],
+  ["აბაზანა", "baby bath toys"],
+  ["საფენები", "diapers"],
+  ["საწოლები და ლოგინი", "baby crib nursery"],
+  ["წიგნები და რვეულები", "stack of children books"],
+  ["თოჯინები და ფიგურები", "plush toy bear"],
+];
+
+const PEXELS_KEY = process.env.PEXELS_API_KEY;
+
+/* ---------------------------------------------------------------- fetch */
+
+async function fetchAll() {
+  if (!PEXELS_KEY) throw new Error("PEXELS_API_KEY არ არის .env.local-ში");
+  await mkdir(dir, { recursive: true });
+
+  /** რომელი კანდიდატი ავიღოთ: { "0": 2 } ნიშნავს პირველ კატეგორიაზე მესამეს */
+  const pick = JSON.parse(process.env.PICK ?? "{}");
+  const manifest = [];
+
+  for (let i = 0; i < QUERIES.length; i += 1) {
+    const [category, query] = QUERIES[i];
+    const want = pick[String(i)] ?? 0;
+
+    const res = await fetch(
+      `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}` +
+        `&per_page=${want + 1}&size=medium`,
+      { headers: { Authorization: PEXELS_KEY } }
+    );
+    const json = await res.json();
+    const photo = (json.photos ?? [])[want];
+
+    if (!photo) {
+      console.log(`${i}  ვერ მოიძებნა: ${category}`);
+      continue;
+    }
+
+    const img = await fetch(photo.src.large2x);
+    const buf = Buffer.from(await img.arrayBuffer());
+    const file = path.join(dir, `${String(i).padStart(2, "0")}.jpg`);
+
+    /* კვადრატში ვჭრით აქვე და არა Cloudinary-ში: საკონტროლო ფურცელზე
+       ზუსტად ის უნდა ვნახო, რაც ბარათზე გამოჩნდება, და არა სრული კადრი,
+       რომლის ნახევარიც მოიჭრება. */
+    await sharp(buf)
+      .resize(1200, 1200, { fit: "cover", position: "attention" })
+      .jpeg({ quality: 86 })
+      .toFile(file);
+
+    manifest.push({
+      index: i,
+      category,
+      query,
+      variant: want,
+      file,
+      alt: photo.alt,
+      photographer: photo.photographer,
+      source: photo.url,
+    });
+    console.log(`${i}  ${category}  <-  ${(photo.alt ?? "").slice(0, 45)}`);
+  }
+
+  await writeFile(
+    path.join(dir, "manifest.json"),
+    JSON.stringify(manifest, null, 2)
+  );
+  await sheet(manifest);
+}
+
+/** საკონტროლო ფურცელი: ყველა ფოტო ერთ სურათზე, რომ თვალით შევამოწმო */
+async function sheet(manifest) {
+  const CELL = 240;
+  const COLS = 5;
+  const rows = Math.ceil(manifest.length / COLS);
+  const cells = await Promise.all(
+    manifest.map(async (item, n) => ({
+      input: await sharp(item.file)
+        .resize(CELL, CELL, { fit: "cover" })
+        .jpeg({ quality: 80 })
+        .toBuffer(),
+      left: (n % COLS) * CELL,
+      top: Math.floor(n / COLS) * CELL,
+    }))
+  );
+  await sharp({
+    create: {
+      width: COLS * CELL,
+      height: rows * CELL,
+      channels: 3,
+      background: "#ffffff",
+    },
+  })
+    .composite(cells)
+    .jpeg({ quality: 82 })
+    .toFile(path.join(dir, "sheet.jpg"));
+  console.log(`\nსაკონტროლო ფურცელი: ${path.join(dir, "sheet.jpg")}`);
+}
+
+/* ---------------------------------------------------------------- apply */
+
+/** Cloudinary-ს ხელმოწერილი ატვირთვა: ხელმოწერა პარამეტრების sha1-ია */
+async function uploadToCloudinary(file, publicId) {
+  const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+  const key = process.env.CLOUDINARY_API_KEY;
+  const secret = process.env.CLOUDINARY_API_SECRET;
+  if (!cloud || !key || !secret) throw new Error("Cloudinary-ის ცვლადები აკლია");
+
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = "all4kids/demo";
+  const toSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${secret}`;
+  const signature = createHash("sha1").update(toSign).digest("hex");
+
+  const form = new FormData();
+  form.append("file", new Blob([await readFile(file)]), path.basename(file));
+  form.append("api_key", key);
+  form.append("timestamp", String(timestamp));
+  form.append("public_id", publicId);
+  form.append("folder", folder);
+  form.append("signature", signature);
+
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${cloud}/image/upload`,
+    { method: "POST", body: form }
+  );
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error?.message ?? `HTTP ${res.status}`);
+  return json.public_id;
+}
+
+async function applyAll() {
+  const manifest = JSON.parse(
+    await readFile(path.join(dir, "manifest.json"), "utf8")
+  );
+
+  const app = initializeApp({
+    credential: cert({
+      projectId: process.env.FIREBASE_ADMIN_PROJECT_ID,
+      clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL,
+      privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n"),
+    }),
+  });
+  const db = getFirestore(app);
+
+  /* მხოლოდ სატესტო პროდუქტებს ვეხებით. ნამდვილ პროდუქტს ფოტოს არ ვცვლით:
+     ვენდორის ატვირთულის გადაწერა მონაცემის დაკარგვა იქნებოდა. */
+  const snap = await db.collection("products").get();
+  const cats = await db.collection("categories").get();
+  const catName = new Map(cats.docs.map((d) => [d.id, d.data().name]));
+
+  const byCategory = new Map();
+  for (const doc of snap.docs) {
+    const p = doc.data();
+    if (!p.name.startsWith("სატესტო ნივთი")) continue;
+    byCategory.set(catName.get(p.categoryId), doc);
+  }
+
+  let done = 0;
+  for (const item of manifest) {
+    const doc = byCategory.get(item.category);
+    if (!doc) {
+      console.log(`გამოტოვდა, პროდუქტი ვერ მოიძებნა: ${item.category}`);
+      continue;
+    }
+    const publicId = await uploadToCloudinary(item.file, `demo-${doc.id}`);
+    await doc.ref.update({ images: [publicId], updatedAt: Date.now() });
+    console.log(`${item.category}  ->  ${publicId}`);
+    done += 1;
+  }
+  console.log(`\nდამუშავდა ${done} პროდუქტი`);
+  process.exit(0);
+}
+
+if (command === "fetch") await fetchAll();
+else if (command === "apply") await applyAll();
+else {
+  console.error("უცნობი ბრძანება");
+  process.exit(1);
+}

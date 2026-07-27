@@ -77,6 +77,22 @@ node seed-catalog.mjs seed       # სატესტო პროდუქტ�
 node seed-catalog.mjs clean      # მათი წაშლა
 ```
 
+სატესტო პროდუქტებზე სადემონსტრაციო ფოტოების დასადებად:
+
+```bash
+node --env-file=.env.local demo-photos.mjs fetch ./tmp-photos
+node --env-file=.env.local demo-photos.mjs apply ./tmp-photos
+```
+
+`fetch` Pexels-იდან ჩამოტვირთავს (საჭიროა `PEXELS_API_KEY` `.env.local`-ში) და
+`sheet.jpg` საკონტროლო ფურცელს დახატავს, სადაც ერთი შეხედვით ჩანს, რომელი
+ფოტო არ ჯდება. `apply` Cloudinary-ში ტვირთავს და ბაზაში აბამს. ერთი ფოტო რომ
+შეიცვალოს, `PICK='{"12":2}'` სხვა კანდიდატს აიღებს.
+
+**ეს ფოტოები ყალბ პროდუქტებზეა და მხოლოდ დემონსტრაციისთვისაა.** ნამდვილ
+გაშვებამდე `node seed-catalog.mjs clean` მათაც შლის, თორემ მაღაზია
+არარსებულ ნივთს ჰპირდება.
+
 ## შემოწმება
 
 ```bash

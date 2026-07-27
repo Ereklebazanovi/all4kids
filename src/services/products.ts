@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -77,14 +78,54 @@ export async function createProduct(
   return ref.id;
 }
 
+/**
+ * ის ველები, რომელთა შეცვლაც დამტკიცებულ პროდუქტს მოდერაციაზე აბრუნებს.
+ *
+ * სახელი, აღწერა და ფოტოები არის ზუსტად ის, რასაც ადმინი ამოწმებს
+ * დამტკიცებისას. მათი შეცვლა ნიშნავს, რომ დამტკიცებული აღარაა ის, რაც
+ * ეკრანზე დგას: ვენდორს შეეძლო სუფთა ნივთი გაეტანა მოდერაციაში და შემდეგ
+ * სულ სხვა რამედ ექცია.
+ *
+ * ფასი და მარაგი განზრახ არ ითვლება. ისინი ყოველდღიურად იცვლება და ყოველი
+ * ფასდაკლება რომ მოდერაციაზე აბრუნებდეს, ვენდორი ფასს ვეღარ მართავდა.
+ */
+function contentChanged(before: Product, after: ProductInput): boolean {
+  return (
+    before.name !== after.name ||
+    before.description !== after.description ||
+    before.images.length !== after.images.length ||
+    before.images.some((image, index) => image !== after.images[index])
+  );
+}
+
+/**
+ * პროდუქტის შენახვა.
+ *
+ * აბრუნებს `true`-ს, თუ ცვლილება პროდუქტი ხელახლა მოდერაციაზე გაუშვა.
+ * იმავე წესს `firestore.rules` დამოუკიდებლად ამოწმებს: ეს ფუნქცია
+ * მოხერხებულობაა, წესები კი რეალური ბარიერი.
+ */
 export async function updateProduct(
   productId: string,
   input: ProductInput
-): Promise<void> {
-  await updateDoc(doc(db, COLLECTIONS.products, productId), {
+): Promise<boolean> {
+  const ref = doc(db, COLLECTIONS.products, productId);
+  const snap = await getDoc(ref);
+  const before = snap.exists() ? (snap.data() as Product) : null;
+
+  const backToModeration =
+    before?.status === "approved" && contentChanged(before, input);
+
+  await updateDoc(ref, {
     ...(await normalize(input)),
+    ...(backToModeration
+      ? // ძველი უარყოფის მიზეზი ახალ განხილვას არ უნდა ერეოდეს
+        { status: "pending", rejectionReason: deleteField() }
+      : {}),
     updatedAt: Date.now(),
   });
+
+  return backToModeration;
 }
 
 export async function deleteProduct(productId: string): Promise<void> {

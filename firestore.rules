@@ -88,7 +88,19 @@ service cloud.firestore {
           && resource.data.vendorId == request.auth.uid
           && request.resource.data.vendorId == request.auth.uid
           && (request.resource.data.status == resource.data.status
-            || request.resource.data.status in ['draft', 'pending']));
+            || request.resource.data.status in ['draft', 'pending'])
+          /* დამტკიცებული პროდუქტი დამტკიცებულად ვერ დარჩება, თუ შინაარსი
+             შეიცვალა. სახელი, აღწერა და ფოტოები ზუსტად ის სამია, რასაც
+             ადმინი ამოწმებს: მათ გარეშე ვენდორს შეეძლო სუფთა ნივთით
+             აეღო დამტკიცება და შემდეგ სულ სხვა რამედ ექცია.
+
+             ფასი და მარაგი განზრახ არ ითვლება, თორემ ყოველი ფასდაკლება
+             პროდუქტს საიტიდან მოხსნიდა. */
+          && (resource.data.status != 'approved'
+            || request.resource.data.status != 'approved'
+            || (request.resource.data.name == resource.data.name
+              && request.resource.data.description == resource.data.description
+              && request.resource.data.images == resource.data.images)));
       allow delete: if isAdmin()
         || (isSignedIn() && resource.data.vendorId == request.auth.uid);
     }

@@ -5,7 +5,13 @@ import { Check, Pause, Phone, RotateCcw, X } from "lucide-react";
 import { approveVendor, getAllVendors, setVendorStatus } from "@/services/admin";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
-import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/Surface";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  Notice,
+  Skeleton,
+} from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
 import type { Vendor, VendorStatus } from "@/types";
 
@@ -23,6 +29,7 @@ export default function AdminVendorsPage() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     getAllVendors()
@@ -35,6 +42,7 @@ export default function AdminVendorsPage() {
     action: "approve" | "reject" | "suspend"
   ) {
     setBusyId(vendor.id);
+    setNotice("");
     try {
       let status: VendorStatus;
       if (action === "approve") {
@@ -42,7 +50,14 @@ export default function AdminVendorsPage() {
         status = "approved";
       } else {
         status = action === "reject" ? "rejected" : "suspended";
-        await setVendorStatus(vendor.id, status);
+        /* შეჩერება პროდუქტებსაც მალავს კატალოგიდან. ადმინმა უნდა დაინახოს,
+           რამდენი ნივთი გაქრა: ეს არ არის მხოლოდ ერთი სტატუსის შეცვლა. */
+        const hidden = await setVendorStatus(vendor.id, status);
+        if (hidden > 0) {
+          setNotice(
+            `„${vendor.businessName}" შეჩერდა. კატალოგიდან დაიმალა ${hidden} პროდუქტი. აღდგენისას ისინი დაბრუნდება.`
+          );
+        }
       }
       setVendors((previous) =>
         previous.map((item) =>
@@ -66,6 +81,12 @@ export default function AdminVendorsPage() {
             : "ყველა განაცხადი განხილულია."
         }
       />
+
+      {notice && (
+        <div className="mb-4">
+          <Notice tone="info">{notice}</Notice>
+        </div>
+      )}
 
       {loading ? (
         <Skeleton className="h-48" />

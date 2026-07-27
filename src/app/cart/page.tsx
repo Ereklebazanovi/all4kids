@@ -5,7 +5,10 @@ import { Minus, Plus, Trash2 } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import { countVendors, itemsSubtotal, useCart } from "@/lib/cartStore";
 import { getDeliveryTotal } from "@/services/delivery";
-import { getProductsStock } from "@/services/products";
+import {
+  getProductsStock,
+  type CartProductState,
+} from "@/services/products";
 import { ButtonLink } from "@/components/ui/Button";
 import {
   Card,
@@ -20,7 +23,7 @@ export default function CartPage() {
   const { items, setQuantity, remove } = useCart();
   const [mounted, setMounted] = useState(false);
   const [delivery, setDelivery] = useState<number | null>(null);
-  const [stock, setStock] = useState<Map<string, number>>(new Map());
+  const [state, setState] = useState<Map<string, CartProductState>>(new Map());
   const [adjusted, setAdjusted] = useState(false);
 
   /* მიტანა ვენდორების მიხედვით ითვლება და არა რაოდენობაზე გამრავლებით:
@@ -49,10 +52,10 @@ export default function CartPage() {
     if (ids.length === 0) return;
 
     getProductsStock(ids).then((fresh) => {
-      setStock(fresh);
+      setState(fresh);
       let changed = false;
       for (const item of useCart.getState().items) {
-        const available = fresh.get(item.productId) ?? 0;
+        const available = fresh.get(item.productId)?.stock ?? 0;
         if (item.quantity > available) {
           useCart.getState().setQuantity(item.productId, available);
           changed = true;
@@ -99,8 +102,11 @@ export default function CartPage() {
 
         <ul className="flex flex-col gap-3">
           {items.map((item) => {
-            const available = stock.get(item.productId) ?? item.quantity;
+            const fresh = state.get(item.productId);
+            const available = fresh?.stock ?? item.quantity;
             const atMax = item.quantity >= available;
+            // მოხსნილი და ამოწურული ერთი და იგივე არაა
+            const withdrawn = fresh != null && !fresh.onSale;
 
             return (
               <Card
@@ -124,7 +130,11 @@ export default function CartPage() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-gray-900">{item.name}</p>
                   <p className="tnum text-sm text-gray-500">{gel(item.price)}</p>
-                  {available === 0 ? (
+                  {withdrawn ? (
+                    <p className="text-xs text-primary-600">
+                      ეს ნივთი აღარ იყიდება, წაშალეთ კალათიდან
+                    </p>
+                  ) : available === 0 ? (
                     <p className="text-xs text-primary-600">პროდუქტი ამოიწურა</p>
                   ) : (
                     atMax && (

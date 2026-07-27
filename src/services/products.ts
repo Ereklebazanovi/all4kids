@@ -108,22 +108,36 @@ export async function getVendorProducts(vendorId: string): Promise<Product[]> {
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-/** მიმდინარე მარაგი კალათის პროდუქტებისთვის (productId → stock) */
+/** კალათის ერთეულის მიმდინარე მდგომარეობა ბაზაში */
+export interface CartProductState {
+  /** ხელმისაწვდომი მარაგი. თუ პროდუქტი აღარ იყიდება, ყოველთვის 0 */
+  stock: number;
+  /**
+   * იყიდება თუ არა: არსებობს და გამოქვეყნებულია.
+   *
+   * ეს ორი მიზეზი ადრე ერთმანეთში ირეოდა და ორივე „ამოიწურა"-დ ითარგმნებოდა.
+   * მყიდველისთვის კი სხვადასხვა ამბავია: ამოწურული ნივთი შეიძლება მალე
+   * დაბრუნდეს, მოხსნილი კი არა, და ტყუილად ელოდება.
+   */
+  onSale: boolean;
+}
+
+/** კალათის პროდუქტების მიმდინარე მდგომარეობა */
 export async function getProductsStock(
   productIds: string[]
-): Promise<Map<string, number>> {
+): Promise<Map<string, CartProductState>> {
   const snaps = await Promise.all(
     productIds.map((id) => getDoc(doc(db, COLLECTIONS.products, id)))
   );
-  const result = new Map<string, number>();
+  const result = new Map<string, CartProductState>();
   snaps.forEach((snap) => {
     if (!snap.exists()) {
-      result.set(snap.id, 0);
+      result.set(snap.id, { stock: 0, onSale: false });
       return;
     }
     const data = snap.data() as Product;
-    // მოხსნილი პროდუქტი ისევე იქცევა, როგორც ამოწურული
-    result.set(snap.id, data.status === "approved" ? data.stock : 0);
+    const onSale = data.status === "approved";
+    result.set(snap.id, { stock: onSale ? data.stock : 0, onSale });
   });
   return result;
 }

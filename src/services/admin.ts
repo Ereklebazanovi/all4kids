@@ -10,7 +10,12 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import type { Product, Vendor, VendorStatus } from "@/types";
+import type {
+  ModerationStatus,
+  Product,
+  Vendor,
+  VendorStatus,
+} from "@/types";
 
 /** ყველა ვენდორი, pending-ები პირველ ადგილას */
 export async function getAllVendors(): Promise<Vendor[]> {
@@ -26,9 +31,49 @@ export async function getAllVendors(): Promise<Vendor[]> {
     .sort((a, b) => order[a.status] - order[b.status] || b.createdAt - a.createdAt);
 }
 
+/* --- ვენდორის სტატუსი და მისი პროდუქტების ხილვადობა ---
+
+   ეს ორი ერთად უნდა მოძრაობდეს. ადრე შეჩერება მხოლოდ ვენდორის დოკუმენტს
+   ეხებოდა: პროდუქტები `approved` რჩებოდა, კატალოგში ჩანდა და კალათაშიც
+   ემატებოდა. მყიდველი მშვიდად ავსებდა კალათას და მხოლოდ ბოლო ღილაკზე იღებდა
+   „ერთ-ერთი გამყიდველი დროებით მიუწვდომელია", ისე რომ ვერ ხვდებოდა, რომელი.
+
+   Firestore-ის ჩაწერის ჭერი 500-ია, ამიტომ პარტიები ინაწილება. */
+const BATCH_LIMIT = 450;
+
+/** პროდუქტების სტატუსის ჯგუფური შეცვლა, ჭერზე გაყოფით */
+async function moveProducts(
+  vendorId: string,
+  from: ModerationStatus,
+  to: ModerationStatus
+): Promise<number> {
+  const snap = await getDocs(
+    query(
+      collection(db, COLLECTIONS.products),
+      where("vendorId", "==", vendorId),
+      where("status", "==", from)
+    )
+  );
+  if (snap.empty) return 0;
+
+  const now = Date.now();
+  for (let i = 0; i < snap.docs.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(db);
+    for (const d of snap.docs.slice(i, i + BATCH_LIMIT)) {
+      batch.update(d.ref, { status: to, updatedAt: now });
+    }
+    await batch.commit();
+  }
+  return snap.size;
+}
+
 /**
- * დამტკიცება, ატომურად: ვენდორის სტატუსი + მფლობელის როლი ერთდროულად იცვლება,
- * რომ შუალედური მდგომარეობა არ დარჩეს
+ * დამტკიცება ან აღდგენა.
+ *
+ * ვენდორის სტატუსი და მფლობელის როლი ატომურად იცვლება, რომ შუალედური
+ * მდგომარეობა არ დარჩეს. შეჩერების შემდეგ აღდგენისას ისიც ბრუნდება, რაც
+ * ავტომატურად დაიმალა: მხოლოდ `suspended` პროდუქტები, ანუ ზუსტად ის, რაც
+ * შეჩერებამდე გამოქვეყნებული იყო. მოდერაციაზე მდგარი ან უარყოფილი არ ირევა.
  */
 export async function approveVendor(vendorId: string, ownerUid: string): Promise<void> {
   const now = Date.now();
@@ -42,16 +87,28 @@ export async function approveVendor(vendorId: string, ownerUid: string): Promise
     updatedAt: now,
   });
   await batch.commit();
+
+  await moveProducts(vendorId, "suspended", "approved");
 }
 
+/**
+ * შეჩერება ან უარყოფა.
+ *
+ * გამოქვეყნებული პროდუქტები კატალოგიდან ქრება. `suspended` ცალკე
+ * მნიშვნელობაა და არა `rejected`: პროდუქტს არაფერი სჭირს და აღდგენისას
+ * ზუსტად ის უნდა დაბრუნდეს, რაც დაიმალა.
+ *
+ * აბრუნებს იმას, რამდენი პროდუქტი დაიმალა, რომ ადმინმა შედეგი დაინახოს.
+ */
 export async function setVendorStatus(
   vendorId: string,
   status: Exclude<VendorStatus, "approved">
-): Promise<void> {
+): Promise<number> {
   await updateDoc(doc(db, COLLECTIONS.vendors, vendorId), {
     status,
     updatedAt: Date.now(),
   });
+  return moveProducts(vendorId, "approved", "suspended");
 }
 
 /** მოდერაციის რიგი */

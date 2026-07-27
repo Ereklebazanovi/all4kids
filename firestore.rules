@@ -76,9 +76,15 @@ service cloud.firestore {
       allow create: if isApprovedVendor()
         && request.resource.data.vendorId == request.auth.uid
         && request.resource.data.status in ['draft', 'pending'];
-      // ვენდორი ასწორებს საკუთარს; approved სტატუსს თავად ვერ მიანიჭებს
+      /* ვენდორი ასწორებს საკუთარს; approved სტატუსს თავად ვერ მიანიჭებს.
+
+         `isApprovedVendor()` აქაც სავალდებულოა და არა მხოლოდ შექმნისას:
+         მის გარეშე შეჩერებულ ვენდორს შეეძლო თავისი `suspended` პროდუქტი
+         `pending`-ზე გადაეყვანა, ადმინი მას მოდერაციის რიგში დაინახავდა და
+         დაამტკიცებდა, ანუ შეჩერებული მაღაზიის ნივთი ისევ კატალოგში
+         აღმოჩნდებოდა. */
       allow update: if isAdmin()
-        || (isSignedIn()
+        || (isApprovedVendor()
           && resource.data.vendorId == request.auth.uid
           && request.resource.data.vendorId == request.auth.uid
           && (request.resource.data.status == resource.data.status

@@ -20,6 +20,7 @@ const statusBadge: Record<
   pending: { label: "მოდერაციაზეა", tone: "pending" },
   approved: { label: "გამოქვეყნებულია", tone: "success" },
   rejected: { label: "უარყოფილია", tone: "danger" },
+  suspended: { label: "დამალულია", tone: "neutral" },
 };
 
 export default function VendorProductsPage() {
@@ -105,6 +106,14 @@ export default function VendorProductsPage() {
                   {product.status === "rejected" && product.rejectionReason && (
                     <p className="mt-0.5 text-xs text-primary-700">
                       მიზეზი: {product.rejectionReason}
+                    </p>
+                  )}
+                  {/* ვენდორმა უნდა იცოდეს, რომ პროდუქტს არაფერი სჭირს:
+                      მაღაზიაა შეჩერებული და აღდგენისთანავე დაბრუნდება. */}
+                  {product.status === "suspended" && (
+                    <p className="mt-0.5 text-xs text-gray-600">
+                      მაღაზია შეჩერებულია, ამიტომ ნივთი კატალოგში არ ჩანს.
+                      აღდგენისთანავე დაბრუნდება.
                     </p>
                   )}
                 </div>

@@ -43,8 +43,21 @@ export type AgeGroup = "0-1" | "1-3" | "3-6" | "6-9" | "9-12" | "12+";
 
 export type Gender = "girl" | "boy" | "unisex";
 
-/** მოდერაციის სტატუსი, ახალ პროდუქტს ადმინი ადასტურებს (PDF 2.3) */
-export type ModerationStatus = "draft" | "pending" | "approved" | "rejected";
+/**
+ * მოდერაციის სტატუსი, ახალ პროდუქტს ადმინი ადასტურებს (PDF 2.3).
+ *
+ * `suspended` ვენდორის შეჩერებისას ეყრება ავტომატურად. ცალკე მნიშვნელობაა და
+ * არა `rejected`, ორი მიზეზით: პროდუქტს არაფერი სჭირს, დროებით შეჩერებულია
+ * მაღაზია, და აღდგენისას ზუსტად უნდა ვიცოდეთ, რომელი პროდუქტი იყო
+ * გამოქვეყნებული შეჩერებამდე. კატალოგი მხოლოდ `approved`-ს კითხულობს,
+ * ამიტომ ეს ველი დამატებით ინდექსს არ საჭიროებს.
+ */
+export type ModerationStatus =
+  | "draft"
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "suspended";
 
 /** Firestore: products/{productId} */
 export interface Product {

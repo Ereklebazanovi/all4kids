@@ -524,6 +524,64 @@ async function scenarioDeliveryFees({ customerToken }) {
   check("ქვე-შეკვეთაში ტარიფი დაფიქსირდა", sub.data().deliveryFee, 12);
 }
 
+async function scenarioSuspendedVendor({ customerToken }) {
+  console.log("\n7. შეჩერებული ვენდორის პროდუქტები");
+
+  const vendorId = await makeVendor();
+  const productId = await makeProduct(vendorId, { stock: 4 });
+
+  const visible = async () => {
+    const snap = await db
+      .collection("products")
+      .where("status", "==", "approved")
+      .where("vendorId", "==", vendorId)
+      .get();
+    return snap.size;
+  };
+
+  check("პროდუქტი კატალოგში ჩანს", await visible(), 1);
+
+  /* ადმინის „შეჩერება" ორ რამეს აკეთებს: ვენდორის სტატუსს ცვლის და
+     გამოქვეყნებულ პროდუქტებს მალავს. აქ იმავე ორ ჩაწერას ვიმეორებთ,
+     რასაც `setVendorStatus` აკეთებს კლიენტზე. */
+  await db.collection("vendors").doc(vendorId).update({ status: "suspended" });
+  const approved = await db
+    .collection("products")
+    .where("vendorId", "==", vendorId)
+    .where("status", "==", "approved")
+    .get();
+  for (const d of approved.docs) await d.ref.update({ status: "suspended" });
+
+  check("შეჩერების შემდეგ კატალოგში აღარ ჩანს", await visible(), 0);
+
+  // ბოლო ბარიერიც ადგილზეა: მისამართით მისულს უარს ეუბნება
+  const blocked = await checkout(customerToken, [
+    { productId, quantity: 1 },
+  ]);
+  check("checkout უარს ამბობს", blocked.status, 409);
+  check(
+    "შეტყობინება პროდუქტს ასახელებს",
+    blocked.data.error?.includes("აღარ იყიდება"),
+    true
+  );
+  check("მარაგი ხელუხლებელია", (await readProduct(productId)).stock, 4);
+
+  // აღდგენა: მხოლოდ დამალული ბრუნდება
+  await db.collection("vendors").doc(vendorId).update({ status: "approved" });
+  const hidden = await db
+    .collection("products")
+    .where("vendorId", "==", vendorId)
+    .where("status", "==", "suspended")
+    .get();
+  for (const d of hidden.docs) await d.ref.update({ status: "approved" });
+
+  check("აღდგენის შემდეგ ისევ ჩანს", await visible(), 1);
+
+  const back = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  check("ისევ იყიდება", back.status, 200);
+  if (back.data.orderId) created.orders.push(back.data.orderId);
+}
+
 /* ---------- გაშვება ---------- */
 
 async function main() {
@@ -545,6 +603,7 @@ async function main() {
   await scenarioDeletedProduct(context);
   await scenarioDuplicateItems(context);
   await scenarioDeliveryFees(context);
+  await scenarioSuspendedVendor(context);
 }
 
 main()

@@ -16,11 +16,18 @@ import sharp from "sharp";
 import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-const [, , command, dir] = process.argv;
+const [, , command, dir, only] = process.argv;
 if (!command || !dir) {
-  console.error("გამოყენება: node demo-photos.mjs <fetch|apply> <საქაღალდე>");
+  console.error(
+    "გამოყენება: node demo-photos.mjs <fetch|apply> <საქაღალდე> [კატეგორია]"
+  );
   process.exit(1);
 }
+
+/* მესამე არგუმენტი ერთ კატეგორიას გამოყოფს.
+   ერთი ფოტოს შესაცვლელად ოცივეს ხელახლა ჩამოტვირთვა და ხელახლა ატვირთვა
+   ზედმეტი ლოდინი და ზედმეტი ტრაფიკია. */
+const matchesOnly = (category) => !only || category === only;
 
 /* ქვე-კატეგორია და საძიებო სიტყვა.
    საძიებოები პროდუქტისკენაა მიმართული და არა განწყობისკენ: „flat lay"
@@ -99,6 +106,7 @@ async function fetchAll() {
 
   for (let i = 0; i < QUERIES.length; i += 1) {
     const [category, query] = QUERIES[i];
+    if (!matchesOnly(category)) continue;
     const want = pick[String(i)] ?? 0;
     const chosen = overrides[category];
 
@@ -155,11 +163,28 @@ async function fetchAll() {
     );
   }
 
-  await writeFile(
-    path.join(dir, "manifest.json"),
-    JSON.stringify(manifest, null, 2)
-  );
-  await sheet(manifest);
+  /* ერთ კატეგორიაზე გაშვებისას დანარჩენები ძველ სიაში რჩება და არ იშლება,
+     თორემ შემდეგი `apply` მხოლოდ ერთს დადებდა და დანარჩენებს დაკარგავდა. */
+  const manifestPath = path.join(dir, "manifest.json");
+  let merged = manifest;
+  if (only) {
+    let previous = [];
+    try {
+      previous = JSON.parse(await readFile(manifestPath, "utf8"));
+    } catch {
+      /* პირველი გაშვებაა, ძველი სია არ არსებობს */
+    }
+    const fresh = new Map(manifest.map((item) => [item.category, item]));
+    merged = previous.map((item) => fresh.get(item.category) ?? item);
+    for (const item of manifest) {
+      if (!merged.some((x) => x.category === item.category)) merged.push(item);
+    }
+    merged.sort((a, b) => a.index - b.index);
+  }
+
+  await writeFile(manifestPath, JSON.stringify(merged, null, 2));
+  // ფურცელზე ყოველთვის ყველა ფოტოა, რომ შედარება შესაძლებელი იყოს
+  await sheet(merged);
 }
 
 /** საკონტროლო ფურცელი: ყველა ფოტო ერთ სურათზე, რომ თვალით შევამოწმო */
@@ -251,6 +276,7 @@ async function applyAll() {
 
   let done = 0;
   for (const item of manifest) {
+    if (!matchesOnly(item.category)) continue;
     const doc = byCategory.get(item.category);
     if (!doc) {
       console.log(`გამოტოვდა, პროდუქტი ვერ მოიძებნა: ${item.category}`);

@@ -1,0 +1,308 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { doc, updateDoc } from "firebase/firestore";
+import { Landmark, ShieldCheck } from "lucide-react";
+import { db } from "@/lib/firebase/clientApp";
+import { COLLECTIONS } from "@/lib/firebase/collections";
+import { useAuth } from "@/context/AuthContext";
+import { getVendorProfile } from "@/services/finance";
+import ImageUploader from "@/components/ImageUploader";
+import { checkIban, formatIban } from "@/lib/identifiers";
+import { PanelHeading } from "@/components/panel/PanelShell";
+import { Button } from "@/components/ui/Button";
+import { Field, Input, Textarea } from "@/components/ui/Field";
+import { Card, Notice, SectionHeading, Skeleton } from "@/components/ui/Surface";
+import type { Vendor } from "@/types";
+
+export default function VendorProfilePage() {
+  const { firebaseUser } = useAuth();
+  const [vendor, setVendor] = useState<Vendor | null>(null);
+
+  const [businessName, setBusinessName] = useState("");
+  const [description, setDescription] = useState("");
+  const [phone, setPhone] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [instagram, setInstagram] = useState("");
+  const [facebook, setFacebook] = useState("");
+  const [website, setWebsite] = useState("");
+  const [address, setAddress] = useState("");
+  const [logo, setLogo] = useState<string[]>([]);
+
+  const [iban, setIban] = useState("");
+  const [accountHolder, setAccountHolder] = useState("");
+
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    getVendorProfile(firebaseUser.uid)
+      .then((found) => {
+        if (!found) return;
+        setVendor(found);
+        setBusinessName(found.businessName);
+        setDescription(found.description ?? "");
+        setPhone(found.contacts?.phone ?? "");
+        setWhatsapp(found.contacts?.whatsapp ?? "");
+        setInstagram(found.contacts?.instagram ?? "");
+        setFacebook(found.contacts?.facebook ?? "");
+        setWebsite(found.website ?? "");
+        setAddress(found.address ?? "");
+        setLogo(found.logoUrl ? [found.logoUrl] : []);
+        setIban(found.payout ? formatIban(found.payout.iban) : "");
+        setAccountHolder(found.payout?.accountHolder ?? "");
+      })
+      .catch(() => {});
+  }, [firebaseUser]);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!firebaseUser) return;
+    setError("");
+    setSaved("");
+
+    /* ანგარიშის ნომერი არჩევითია, მაგრამ თუ შევსებულია, სწორი უნდა იყოს.
+       ერთი შეცვლილი ციფრი ნიშნავს, რომ ფული სხვის ანგარიშზე მიდის და
+       უკან აღარ ბრუნდება, ამიტომ ჩეკსუმაც მოწმდება და არა მხოლოდ სიგრძე. */
+    let payout: Vendor["payout"] | undefined;
+    if (iban.trim() || accountHolder.trim()) {
+      const checked = checkIban(iban);
+      if ("error" in checked) {
+        setError(checked.error);
+        return;
+      }
+      if (!accountHolder.trim()) {
+        setError("შეიყვანეთ ანგარიშის მფლობელის სახელი");
+        return;
+      }
+      payout = {
+        iban: checked.value,
+        accountHolder: accountHolder.trim(),
+        updatedAt: Date.now(),
+      };
+    }
+
+    setBusy(true);
+    try {
+      await updateDoc(doc(db, COLLECTIONS.vendors, firebaseUser.uid), {
+        businessName: businessName.trim(),
+        description: description.trim(),
+        contacts: {
+          phone: phone.trim(),
+          ...(whatsapp.trim() ? { whatsapp: whatsapp.trim() } : {}),
+          ...(instagram.trim() ? { instagram: instagram.trim() } : {}),
+          ...(facebook.trim() ? { facebook: facebook.trim() } : {}),
+        },
+        website: website.trim(),
+        address: address.trim(),
+        logoUrl: logo[0] ?? "",
+        ...(payout ? { payout } : {}),
+        updatedAt: Date.now(),
+      });
+      setSaved("შენახულია");
+      if (payout) setIban(formatIban(payout.iban));
+    } catch {
+      setError("შენახვა ვერ მოხერხდა. სცადეთ ხელახლა.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!vendor) {
+    return (
+      <>
+        <PanelHeading title="მაღაზიის პროფილი" />
+        <Skeleton className="h-72" />
+      </>
+    );
+  }
+
+  const legalLabel =
+    vendor.legalType === "company" ? "იურიდიული პირი" : "ფიზიკური პირი";
+
+  return (
+    <>
+      <PanelHeading
+        title="მაღაზიის პროფილი"
+        description="ეს ინფორმაცია მყიდველს უჩანს პროდუქტისა და შეკვეთის გვერდზე."
+      />
+
+      {/* ანგარიშის გარეშე გადარიცხვა არ ტარდება, ანუ ეს არ არის რჩევა.
+          ვენდორმა ეს პირველივე შესვლისას უნდა დაინახოს. */}
+      {!vendor.payout && (
+        <div className="mb-6">
+          <Notice tone="pending">
+            საბანკო ანგარიში შევსებული არ არის. სანამ არ შეავსებთ, გაყიდული
+            თანხის გადარიცხვა ვერ მოხერხდება.
+          </Notice>
+        </div>
+      )}
+
+      <form onSubmit={save} className="flex flex-col gap-8">
+        <section className="flex flex-col gap-4">
+          <SectionHeading title="მაღაზია" />
+
+          <Card className="flex flex-col gap-4 p-5">
+            <Field label="მაღაზიის სახელი" required>
+              <Input
+                type="text"
+                required
+                minLength={2}
+                value={businessName}
+                onChange={(event) => setBusinessName(event.target.value)}
+              />
+            </Field>
+
+            <Field label="აღწერა" hint="რას ყიდით და რით გამოირჩევით">
+              <Textarea
+                rows={3}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </Field>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium text-gray-800">ლოგო</span>
+              <ImageUploader
+                images={logo}
+                max={1}
+                onAdd={(id) => setLogo([id])}
+                onRemove={() => setLogo([])}
+              />
+            </div>
+          </Card>
+        </section>
+
+        <section className="flex flex-col gap-4">
+          <SectionHeading title="კონტაქტი" />
+
+          <Card className="grid gap-4 p-5 sm:grid-cols-2">
+            <Field label="ტელეფონი" required>
+              <Input
+                type="tel"
+                required
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+              />
+            </Field>
+            <Field label="WhatsApp">
+              <Input
+                type="text"
+                value={whatsapp}
+                onChange={(event) => setWhatsapp(event.target.value)}
+              />
+            </Field>
+            <Field label="Instagram">
+              <Input
+                type="text"
+                value={instagram}
+                onChange={(event) => setInstagram(event.target.value)}
+              />
+            </Field>
+            <Field label="Facebook">
+              <Input
+                type="text"
+                value={facebook}
+                onChange={(event) => setFacebook(event.target.value)}
+              />
+            </Field>
+            <Field label="ვებგვერდი">
+              <Input
+                type="text"
+                value={website}
+                onChange={(event) => setWebsite(event.target.value)}
+              />
+            </Field>
+            <Field label="მაღაზიის მისამართი">
+              <Input
+                type="text"
+                value={address}
+                onChange={(event) => setAddress(event.target.value)}
+              />
+            </Field>
+          </Card>
+        </section>
+
+        <section className="flex flex-col gap-4">
+          <SectionHeading title="ანგარიშსწორება" />
+
+          <Card className="flex flex-col gap-4 p-5">
+            <p className="flex items-start gap-2 text-sm leading-relaxed text-gray-600">
+              <Landmark size={16} className="mt-0.5 shrink-0 text-gray-400" />
+              გაყიდული თანხა საკომისიოს გამოკლებით სწორედ ამ ანგარიშზე
+              ჩაირიცხება. ანგარიში თქვენს სახელზე ან თქვენი კომპანიის სახელზე
+              უნდა იყოს.
+            </p>
+
+            <Field
+              label="ანგარიშის ნომერი (IBAN)"
+              hint="GE-ით იწყება, სულ 22 სიმბოლო"
+            >
+              <Input
+                type="text"
+                placeholder="GE00XX0000000000000000"
+                value={iban}
+                onChange={(event) => setIban(event.target.value)}
+              />
+            </Field>
+
+            <Field label="ანგარიშის მფლობელი" hint="ისე, როგორც ბანკშია">
+              <Input
+                type="text"
+                value={accountHolder}
+                onChange={(event) => setAccountHolder(event.target.value)}
+              />
+            </Field>
+          </Card>
+        </section>
+
+        {/* იურიდიული მონაცემები მხოლოდ საკითხავია: ადმინმა ისინი
+            დამტკიცებისას შეამოწმა და მათი ჩუმად შეცვლა არ უნდა შეიძლებოდეს.
+            იმავეს წესებიც იცავს და არა მხოლოდ ეს ეკრანი. */}
+        <section className="flex flex-col gap-4">
+          <SectionHeading title="იურიდიული მონაცემები" />
+
+          <Card className="flex flex-col gap-2.5 p-5">
+            <p className="flex items-start gap-2 text-sm leading-relaxed text-gray-600">
+              <ShieldCheck size={16} className="mt-0.5 shrink-0 text-gray-400" />
+              ეს მონაცემები დამოწმებულია და მათ მხოლოდ ადმინისტრაცია ცვლის.
+              შეცდომის შემთხვევაში დაგვიკავშირდით.
+            </p>
+
+            <dl className="tnum mt-1 grid gap-2 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-gray-500">ტიპი</dt>
+                <dd className="text-gray-900">{legalLabel}</dd>
+              </div>
+              <div>
+                <dt className="text-gray-500">დასახელება</dt>
+                <dd className="text-gray-900">{vendor.legalName || "არ არის"}</dd>
+              </div>
+              <div>
+                <dt className="text-gray-500">
+                  {vendor.legalType === "company"
+                    ? "საიდენტიფიკაციო კოდი"
+                    : "პირადი ნომერი"}
+                </dt>
+                <dd className="font-mono text-gray-900">
+                  {vendor.taxId || "არ არის"}
+                </dd>
+              </div>
+            </dl>
+          </Card>
+        </section>
+
+        {error && <Notice>{error}</Notice>}
+        {saved && <Notice tone="success">{saved}</Notice>}
+
+        <div>
+          <Button type="submit" size="lg" disabled={busy}>
+            {busy ? "ინახება" : "შენახვა"}
+          </Button>
+        </div>
+      </form>
+    </>
+  );
+}

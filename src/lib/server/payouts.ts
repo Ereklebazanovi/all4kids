@@ -19,6 +19,9 @@ export interface PayoutPreview {
   grossSales: number;
   commissionAmount: number;
   orderCount: number;
+  /** სად უნდა გადაირიცხოს. ცარიელი ნიშნავს, რომ ვენდორს ჯერ არ შეუვსია */
+  iban: string;
+  accountHolder: string;
 }
 
 /** ვენდორის ჯერ გადაურიცხავი, გადახდილი ქვე-შეკვეთები */
@@ -90,6 +93,8 @@ export async function getPayoutPreviews(): Promise<PayoutPreview[]> {
         grossSales,
         commissionAmount,
         orderCount: subOrders.length,
+        iban: vendor.payout?.iban ?? "",
+        accountHolder: vendor.payout?.accountHolder ?? "",
       };
     })
   );
@@ -115,6 +120,17 @@ export async function recordPayout(
   return adminDb.runTransaction(async (tx) => {
     const vendorSnap = await tx.get(vendorRef);
     if (!vendorSnap.exists) throw new PayoutError("ვენდორი ვერ მოიძებნა");
+
+    /* ანგარიშის გარეშე გადარიცხვა არ ტარდება.
+       ეს არ არის ფორმალობა: ჟურნალში ჩანაწერი ნიშნავს „ფული გაგზავნილია"
+       და ბალანსსაც აკლებს. თუ ანგარიში არ ვიცით, ფული არსად გაგზავნილა და
+       ჩანაწერი ტყუილი იქნებოდა. */
+    const vendor = vendorSnap.data() as Vendor;
+    if (!vendor.payout?.iban) {
+      throw new PayoutError(
+        "ვენდორს საბანკო ანგარიში შევსებული არ აქვს. გადარიცხვა ვერ გატარდება."
+      );
+    }
 
     const ordersSnap = await tx.get(
       adminDb

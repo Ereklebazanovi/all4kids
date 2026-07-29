@@ -113,6 +113,32 @@ export default function AdminVendorsPage() {
                     <Phone size={13} className="text-gray-400" />
                     {vendor.contacts.phone || "ნომერი არ არის"}
                   </p>
+
+                  {/* განაცხადის განხილვისას ადმინს სწორედ ეს სჭირდება:
+                      ვისთან აქვს საქმე და რა ნომრით. */}
+                  <p className="tnum mt-1 text-sm text-gray-600">
+                    {vendor.legalName ? (
+                      <>
+                        {vendor.legalType === "company"
+                          ? "იურიდიული პირი"
+                          : "ფიზიკური პირი"}
+                        <span className="text-gray-400"> · </span>
+                        {vendor.legalName}
+                        <span className="text-gray-400"> · </span>
+                        <span className="font-mono text-xs">{vendor.taxId}</span>
+                      </>
+                    ) : (
+                      <span className="text-accent-700">
+                        იურიდიული მონაცემები არ არის (ძველი განაცხადი)
+                      </span>
+                    )}
+                  </p>
+
+                  {vendor.status === "approved" && !vendor.payout?.iban && (
+                    <p className="mt-1 text-xs font-medium text-sale-700">
+                      საბანკო ანგარიში შევსებული არ აქვს
+                    </p>
+                  )}
                   {vendor.description && (
                     <p className="mt-1 line-clamp-2 max-w-xl text-sm text-gray-600">
                       {vendor.description}

@@ -397,7 +397,7 @@ export default async function Home() {
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-gray-300">
               თქვენი პანელი, თქვენი შეკვეთები, ფინანსური ჟურნალი და ზუსტი
-              ინფორმაცია იმის შესახებ, რა თანხა და როდის მოგერიცხებათ.
+              ინფორმაცია თქვენი ფინასნების შესახებ.
             </p>
           </div>
           <ButtonLink

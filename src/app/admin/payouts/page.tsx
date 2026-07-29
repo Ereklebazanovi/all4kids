@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
+import { formatIban } from "@/lib/identifiers";
 import { gel } from "@/lib/format";
 
 interface PayoutPreview {
@@ -15,6 +16,8 @@ interface PayoutPreview {
   grossSales: number;
   commissionAmount: number;
   orderCount: number;
+  iban: string;
+  accountHolder: string;
 }
 
 export default function AdminPayoutsPage() {
@@ -144,6 +147,23 @@ export default function AdminPayoutsPage() {
                       {gel(preview.grossSales)}, საკომისიო{" "}
                       {gel(preview.commissionAmount)}
                     </p>
+
+                    {/* რეკვიზიტები აქვე უნდა ეწეროს: ადმინი მათ ბანკის
+                        ფორმაში ხელით გადააქვს და გვერდის დატოვება
+                        ზედმეტი შეცდომის საშუალებაა. */}
+                    {preview.iban ? (
+                      <p className="tnum mt-1 font-mono text-xs text-gray-700">
+                        {formatIban(preview.iban)}
+                        <span className="font-sans text-gray-500">
+                          {" · "}
+                          {preview.accountHolder}
+                        </span>
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs font-medium text-sale-700">
+                        საბანკო ანგარიში შევსებული არ არის
+                      </p>
+                    )}
                   </div>
 
                   <p className="tnum text-lg font-bold text-mint-700">
@@ -152,7 +172,7 @@ export default function AdminPayoutsPage() {
 
                   <Button
                     size="sm"
-                    disabled={busyId === preview.vendorId}
+                    disabled={busyId === preview.vendorId || !preview.iban}
                     onClick={() => handlePayout(preview)}
                   >
                     <Banknote size={14} />

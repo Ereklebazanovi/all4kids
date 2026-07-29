@@ -8,6 +8,7 @@ import {
   Package,
   ShoppingBag,
   Sparkles,
+  Store,
   Wallet,
 } from "lucide-react";
 import { db } from "@/lib/firebase/clientApp";
@@ -25,6 +26,7 @@ const navItems: PanelNavItem[] = [
   { href: "/vendor/orders", label: "შეკვეთები", icon: ShoppingBag },
   { href: "/vendor/bookings", label: "ჯავშნები", icon: CalendarClock },
   { href: "/vendor/finance", label: "ფინანსები", icon: Wallet },
+  { href: "/vendor/profile", label: "პროფილი", icon: Store },
 ];
 
 export default function VendorLayout({ children }: { children: ReactNode }) {

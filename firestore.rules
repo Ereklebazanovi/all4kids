@@ -38,13 +38,24 @@ service cloud.firestore {
       allow create: if isSelf(vendorId)
         && request.resource.data.status == 'pending'
         && request.resource.data.pendingBalance == 0;
-      // ვენდორი ცვლის საკუთარ პროფილს, მაგრამ ვერ შეეხება სტატუსს, ბალანსს და ტარიფებს
+      /* ვენდორი ცვლის საკუთარ პროფილს, მაგრამ ვერ შეეხება სტატუსს, ბალანსს
+         და ტარიფებს.
+
+         იურიდიული იდენტობაც ჩაკეტილია: ადმინმა ის დამტკიცებისას შეამოწმა
+         და მისი ჩუმად შეცვლა ნიშნავდა, რომ დამტკიცებული ერთი პირია, ფულს
+         კი სხვა იღებს. შეცვლა მხოლოდ ადმინს შეუძლია.
+
+         საბანკო რეკვიზიტები პირიქით, ვენდორის შესავსებია: ის განაცხადში
+         არ იკითხება და პანელში ივსება. */
       allow update: if isAdmin()
         || (isSelf(vendorId)
           && request.resource.data.status == resource.data.status
           && request.resource.data.pendingBalance == resource.data.pendingBalance
           && request.resource.data.commissionPercent == resource.data.commissionPercent
-          && request.resource.data.deliveryFee == resource.data.deliveryFee);
+          && request.resource.data.deliveryFee == resource.data.deliveryFee
+          && request.resource.data.legalType == resource.data.legalType
+          && request.resource.data.legalName == resource.data.legalName
+          && request.resource.data.taxId == resource.data.taxId);
       allow delete: if isAdmin();
 
       // ფინანსური ჟურნალი, წერს მხოლოდ სერვერი (Admin SDK)

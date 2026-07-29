@@ -6,8 +6,10 @@ import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
 import KidArt from "@/components/KidArt";
+import ImageUploader from "@/components/ImageUploader";
+import { checkTaxId } from "@/lib/identifiers";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { Field, Input, Textarea } from "@/components/ui/Field";
+import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import {
   Card,
   Container,
@@ -15,7 +17,7 @@ import {
   Notice,
   Skeleton,
 } from "@/components/ui/Surface";
-import type { Vendor, VendorStatus } from "@/types";
+import type { LegalType, Vendor, VendorStatus } from "@/types";
 
 const statusMessages: Record<VendorStatus, { title: string; text: string }> = {
   pending: {
@@ -51,6 +53,15 @@ export default function BecomePartnerPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  // იურიდიული იდენტობა: პლატფორმაზე ფული მოძრაობს და ვისთანაც გვაქვს
+  // საქმე, უნდა ვიცოდეთ. ინსტაგრამის გვერდიც ფიზიკურ პირად ფიქსირდება.
+  const [legalType, setLegalType] = useState<LegalType>("individual");
+  const [legalName, setLegalName] = useState("");
+  const [taxId, setTaxId] = useState("");
+  const [website, setWebsite] = useState("");
+  const [address, setAddress] = useState("");
+  const [logo, setLogo] = useState<string[]>([]);
+
   useEffect(() => {
     if (loading) return;
     if (!firebaseUser) {
@@ -68,8 +79,15 @@ export default function BecomePartnerPage() {
     event.preventDefault();
     if (!firebaseUser) return;
     setError("");
-    setSubmitting(true);
 
+    // ნომერი გაგზავნამდე მოწმდება: შეცდომილი კოდი მერე ხელშეკრულებაში ხვდება
+    const checked = checkTaxId(taxId, legalType);
+    if ("error" in checked) {
+      setError(checked.error);
+      return;
+    }
+
+    setSubmitting(true);
     const now = Date.now();
     const vendor: Vendor = {
       id: firebaseUser.uid,
@@ -81,6 +99,9 @@ export default function BecomePartnerPage() {
         ...(facebook.trim() ? { facebook: facebook.trim() } : {}),
         ...(instagram.trim() ? { instagram: instagram.trim() } : {}),
       },
+      legalType,
+      legalName: legalName.trim(),
+      taxId: checked.value,
       status: "pending",
       deliveryFee: null,
       commissionPercent: null,
@@ -88,6 +109,9 @@ export default function BecomePartnerPage() {
       createdAt: now,
       updatedAt: now,
       ...(description.trim() ? { description: description.trim() } : {}),
+      ...(website.trim() ? { website: website.trim() } : {}),
+      ...(address.trim() ? { address: address.trim() } : {}),
+      ...(logo[0] ? { logoUrl: logo[0] } : {}),
     };
 
     try {
@@ -187,6 +211,76 @@ export default function BecomePartnerPage() {
             />
           </Field>
 
+          {/* --- იურიდიული იდენტობა ---
+              ცალკე ბლოკია და არა კონტაქტებში არეული: ეს სხვა ტიპის
+              ინფორმაციაა და მისი დანიშნულება ვენდორს უნდა ესმოდეს. */}
+          <div className="flex flex-col gap-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
+            <div>
+              <p className="text-sm font-semibold text-gray-900">
+                იურიდიული მონაცემები
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-gray-600">
+                პლატფორმაზე ფული მოძრაობს, ამიტომ ხელშეკრულებისა და
+                ანგარიშსწორებისთვის ეს მონაცემები აუცილებელია. ისინი საიტზე
+                არ ქვეყნდება და მხოლოდ ადმინისტრაციას აქვს წვდომა.
+              </p>
+            </div>
+
+            <Field label="ვინ ხართ" required>
+              <Select
+                value={legalType}
+                onChange={(event) =>
+                  setLegalType(event.target.value as LegalType)
+                }
+              >
+                <option value="individual">ფიზიკური პირი</option>
+                <option value="company">იურიდიული პირი</option>
+              </Select>
+            </Field>
+
+            <Field
+              label={
+                legalType === "individual"
+                  ? "სახელი და გვარი"
+                  : "იურიდიული დასახელება"
+              }
+              required
+              hint={
+                legalType === "individual"
+                  ? "ისე, როგორც პირადობაშია"
+                  : "ისე, როგორც ამონაწერშია"
+              }
+            >
+              <Input
+                type="text"
+                required
+                minLength={2}
+                value={legalName}
+                onChange={(event) => setLegalName(event.target.value)}
+              />
+            </Field>
+
+            <Field
+              label={
+                legalType === "individual"
+                  ? "პირადი ნომერი"
+                  : "საიდენტიფიკაციო კოდი"
+              }
+              required
+              hint={
+                legalType === "individual" ? "11 ციფრი" : "9 ციფრი"
+              }
+            >
+              <Input
+                type="text"
+                inputMode="numeric"
+                required
+                value={taxId}
+                onChange={(event) => setTaxId(event.target.value)}
+              />
+            </Field>
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="WhatsApp">
               <Input
@@ -211,6 +305,39 @@ export default function BecomePartnerPage() {
               onChange={(event) => setFacebook(event.target.value)}
             />
           </Field>
+
+          <Field label="ვებგვერდი">
+            <Input
+              type="text"
+              placeholder="example.ge"
+              value={website}
+              onChange={(event) => setWebsite(event.target.value)}
+            />
+          </Field>
+
+          <Field
+            label="ფიზიკური მაღაზიის მისამართი"
+            hint="თუ მაღაზია გაქვთ, მყიდველს გამოადგება"
+          >
+            <Input
+              type="text"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          </Field>
+
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-gray-800">ლოგო</span>
+            <span className="text-xs text-gray-500">
+              მაღაზიის სახელთან ერთად გამოჩნდება. კვადრატული ჯობია.
+            </span>
+            <ImageUploader
+              images={logo}
+              max={1}
+              onAdd={(id) => setLogo([id])}
+              onRemove={() => setLogo([])}
+            />
+          </div>
 
           {error && <Notice>{error}</Notice>}
 

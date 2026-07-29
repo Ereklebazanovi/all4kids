@@ -10,7 +10,7 @@ import { Card, Container, Notice } from "@/components/ui/Surface";
 
 /**
  * ბანკის გადახდის გვერდის იმიტაცია სატესტო რეჟიმისთვის.
- * TBC მერჩანტის გააქტიურების შემდეგ checkout პირდაპირ ბანკში გადაამისამართებს
+ * ბანკის მერჩანტის გააქტიურების შემდეგ checkout პირდაპირ ბანკში გადაამისამართებს
  * და ეს გვერდი წაიშლება.
  */
 export default function MockPaymentPage({
@@ -59,7 +59,7 @@ export default function MockPaymentPage({
         <div className="flex items-start gap-2.5 rounded-md border border-accent-200 bg-accent-50 p-3.5 text-sm text-accent-800">
           <TriangleAlert size={17} className="mt-0.5 shrink-0" />
           <p className="leading-relaxed">
-            სატესტო გადახდის გვერდი. რეალური თანხა არ ჩამოიჭრება. TBC მერჩანტის
+            სატესტო გადახდის გვერდი. რეალური თანხა არ ჩამოიჭრება. ბანკის მერჩანტის
             აქტივაციის შემდეგ აქ ბანკის გვერდი იქნება.
           </p>
         </div>

@@ -55,7 +55,7 @@ export default function AdminOrdersPage() {
     <>
       <PanelHeading
         title="შეკვეთები"
-        description="ყველა ტრანზაქცია პლატფორმაზე. თანხა თქვენს TBC ანგარიშზე შემოდის."
+        description="ყველა ტრანზაქცია პლატფორმაზე. თანხა თქვენს საბანკო ანგარიშზე შემოდის."
       />
 
       <CancellationQueue />

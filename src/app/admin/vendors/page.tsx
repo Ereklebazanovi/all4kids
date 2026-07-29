@@ -2,9 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { Check, Pause, Phone, RotateCcw, X } from "lucide-react";
-import { approveVendor, getAllVendors, setVendorStatus } from "@/services/admin";
+import {
+  approveVendor,
+  getAllVendors,
+  setVendorStatus,
+  setVendorTerms,
+} from "@/services/admin";
+import { getSettings } from "@/services/settings";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Field";
 import {
   Badge,
   Card,
@@ -13,7 +20,7 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
-import type { Vendor, VendorStatus } from "@/types";
+import type { PlatformSettings, Vendor, VendorStatus } from "@/types";
 
 const statusMeta: Record<
   VendorStatus,
@@ -30,11 +37,15 @@ export default function AdminVendorsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  /* ნაგულისხმევი პირობები საჭიროა, რომ ველებში მათი მნიშვნელობა ეწეროს
+     და ადმინმა დაინახოს, რისგან გადაუხვია. */
+  const [settings, setSettings] = useState<PlatformSettings | null>(null);
 
   useEffect(() => {
     getAllVendors()
       .then(setVendors)
       .finally(() => setLoading(false));
+    getSettings().then(setSettings).catch(() => {});
   }, []);
 
   async function updateStatus(
@@ -149,6 +160,10 @@ export default function AdminVendorsPage() {
                       დასარიცხი ბალანსი {gel(vendor.pendingBalance)}
                     </p>
                   )}
+
+                  {vendor.status === "approved" && (
+                    <VendorTerms vendor={vendor} settings={settings} />
+                  )}
                 </div>
 
                 <Badge tone={meta.tone}>{meta.label}</Badge>
@@ -207,5 +222,108 @@ export default function AdminVendorsPage() {
         </ul>
       )}
     </>
+  );
+}
+
+/**
+ * ინდივიდუალური საკომისიო და მიტანის ტარიფი.
+ *
+ * ეს მექანიზმი მონაცემებში და სერვერზე დიდი ხანია არსებობდა: შეკვეთის
+ * შექმნისას `vendor.commissionPercent ?? settings.defaultCommissionPercent`
+ * უკვე იკითხებოდა. აკლდა მხოლოდ ჩამრთველი, ანუ ინდივიდუალურ პირობაზე
+ * შეთანხმება მხოლოდ ბაზაში ხელით ჩაწერით შეიძლებოდა.
+ *
+ * ცარიელი ველი ნიშნავს „პლატფორმის ნაგულისხმევი" და არა ნულს. ეს
+ * განსხვავება არსებითია: ნულოვანი საკომისიო რეალური შეთანხმებაა, ხოლო
+ * ცარიელი ველი იმას ნიშნავს, რომ ვენდორი ზოგად პარამეტრს მიჰყვება.
+ */
+function VendorTerms({
+  vendor,
+  settings,
+}: {
+  vendor: Vendor;
+  settings: PlatformSettings | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [commission, setCommission] = useState(
+    vendor.commissionPercent?.toString() ?? ""
+  );
+  const [delivery, setDelivery] = useState(vendor.deliveryFee?.toString() ?? "");
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const custom =
+    vendor.commissionPercent !== null || vendor.deliveryFee !== null;
+
+  async function save() {
+    setBusy(true);
+    try {
+      await setVendorTerms(vendor.id, {
+        commissionPercent: commission.trim() === "" ? null : Number(commission),
+        deliveryFee: delivery.trim() === "" ? null : Number(delivery),
+      });
+      setSaved(true);
+      setOpen(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="tnum mt-1.5 text-xs text-secondary-700 hover:underline"
+      >
+        {saved || custom
+          ? `პირობები: საკომისიო ${
+              vendor.commissionPercent ?? settings?.defaultCommissionPercent ?? "?"
+            }%, მიტანა ${vendor.deliveryFee ?? settings?.defaultDeliveryFee ?? "?"} ₾`
+          : "ინდივიდუალური პირობები"}
+      </button>
+    );
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-end gap-2 rounded-md border border-gray-200 bg-gray-50 p-3">
+      <label className="flex flex-col gap-1">
+        <span className="text-xs text-gray-600">საკომისიო, %</span>
+        <Input
+          type="number"
+          min={0}
+          max={100}
+          step="0.1"
+          className="w-24"
+          placeholder={String(settings?.defaultCommissionPercent ?? "")}
+          value={commission}
+          onChange={(event) => setCommission(event.target.value)}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-xs text-gray-600">მიტანა, ₾</span>
+        <Input
+          type="number"
+          min={0}
+          step="0.5"
+          className="w-24"
+          placeholder={String(settings?.defaultDeliveryFee ?? "")}
+          value={delivery}
+          onChange={(event) => setDelivery(event.target.value)}
+        />
+      </label>
+
+      <Button size="sm" disabled={busy} onClick={save}>
+        {busy ? "ინახება" : "შენახვა"}
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+        გაუქმება
+      </Button>
+
+      <p className="w-full text-xs leading-relaxed text-gray-500">
+        ცარიელი ველი ნიშნავს პლატფორმის ნაგულისხმევს. უკვე გაფორმებულ
+        შეკვეთებს ცვლილება არ ეხება.
+      </p>
+    </div>
   );
 }

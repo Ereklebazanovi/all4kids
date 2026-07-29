@@ -7,7 +7,8 @@ import type { Order } from "@/types";
 
 /**
  * სატესტო გადახდის დადასტურება, ბანკის callback-ის იმიტაცია.
- * რეალურ TBC ინტეგრაციაში ამ endpoint-ს ჩაანაცვლებს ბანკის ხელმოწერილი callback.
+ * რეალურ ინტეგრაციაში (Bank of Georgia) ამ endpoint-ს ჩაანაცვლებს ბანკის
+ * ხელმოწერილი callback.
  * ჩართულია მხოლოდ PAYMENT_TEST_MODE=true-ს დროს.
  */
 export async function POST(

@@ -138,6 +138,27 @@ export async function rejectProduct(productId: string, reason: string): Promise<
   });
 }
 
+/**
+ * ინდივიდუალური პირობები ერთი ვენდორისთვის.
+ *
+ * `null` ნიშნავს „პლატფორმის ნაგულისხმევი" და არა ნულს. ეს განსხვავება
+ * მნიშვნელოვანია: ნულოვანი საკომისიო რეალური შეთანხმებაა (მაგალითად
+ * საპრომოციო პერიოდი), ნაგულისხმევი კი იმას ნიშნავს, რომ ვენდორი
+ * `/admin/settings`-ის ცვლილებას ავტომატურად მიჰყვება.
+ *
+ * უკვე გაფორმებულ შეკვეთებს ეს არ ეხება: იქ პირობები ჩაწერის მომენტში
+ * დაფიქსირდა და უკან აღარ იცვლება.
+ */
+export async function setVendorTerms(
+  vendorId: string,
+  terms: { commissionPercent: number | null; deliveryFee: number | null }
+): Promise<void> {
+  await updateDoc(doc(db, COLLECTIONS.vendors, vendorId), {
+    ...terms,
+    updatedAt: Date.now(),
+  });
+}
+
 export async function getVendor(vendorId: string): Promise<Vendor | null> {
   const snap = await getDoc(doc(db, COLLECTIONS.vendors, vendorId));
   return snap.exists() ? ({ ...snap.data(), id: snap.id } as Vendor) : null;

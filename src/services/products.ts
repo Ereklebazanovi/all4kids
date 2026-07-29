@@ -57,6 +57,8 @@ async function normalize(input: ProductInput) {
     parentCategoryId,
     effectivePrice: input.salePrice ?? input.price,
     inStock: input.stock > 0,
+    // ფორმის შენახვა ვენდორის მიერ მარაგის დადასტურებაა
+    stockUpdatedAt: Date.now(),
   };
 }
 
@@ -135,6 +137,31 @@ export async function deleteProduct(productId: string): Promise<void> {
 export async function getProduct(productId: string): Promise<Product | null> {
   const snap = await getDoc(doc(db, COLLECTIONS.products, productId));
   return snap.exists() ? ({ id: snap.id, ...snap.data() } as Product) : null;
+}
+
+/**
+ * მარაგის სწრაფი შეცვლა პროდუქტების სიიდან.
+ *
+ * ცალკე ფუნქციაა და არა `updateProduct`, ორი მიზეზით. პირველი: მთელი
+ * ფორმის ჩატვირთვა ერთი რიცხვისთვის შვიდნაბიჯიანი პროცესია და ვენდორი მას
+ * უბრალოდ არ გააკეთებს. მეორე: `inStock` მარაგთან ერთად უნდა მოძრაობდეს,
+ * თორემ ამოწურული ნივთი კატალოგში „მარაგშია" ფილტრში რჩება.
+ *
+ * `stockUpdatedAt` მხოლოდ აქ და ფორმაში ივსება: ის ნიშნავს „ვენდორმა
+ * დაადასტურა", ხოლო გაყიდვით შეცვლილი მარაგი დადასტურება არ არის.
+ */
+export async function setStock(
+  productId: string,
+  stock: number
+): Promise<void> {
+  const value = Math.max(0, Math.floor(stock));
+  const now = Date.now();
+  await updateDoc(doc(db, COLLECTIONS.products, productId), {
+    stock: value,
+    inStock: value > 0,
+    stockUpdatedAt: now,
+    updatedAt: now,
+  });
 }
 
 /** ვენდორის ყველა პროდუქტი (ახლები პირველ ადგილას) */

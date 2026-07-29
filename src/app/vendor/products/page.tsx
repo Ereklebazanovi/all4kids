@@ -3,13 +3,20 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CldImage } from "next-cloudinary";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { deleteProduct, getVendorProducts } from "@/services/products";
+import { deleteProduct, getVendorProducts, setStock } from "@/services/products";
 import { PanelHeading } from "@/components/panel/PanelShell";
-import { ButtonLink } from "@/components/ui/Button";
-import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/Surface";
-import { gel } from "@/lib/format";
+import { Button, ButtonLink } from "@/components/ui/Button";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  Notice,
+  Skeleton,
+} from "@/components/ui/Surface";
+import { cn } from "@/lib/cn";
+import { formatDate, gel } from "@/lib/format";
 import type { ModerationStatus, Product } from "@/types";
 
 const statusBadge: Record<
@@ -23,15 +30,27 @@ const statusBadge: Record<
   suspended: { label: "დამალულია", tone: "neutral" },
 };
 
+/** რამდენი დღის შემდეგ ითვლება მარაგი მიტოვებულად */
+const STALE_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export default function VendorProductsPage() {
   const { firebaseUser } = useAuth();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  /* დრო ერთხელ იზომება და მერე არ იცვლება: რენდერისას `Date.now()`-ის
+     კითხვა ნიშნავს, რომ ერთი და იგივე მონაცემი ორ რენდერზე ორ სხვადასხვა
+     პასუხს იძლევა. */
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     if (!firebaseUser) return;
     getVendorProducts(firebaseUser.uid)
-      .then(setProducts)
+      .then((list) => {
+        setProducts(list);
+        setNow(Date.now());
+      })
       .finally(() => setLoading(false));
   }, [firebaseUser]);
 
@@ -40,6 +59,35 @@ export default function VendorProductsPage() {
     await deleteProduct(product.id);
     setProducts((previous) => previous.filter((item) => item.id !== product.id));
   }
+
+  /* მარაგის შეცვლა ერთი დაჭერით, გვერდის გადატვირთვის გარეშე.
+     ეკრანი მაშინვე ახლდება და ბაზას ფონურად ველოდებით: ვენდორი ზედიზედ
+     რამდენჯერმე აჭერს და ყოველ ჯერზე ლოდინი მას შეაჩერებდა. */
+  async function changeStock(product: Product, next: number) {
+    const value = Math.max(0, next);
+    if (value === product.stock) return;
+
+    setBusyId(product.id);
+    setProducts((previous) =>
+      previous.map((item) =>
+        item.id === product.id
+          ? { ...item, stock: value, stockUpdatedAt: Date.now() }
+          : item
+      )
+    );
+    try {
+      await setStock(product.id, value);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const stale = products.filter(
+    (product) =>
+      product.status === "approved" &&
+      now > 0 &&
+      now - (product.stockUpdatedAt ?? product.createdAt) > STALE_DAYS * DAY_MS
+  ).length;
 
   return (
     <>
@@ -52,6 +100,18 @@ export default function VendorProductsPage() {
           </ButtonLink>
         }
       />
+
+      {/* შეხსენება მხოლოდ მაშინ, როცა მართლა არის მიტოვებული მარაგი.
+          მუდმივი გაფრთხილება მალე უხილავი ხდება. */}
+      {stale > 0 && (
+        <div className="mb-5">
+          <Notice tone="pending">
+            {stale} ნივთს მარაგი {STALE_DAYS} დღეზე მეტია არ შეხებიხართ.
+            გადაამოწმეთ, თორემ მყიდველი შეიძლება იმას შეუკვეთოს, რაც აღარ
+            გაქვთ.
+          </Notice>
+        </div>
+      )}
 
       {loading ? (
         <Skeleton className="h-48" />
@@ -67,6 +127,12 @@ export default function VendorProductsPage() {
         <ul className="flex flex-col gap-2.5">
           {products.map((product) => {
             const badge = statusBadge[product.status];
+            const touched = product.stockUpdatedAt ?? null;
+            const isStale =
+              now > 0 &&
+              product.status === "approved" &&
+              now - (touched ?? product.createdAt) > STALE_DAYS * DAY_MS;
+            const busy = busyId === product.id;
             return (
               <Card
                 as="li"
@@ -101,7 +167,16 @@ export default function VendorProductsPage() {
                     ) : (
                       gel(product.price)
                     )}
-                    <span className="text-gray-400"> · მარაგი {product.stock}</span>
+                    {touched != null && (
+                      <span
+                        className={
+                          isStale ? "text-accent-700" : "text-gray-400"
+                        }
+                      >
+                        {" · "}
+                        მარაგი განახლდა {formatDate(touched)}
+                      </span>
+                    )}
                   </p>
                   {product.status === "rejected" && product.rejectionReason && (
                     <p className="mt-0.5 text-xs text-primary-700">
@@ -115,6 +190,54 @@ export default function VendorProductsPage() {
                       მაღაზია შეჩერებულია, ამიტომ ნივთი კატალოგში არ ჩანს.
                       აღდგენისთანავე დაბრუნდება.
                     </p>
+                  )}
+                </div>
+
+                {/* მარაგი ერთი დაჭერით.
+                    ადრე სამი ცალის მოსაკლებად შვიდი ნაბიჯი იყო საჭირო:
+                    პანელი, სია, პროდუქტის პოვნა, რედაქტირება, ფორმის
+                    ჩატვირთვა, ველის შეცვლა, შენახვა. ცხადია, ვენდორი ამას
+                    არ აკეთებდა, და სწორედ აქედან იწყებოდა მარაგის ცდომა. */}
+                <div className="flex items-center gap-1.5">
+                  <div className="flex items-center rounded-md border border-gray-300">
+                    <button
+                      onClick={() => changeStock(product, product.stock - 1)}
+                      disabled={busy || product.stock === 0}
+                      className="p-2 text-gray-600 transition-colors hover:text-primary-600 disabled:text-gray-300"
+                      aria-label={`${product.name}: მარაგის შემცირება`}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <span
+                      className={cn(
+                        "tnum w-10 text-center text-sm font-medium",
+                        product.stock === 0 ? "text-gray-400" : "text-gray-900"
+                      )}
+                    >
+                      {product.stock}
+                    </span>
+                    <button
+                      onClick={() => changeStock(product, product.stock + 1)}
+                      disabled={busy}
+                      className="p-2 text-gray-600 transition-colors hover:text-primary-600 disabled:text-gray-300"
+                      aria-label={`${product.name}: მარაგის გაზრდა`}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+
+                  {/* ცალკე ღილაკი, რადგან ყველაზე ხშირი შემთხვევა სწორედ ეს
+                      არის: ნივთი სხვაგან გაიყიდა და აქ ერთბაშად უნდა ჩაქრეს.
+                      ოცჯერ მინუსზე დაჭერა იმავეს არ ნიშნავს. */}
+                  {product.stock > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => changeStock(product, 0)}
+                    >
+                      ამოიწურა
+                    </Button>
                   )}
                 </div>
 

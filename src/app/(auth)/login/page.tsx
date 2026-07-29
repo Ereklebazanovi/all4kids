@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authErrorMessage, loginWithEmail, loginWithGoogle } from "@/services/auth";
+import { safeNext } from "@/lib/next-path";
 import GoogleMark from "@/components/GoogleMark";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
@@ -21,7 +22,9 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       await action();
-      router.push("/");
+      // შესვლის შემდეგ იქ ვბრუნდებით, საიდანაც მოვედით. ადრე ყველა
+      // მთავარ გვერდზე ხვდებოდა და checkout-ის შუაში დაკარგული რჩებოდა.
+      router.push(safeNext(new URLSearchParams(window.location.search)));
     } catch (caught) {
       setError(authErrorMessage(caught));
       setSubmitting(false);

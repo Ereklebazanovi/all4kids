@@ -49,7 +49,16 @@ export interface Order {
   customerName: string;
   customerPhone: string;
   customerEmail: string;
+  /**
+   * ქალაქი სიიდან. მიტანის ზონა და ფასი მასზეა დამოკიდებული.
+   *
+   * არჩევითია, რადგან ამ ველის დამატებამდე შექმნილ შეკვეთებს არ აქვს:
+   * იქ ქალაქი მისამართის ტექსტში ერია.
+   */
+  city?: string;
   deliveryAddress: string;
+  /** კურიერისთვის: სადარბაზოს კოდი, დარეკვის თხოვნა და მისთანები */
+  deliveryNote?: string;
   /** პროდუქტების ჯამი + ყველა ვენდორის მიტანის ტარიფი */
   totalAmount: number;
   paymentStatus: PaymentStatus;

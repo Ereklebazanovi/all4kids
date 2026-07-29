@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Search } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/cn";
 
 /** ნამდვილი ძებნა: form GET აგზავნის /products?q=... */
@@ -12,10 +13,47 @@ export default function SearchBar({
   defaultValue?: string;
   className?: string;
 }) {
-  const [value, setValue] = useState(defaultValue);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeQuery = searchParams.get("q") ?? "";
+  const [value, setValue] = useState(defaultValue || activeQuery);
+
+  const updateResults = useCallback(
+    (nextValue: string) => {
+      const query = nextValue.trim();
+      if (query === activeQuery) return;
+
+      const params = new URLSearchParams(
+        pathname === "/products" ? searchParams.toString() : ""
+      );
+      if (query) {
+        params.set("q", query);
+      } else {
+        params.delete("q");
+      }
+      params.delete("page");
+
+      const suffix = params.toString();
+      router.replace(`/products${suffix ? `?${suffix}` : ""}`, {
+        scroll: false,
+      });
+    },
+    [activeQuery, pathname, router, searchParams]
+  );
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => updateResults(value), 400);
+    return () => window.clearTimeout(timeout);
+  }, [updateResults, value]);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    updateResults(value);
+  }
 
   return (
-    <form action="/products" method="get" role="search" className={cn("relative", className)}>
+    <form onSubmit={handleSubmit} role="search" className={cn("relative", className)}>
       <Search
         size={16}
         className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"

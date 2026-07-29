@@ -2,10 +2,18 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { TBILISI } from "@/lib/regions";
 import type { CartItem } from "@/types";
 
 interface CartState {
   items: CartItem[];
+  /**
+   * არჩეული ქალაქი. მიტანის ფასი მასზეა დამოკიდებული, ამიტომ ის კალათაშივე
+   * ინახება და არა მხოლოდ checkout-ზე: სხვა შემთხვევაში კალათა ჯამს
+   * ვერ აჩვენებდა და მყიდველი ბოლო ეკრანამდე ბრმად მიდიოდა.
+   */
+  city: string;
+  setCity: (city: string) => void;
   add: (item: Omit<CartItem, "quantity">, quantity?: number) => void;
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
@@ -19,6 +27,11 @@ export const useCart = create<CartState>()(
   persist(
     (set) => ({
       items: [],
+      // ნაგულისხმევად თბილისი: მყიდველების უმეტესობა იქაა და ჯამი
+      // მაშინვე სრულია. შეცვლა ერთი დაჭერაა.
+      city: TBILISI,
+
+      setCity: (city) => set({ city }),
 
       add: (item, quantity = 1) =>
         set((state) => {

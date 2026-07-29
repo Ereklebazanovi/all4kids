@@ -29,6 +29,22 @@ export interface PayoutDetails {
   updatedAt: number;
 }
 
+/**
+ * მიტანის პირობები ზონების მიხედვით.
+ *
+ * ერთი ტარიფი ქართულ რეალობას არ შეესაბამებოდა: თბილისში მიტანა და
+ * ქუთაისში მიტანა ერთი ფასი არ არის. ორი ზონა კი საკმარისია და ვენდორს
+ * მისი შევსება ერთ წუთში შეუძლია.
+ */
+export interface DeliveryTerms {
+  /** თბილისში. null → პლატფორმის ნაგულისხმევი ტარიფი */
+  tbilisi: number | null;
+  /** დანარჩენ საქართველოში. null → ამ ვენდორს რეგიონებში არ მიაქვს */
+  regions: number | null;
+  /** უფასო მიტანა ამ თანხიდან. null → ასეთი პირობა არ აქვს */
+  freeOver: number | null;
+}
+
 /** Firestore: vendors/{vendorId}, vendorId იგივეა, რაც მფლობელი user-ის uid */
 export interface Vendor {
   id: string;
@@ -61,8 +77,16 @@ export interface Vendor {
   payout?: PayoutDetails;
 
   status: VendorStatus;
-  /** მიტანის ფიქსირებული ტარიფი ამ ვენდორისთვის (ლარებში). null → პლატფორმის default */
+  /**
+   * ძველი, ერთზონიანი ტარიფი. null → პლატფორმის ნაგულისხმევი.
+   *
+   * `delivery`-ის დამატების შემდეგ ის მხოლოდ იმ ვენდორებზე მოქმედებს,
+   * რომლებსაც ზონები ჯერ არ შეუვსიათ. ახალი კოდი `delivery`-ს კითხულობს
+   * და მხოლოდ მის არარსებობისას ეცემა აქ.
+   */
   deliveryFee: number | null;
+  /** მიტანა ზონების მიხედვით. არჩევითია ძველი ჩანაწერების გამო. */
+  delivery?: DeliveryTerms;
   /** საკომისიოს პროცენტი ამ ვენდორისთვის. null → პლატფორმის default */
   commissionPercent: number | null;
   /** სერვისების სააბონენტო მოდელი (PDF 2.4) */

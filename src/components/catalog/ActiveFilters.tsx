@@ -6,7 +6,7 @@ import {
   toggleBrand,
   type CatalogParams,
 } from "@/lib/catalog-url";
-import { ageGroupLabel, genderLabel } from "@/lib/taxonomy";
+import { ageGroupLabel } from "@/lib/taxonomy";
 import type { AgeGroup, Category, Gender } from "@/types";
 
 /* ჩართული ფილტრები ერთ ადგილას.
@@ -80,12 +80,6 @@ export default function ActiveFilters({
           {ageGroupLabel(group)}
         </Chip>
       ))}
-
-      {activeGender && (
-        <Chip href={catalogHref(current, { gender: undefined })}>
-          {genderLabel(activeGender)}
-        </Chip>
-      )}
 
       {activeBrands.map((brand) => (
         <Chip

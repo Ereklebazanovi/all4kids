@@ -2,43 +2,83 @@ import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getSettings } from "@/services/settings";
+import { vendorDeliveryFee } from "@/lib/delivery";
+import { zoneFor } from "@/lib/regions";
 import type { CartItem, Vendor } from "@/types";
 
+/** ერთი ვენდორის წილი კალათაში: ჯამი და მიტანა */
+export interface DeliveryLine {
+  vendorId: string;
+  vendorName: string;
+  itemsTotal: number;
+  /** null → ამ ქალაქში არ ზიდავს */
+  fee: number | null;
+}
+
+export interface DeliveryQuote {
+  lines: DeliveryLine[];
+  /** მიტანის ჯამი. null → ერთ-ერთი ვენდორი ამ ქალაქში არ ზიდავს */
+  total: number | null;
+  /** ვენდორები, რომლებიც არჩეულ ქალაქში არ ზიდავენ */
+  unavailable: string[];
+}
+
 /**
- * კალათის მიტანის ჯამი, ვენდორების ინდივიდუალური ტარიფებით.
+ * კალათის მიტანა არჩეული ქალაქისთვის.
  *
- * ადრე კალათაც და checkout-იც პლატფორმის ნაგულისხმევ ტარიფს ამრავლებდა
- * ვენდორების რაოდენობაზე. სერვერი კი შეკვეთის შექმნისას თითოეულს ცალკე
- * ითვლის: `vendor.deliveryFee ?? settings.defaultDeliveryFee`.
+ * წესი `@/lib/delivery`-შია და იმავე ფუნქციას სერვერიც იძახებს. ეს განზრახაა:
+ * სანამ ის ორ ადგილას იწერებოდა, კალათა და სერვერი ერთ დღეს დაშორდნენ და
+ * მყიდველი ერთ ჯამს ხედავდა, სხვას კი იხდიდა.
  *
- * სანამ ყველა ვენდორი ნაგულისხმევზე იდგა, ორივე ერთსა და იმავე რიცხვს
- * იძლეოდა და შეცდომა არ ჩანდა. პირველივე ინდივიდუალური ტარიფი კი ნიშნავდა,
- * რომ მყიდველი ერთ ჯამს ხედავდა და სხვას იხდიდა.
- *
- * ერთადერთი წყარო სერვერია. ეს ფუნქცია იმავე წესს იმეორებს, რომ ეკრანზე
- * ნაჩვენები რიცხვი ჩამოჭრილს ემთხვეოდეს. თუ სერვერზე წესი შეიცვლება,
- * აქაც უნდა შეიცვალოს.
- *
- * ვენდორის პროფილი საჯაროდ იკითხება, ანუ დამატებით უფლება არ სჭირდება.
- * ხარჯი: თითო განსხვავებულ ვენდორზე ერთი წაკითხვა, კალათაში კი ისინი ცოტაა.
+ * ხარჯი: თითო განსხვავებულ ვენდორზე ერთი წაკითხვა.
  */
-export async function getDeliveryTotal(items: CartItem[]): Promise<number> {
+export async function getDeliveryQuote(
+  items: CartItem[],
+  city: string
+): Promise<DeliveryQuote> {
   const vendorIds = [...new Set(items.map((item) => item.vendorId))];
-  if (vendorIds.length === 0) return 0;
+  if (vendorIds.length === 0) {
+    return { lines: [], total: 0, unavailable: [] };
+  }
 
   const [settings, snaps] = await Promise.all([
     getSettings(),
     Promise.all(vendorIds.map((id) => getDoc(doc(db, COLLECTIONS.vendors, id)))),
   ]);
 
-  const total = snaps.reduce((sum, snap) => {
-    // წაშლილი ან უცნობი ვენდორი ნაგულისხმევზე ითვლება, როგორც სერვერზე
-    const fee = snap.exists()
-      ? ((snap.data() as Vendor).deliveryFee ?? settings.defaultDeliveryFee)
-      : settings.defaultDeliveryFee;
-    return sum + fee;
-  }, 0);
+  const zone = zoneFor(city);
 
-  // ლარები, მცურავი წერტილის ცდომილების გარეშე
-  return Math.round(total * 100) / 100;
+  const lines: DeliveryLine[] = vendorIds.map((vendorId, index) => {
+    const snap = snaps[index];
+    const itemsTotal = items
+      .filter((item) => item.vendorId === vendorId)
+      .reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+    if (!snap.exists()) {
+      // უცნობი ვენდორი ნაგულისხმევზე ითვლება, როგორც სერვერზე
+      return {
+        vendorId,
+        vendorName: "გამყიდველი",
+        itemsTotal,
+        fee: settings.defaultDeliveryFee,
+      };
+    }
+
+    const vendor = snap.data() as Vendor;
+    return {
+      vendorId,
+      vendorName: vendor.businessName,
+      itemsTotal,
+      fee: vendorDeliveryFee(vendor, zone, itemsTotal, settings.defaultDeliveryFee),
+    };
+  });
+
+  const unavailable = lines
+    .filter((line) => line.fee === null)
+    .map((line) => line.vendorName);
+
+  if (unavailable.length > 0) return { lines, total: null, unavailable };
+
+  const total = lines.reduce((sum, line) => sum + (line.fee ?? 0), 0);
+  return { lines, total: Math.round(total * 100) / 100, unavailable: [] };
 }

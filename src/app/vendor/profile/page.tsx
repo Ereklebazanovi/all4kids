@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { doc, updateDoc } from "firebase/firestore";
-import { Landmark, ShieldCheck } from "lucide-react";
+import { Landmark, ShieldCheck, Truck } from "lucide-react";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
@@ -32,6 +32,10 @@ export default function VendorProfilePage() {
   const [iban, setIban] = useState("");
   const [accountHolder, setAccountHolder] = useState("");
 
+  const [tbilisiFee, setTbilisiFee] = useState("");
+  const [regionFee, setRegionFee] = useState("");
+  const [freeOver, setFreeOver] = useState("");
+
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,6 +57,13 @@ export default function VendorProfilePage() {
         setLogo(found.logoUrl ? [found.logoUrl] : []);
         setIban(found.payout ? formatIban(found.payout.iban) : "");
         setAccountHolder(found.payout?.accountHolder ?? "");
+
+        /* ძველ ვენდორს ზონები არ აქვს: მაშინ ერთზონიანი ტარიფი ორივე ველში
+           ჩაიწერება, ანუ ქცევა უცვლელი რჩება, სანამ თავად არ შეასწორებს. */
+        const legacy = found.deliveryFee?.toString() ?? "";
+        setTbilisiFee(found.delivery?.tbilisi?.toString() ?? legacy);
+        setRegionFee(found.delivery?.regions?.toString() ?? legacy);
+        setFreeOver(found.delivery?.freeOver?.toString() ?? "");
       })
       .catch(() => {});
   }, [firebaseUser]);
@@ -98,6 +109,14 @@ export default function VendorProfilePage() {
         website: website.trim(),
         address: address.trim(),
         logoUrl: logo[0] ?? "",
+        /* ცარიელი ველი თბილისზე ნიშნავს „ნაგულისხმევი", რეგიონებზე კი
+           „არ მიმაქვს". ეს ორი სხვადასხვა რამაა და ნულთანაც არ ერევა:
+           ნული უფასო მიტანაა. */
+        delivery: {
+          tbilisi: tbilisiFee.trim() === "" ? null : Number(tbilisiFee),
+          regions: regionFee.trim() === "" ? null : Number(regionFee),
+          freeOver: freeOver.trim() === "" ? null : Number(freeOver),
+        },
         ...(payout ? { payout } : {}),
         updatedAt: Date.now(),
       });
@@ -222,6 +241,71 @@ export default function VendorProfilePage() {
                 onChange={(event) => setAddress(event.target.value)}
               />
             </Field>
+          </Card>
+        </section>
+
+        {/* --- მიტანა ზონებით ---
+            ერთი ტარიფი ქართულ რეალობას არ შეესაბამებოდა: თბილისში მიტანა და
+            ქუთაისში მიტანა ერთი ფასი არ არის. ორი ზონა კი ვენდორს ერთ წუთში
+            შესავსებია, სამოცი ქალაქის სია კი არასდროს შეივსებოდა. */}
+        <section className="flex flex-col gap-4">
+          <SectionHeading title="მიტანა" />
+
+          <Card className="flex flex-col gap-4 p-5">
+            <p className="flex items-start gap-2 text-sm leading-relaxed text-gray-600">
+              <Truck size={16} className="mt-0.5 shrink-0 text-gray-400" />
+              მიტანის თანხა თქვენ რჩებათ, ანუ საკომისიო მას არ ეხება. ეს
+              ტარიფები მყიდველს კალათაში უჩანს, ქალაქის არჩევისთანავე.
+            </p>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="თბილისში, ₾"
+                hint="ცარიელი ნიშნავს პლატფორმის ნაგულისხმევს"
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={tbilisiFee}
+                  onChange={(event) => setTbilisiFee(event.target.value)}
+                />
+              </Field>
+
+              <Field
+                label="რეგიონებში, ₾"
+                hint="ცარიელი ნიშნავს, რომ რეგიონებში არ მიგაქვთ"
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={regionFee}
+                  onChange={(event) => setRegionFee(event.target.value)}
+                />
+              </Field>
+            </div>
+
+            <Field
+              label="უფასო მიტანა ამ თანხიდან, ₾"
+              hint="ცარიელი ნიშნავს, რომ ასეთი პირობა არ გაქვთ"
+            >
+              <Input
+                type="number"
+                min={0}
+                step="1"
+                className="sm:w-48"
+                value={freeOver}
+                onChange={(event) => setFreeOver(event.target.value)}
+              />
+            </Field>
+
+            {!regionFee.trim() && (
+              <Notice tone="pending">
+                რეგიონებში მიტანა გამორთულია. თბილისის გარეთ მყიდველი თქვენს
+                ნივთებს ვერ შეიძენს.
+              </Notice>
+            )}
           </Card>
         </section>
 

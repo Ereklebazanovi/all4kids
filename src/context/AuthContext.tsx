@@ -20,6 +20,16 @@ interface AuthContextValue {
   profile: User | null;
   /** true სანამ საწყისი მდგომარეობა დგინდება */
   loading: boolean;
+  /**
+   * სტუმარია: ყიდვა შეუძლია, ანგარიში კი არ შეუქმნია.
+   *
+   * ინტერფეისისთვის ის „შესულად" არ ითვლება: სახელი არ აქვს, პანელი არ
+   * ეკუთვნის და ჰედერში „გასვლა" უაზრო იქნებოდა. მაგრამ შეკვეთები აქვს და
+   * მათ ხედავს, რადგან uid ნამდვილია.
+   */
+  isGuest: boolean;
+  /** ნამდვილი, შენახული ანგარიშით შესული */
+  isSignedIn: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -60,8 +70,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const isGuest = firebaseUser?.isAnonymous === true;
+
   return (
-    <AuthContext.Provider value={{ firebaseUser, profile, loading }}>
+    <AuthContext.Provider
+      value={{
+        firebaseUser,
+        profile,
+        loading,
+        isGuest,
+        isSignedIn: firebaseUser != null && !isGuest,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -171,7 +171,8 @@ async function readVendorBalance(vendorId) {
   return snap.data().pendingBalance;
 }
 
-async function checkout(token, items) {
+/** ნაგულისხმევად თბილისი. ზონების შემოწმება ცალკე სცენარშია. */
+async function checkout(token, items, city = "თბილისი") {
   return api("/api/orders", {
     token,
     method: "POST",
@@ -179,7 +180,9 @@ async function checkout(token, items) {
       items,
       customerName: `${TAG} მყიდველი`,
       customerPhone: "555000000",
-      deliveryAddress: "თბილისი, სატესტო 1",
+      customerEmail: "e2e@example.com",
+      city,
+      deliveryAddress: "სატესტო ქუჩა 1",
     },
   });
 }
@@ -261,7 +264,8 @@ async function setup() {
 async function cleanup() {
   console.log("\nსატესტო მონაცემების წაშლა");
 
-  for (const orderId of created.orders) {
+  // უარყოფილი checkout `undefined`-ს აბრუნებს: გასუფთავება მას არ უნდა დაეყრდნოს
+  for (const orderId of created.orders.filter(Boolean)) {
     const subs = await db
       .collection("orders")
       .doc(orderId)

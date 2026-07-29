@@ -3,8 +3,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { itemsSubtotal, useCart } from "@/lib/cartStore";
-import { getDeliveryTotal } from "@/services/delivery";
+import { getDeliveryQuote, type DeliveryQuote } from "@/services/delivery";
+import { startGuestSession } from "@/services/auth";
 import { useAuth } from "@/context/AuthContext";
+import CityPicker from "@/components/CityPicker";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import {
@@ -19,13 +21,15 @@ import { gel } from "@/lib/format";
 export default function CheckoutPage() {
   const router = useRouter();
   const { firebaseUser, profile, loading } = useAuth();
-  const { items } = useCart();
+  const { items, city, setCity } = useCart();
 
   const [mounted, setMounted] = useState(false);
-  const [delivery, setDelivery] = useState<number | null>(null);
+  const [quote, setQuote] = useState<DeliveryQuote | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
+  const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -33,30 +37,34 @@ export default function CheckoutPage() {
     setMounted(true);
   }, []);
 
-  /* მიტანა იმავე წესით ითვლება, რითიც სერვერზე: თითო ვენდორზე მისი
-     ინდივიდუალური ტარიფი, ან პლატფორმის ნაგულისხმევი. აქ ეს განსაკუთრებით
-     მნიშვნელოვანია, რადგან ეს ის ბოლო ეკრანია, სადაც მყიდველი თანხას ხედავს
-     დაჭერამდე. ნაჩვენები ჯამი ჩამოჭრილს უნდა ემთხვეოდეს. */
+  /* მიტანა იმავე წესით ითვლება, რითიც სერვერზე: ერთი საერთო ფუნქცია
+     `@/lib/delivery`-ში. ქალაქის შეცვლა ჯამს მაშინვე ასწორებს. */
   useEffect(() => {
     if (!mounted) return;
-    getDeliveryTotal(useCart.getState().items)
-      .then(setDelivery)
+    getDeliveryQuote(useCart.getState().items, city)
+      .then(setQuote)
       .catch(() => {});
-  }, [mounted]);
+  }, [mounted, city]);
 
+  // დარეგისტრირებულს ველები წინასწარ ევსება, სტუმარს ცარიელი დახვდება
   useEffect(() => {
     if (profile?.displayName) setName(profile.displayName);
     if (profile?.phone) setPhone(profile.phone);
+    if (profile?.email) setEmail(profile.email);
   }, [profile]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!firebaseUser) return;
     setError("");
     setSubmitting(true);
 
     try {
-      const token = await firebaseUser.getIdToken();
+      /* სტუმრის სესია სწორედ აქ იწყება და არა გვერდზე შესვლისას: ანონიმური
+         ანგარიში მაშინ იქმნება, როცა ის მართლა სჭირდება. დათვალიერებაზე
+         ყოველი სტუმარი ცარიელ ანგარიშს ტოვებდა. */
+      const user = firebaseUser ?? (await startGuestSession());
+      const token = await user.getIdToken();
+
       const response = await fetch("/api/orders", {
         method: "POST",
         headers: {
@@ -70,7 +78,10 @@ export default function CheckoutPage() {
           })),
           customerName: name.trim(),
           customerPhone: phone.trim(),
+          customerEmail: email.trim(),
+          city,
           deliveryAddress: address.trim(),
+          deliveryNote: note.trim(),
         }),
       });
 
@@ -95,18 +106,6 @@ export default function CheckoutPage() {
     );
   }
 
-  if (!firebaseUser) {
-    return (
-      <Container size="narrow" className="py-16">
-        <EmptyState
-          title="შესვლა საჭიროა"
-          description="შეკვეთის დასასრულებლად გაიარეთ ავტორიზაცია. კალათა შენარჩუნდება."
-          action={<ButtonLink href="/login">შესვლა</ButtonLink>}
-        />
-      </Container>
-    );
-  }
-
   if (items.length === 0) {
     return (
       <Container size="narrow" className="py-16">
@@ -119,6 +118,7 @@ export default function CheckoutPage() {
   }
 
   const subtotal = itemsSubtotal(items);
+  const blocked = quote != null && quote.unavailable.length > 0;
 
   return (
     <Container size="narrow" className="py-10">
@@ -126,43 +126,97 @@ export default function CheckoutPage() {
         შეკვეთის გაფორმება
       </h1>
 
+      {/* ავტორიზაცია აღარ არის წინაპირობა. ვინც ანგარიშს ისურვებს, ყიდვის
+          შემდეგ შეინახავს, და მაშინ მოტივაციაც მაქსიმალურია. */}
+      {!firebaseUser && (
+        <p className="mt-2 leading-relaxed text-gray-600">
+          ანგარიშის შექმნა საჭირო არ არის. თუ უკვე გაქვთ,{" "}
+          <a
+            href="/login?next=/checkout"
+            className="font-medium text-secondary-700 hover:underline"
+          >
+            შედით
+          </a>{" "}
+          და ველები თავისით შეივსება.
+        </p>
+      )}
+
       <div className="mt-8 grid gap-8 md:grid-cols-[1fr_20rem]">
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <h2 className="font-display text-lg font-semibold text-gray-900">
-            მიტანის მონაცემები
+            მიმღები და მისამართი
           </h2>
 
           <Field label="სახელი, გვარი" required>
             <Input
               type="text"
               required
+              autoComplete="name"
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
           </Field>
 
-          <Field label="ტელეფონი" required hint="გამყიდველი ამ ნომერზე დაგიკავშირდებათ">
+          <Field
+            label="ტელეფონი"
+            required
+            hint="გამყიდველი ამ ნომერზე დაგიკავშირდებათ"
+          >
             <Input
               type="tel"
               required
+              autoComplete="tel"
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
             />
           </Field>
 
-          <Field label="მისამართი" required>
-            <Textarea
+          <Field
+            label="ელფოსტა"
+            required
+            hint="შეკვეთის დადასტურებას აქ მიიღებთ"
+          >
+            <Input
+              type="email"
               required
-              rows={3}
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              placeholder="ქალაქი, ქუჩა, კორპუსი, ბინა"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
             />
           </Field>
 
+          <CityPicker value={city} onChange={setCity} />
+
+          <Field label="მისამართი" required hint="ქუჩა, კორპუსი, ბინა">
+            <Textarea
+              required
+              rows={2}
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          </Field>
+
+          <Field
+            label="კომენტარი კურიერს"
+            hint="სადარბაზოს კოდი, დარეკვის თხოვნა და მისთანები"
+          >
+            <Input
+              type="text"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </Field>
+
+          {blocked && (
+            <Notice tone="pending">
+              {quote!.unavailable.join(", ")} {city}-ში მიტანას არ ასრულებს.
+              აირჩიეთ სხვა ქალაქი ან მოხსენით ამ გამყიდველის ნივთები კალათიდან.
+            </Notice>
+          )}
+
           {error && <Notice>{error}</Notice>}
 
-          <Button type="submit" size="lg" disabled={submitting}>
+          <Button type="submit" size="lg" disabled={submitting || blocked}>
             {submitting ? "მუშავდება" : "გადახდაზე გადასვლა"}
           </Button>
         </form>
@@ -187,13 +241,49 @@ export default function CheckoutPage() {
             ))}
           </ul>
 
+          {/* მიტანა ვენდორზე ცალკე ჩანს: მრავალვენდორიან კალათაში ერთი
+              საერთო რიცხვი მყიდველს ვერ უხსნის, რატომ არის ის ასეთი. */}
+          {quote != null && quote.lines.length > 1 && (
+            <ul className="flex flex-col gap-1 border-b border-gray-200 pb-3">
+              {quote.lines.map((line) => (
+                <li
+                  key={line.vendorId}
+                  className="tnum flex justify-between gap-3 text-xs text-gray-500"
+                >
+                  <span className="truncate">{line.vendorName}</span>
+                  <span className="shrink-0">
+                    {line.fee == null
+                      ? "არ ზიდავს"
+                      : line.fee === 0
+                        ? "უფასო"
+                        : gel(line.fee)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
           <div className="tnum flex justify-between text-sm text-gray-600">
-            <span>მიტანა</span>
-            <span>{delivery != null ? gel(delivery) : "..."}</span>
+            <span>პროდუქტები</span>
+            <span>{gel(subtotal)}</span>
+          </div>
+          <div className="tnum flex justify-between text-sm text-gray-600">
+            <span>მიტანა, {city}</span>
+            <span>
+              {quote == null
+                ? "..."
+                : quote.total == null
+                  ? "ვერ მოხერხდება"
+                  : quote.total === 0
+                    ? "უფასო"
+                    : gel(quote.total)}
+            </span>
           </div>
           <div className="tnum flex justify-between text-lg font-bold text-gray-900">
             <span>სულ</span>
-            <span>{delivery != null ? gel(subtotal + delivery) : "..."}</span>
+            <span>
+              {quote?.total != null ? gel(subtotal + quote.total) : "..."}
+            </span>
           </div>
         </Card>
       </div>

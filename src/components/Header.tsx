@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -23,8 +23,20 @@ import Logo from "@/components/Logo";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Surface";
 
+/** ძებნის ჩარჩო ჩატვირთვამდე. იმავე სიმაღლისა, რომ ჰედერი არ ხტუნავდეს. */
+function SearchBarSkeleton({ className }: { className?: string }) {
+  return (
+    <div className={className}>
+      <div className="h-10 w-full rounded-full border border-gray-200 bg-gray-50" />
+    </div>
+  );
+}
+
 export default function Header() {
-  const { firebaseUser, profile, loading } = useAuth();
+  /* `isSignedIn` და არა `firebaseUser`: სტუმარს ნამდვილი uid აქვს, მაგრამ
+     ინტერფეისისთვის შესულად არ ითვლება. მას სახელი არ აქვს და „გასვლა"
+     უაზრო იქნებოდა, ამიტომ ჰედერში „შესვლა" ხედავს, შეკვეთებს კი კითხულობს. */
+  const { firebaseUser, profile, loading, isSignedIn } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   /* ვინახავთ, რომელ გვერდზე გაიხსნა მენიუ. გვერდის შეცვლისას ის თავისით
@@ -88,8 +100,15 @@ export default function Header() {
             <CatalogMenu />
 
             {/* ძებნას ჭერი აქვს: `flex-1` მარტო მას ჰედერის ნახევარზე მეტს
-                აძლევდა და პირველ ეკრანზე ვიტრინაზე მეტ ყურადღებას იპარავდა. */}
-            <SearchBar className="hidden flex-1 md:block md:max-w-lg" />
+                აძლევდა და პირველ ეკრანზე ვიტრინაზე მეტ ყურადღებას იპარავდა.
+
+                Suspense აუცილებელია: ცოცხალი ძებნა `useSearchParams`-ს
+                იყენებს, ჰედერი კი ყველა გვერდზეა. მისი გარეშე სტატიკური
+                გვერდების აწყობა ჩავარდებოდა. ჩარჩო მხოლოდ ძებნას ეხება,
+                ანუ ჰედერის დანარჩენი ნაწილი სტატიკური რჩება. */}
+            <Suspense fallback={<SearchBarSkeleton className="hidden flex-1 md:block md:max-w-lg" />}>
+              <SearchBar className="hidden flex-1 md:block md:max-w-lg" />
+            </Suspense>
 
             <div className="ml-auto flex items-center gap-1 md:ml-0 md:shrink-0">
               {panel && (
@@ -104,6 +123,7 @@ export default function Header() {
 
               {/* „სად არის ჩემი შეკვეთა" ყიდვის შემდეგ პირველი კითხვაა.
                   ნეიტრალურია და არა ფერადი: ეს ნავიგაციაა და არა მოქმედება. */}
+              {/* სტუმარსაც უჩანს: uid ნამდვილია და შეკვეთები მას ეკუთვნის */}
               {firebaseUser && (
                 <Link
                   href="/orders"
@@ -118,7 +138,7 @@ export default function Header() {
 
               {loading ? (
                 <div className="h-9 w-20 animate-pulse rounded-md bg-gray-200/70" />
-              ) : firebaseUser ? (
+              ) : isSignedIn && firebaseUser ? (
                 <div className="hidden items-center gap-1 sm:flex">
                   <span className="flex max-w-36 items-center gap-1.5 truncate px-2 text-sm text-gray-700">
                     <UserRound size={15} className="shrink-0 text-gray-400" />
@@ -168,7 +188,9 @@ export default function Header() {
           </div>
 
           <div className="pb-3 md:hidden">
-            <SearchBar />
+            <Suspense fallback={<SearchBarSkeleton />}>
+              <SearchBar />
+            </Suspense>
           </div>
         </Container>
       </div>
@@ -186,14 +208,18 @@ export default function Header() {
 
               <div className="my-2 border-t border-gray-200" />
 
-              {firebaseUser ? (
+              {/* შეკვეთების ბმული სტუმარსაც: uid ნამდვილია */}
+              {firebaseUser && (
+                <Link
+                  href="/orders"
+                  className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
+                >
+                  ჩემი შეკვეთები
+                </Link>
+              )}
+
+              {isSignedIn && firebaseUser ? (
                 <>
-                  <Link
-                    href="/orders"
-                    className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
-                  >
-                    ჩემი შეკვეთები
-                  </Link>
                   <span className="px-2 py-2 text-xs text-gray-500">
                     {profile?.displayName || firebaseUser.email}
                   </span>

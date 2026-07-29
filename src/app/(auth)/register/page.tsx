@@ -9,6 +9,7 @@ import {
   loginWithGoogle,
   registerWithEmail,
 } from "@/services/auth";
+import { safeNext } from "@/lib/next-path";
 import GoogleMark from "@/components/GoogleMark";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
@@ -27,7 +28,8 @@ export default function RegisterPage() {
     setSubmitting(true);
     try {
       await action();
-      router.push("/");
+      // იქ ვბრუნდებით, საიდანაც მოვედით, და არა მთავარ გვერდზე
+      router.push(safeNext(new URLSearchParams(window.location.search)));
     } catch (caught) {
       setError(authErrorMessage(caught));
       setSubmitting(false);

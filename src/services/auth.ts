@@ -1,7 +1,10 @@
 import {
   createUserWithEmailAndPassword,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
+  linkWithCredential,
+  EmailAuthProvider,
   GoogleAuthProvider,
   signOut,
   updateProfile,
@@ -55,6 +58,49 @@ export async function loginWithGoogle(): Promise<void> {
   await ensureUserDoc(cred.user);
 }
 
+/**
+ * სტუმრის სესია.
+ *
+ * რეგისტრაციის იძულება პირველ ყიდვამდე კონვერსიის დაკარგვის ყველაზე
+ * საიმედო გზაა, და ჩვენ მისგან არაფერს ვიგებთ: სახელს, ტელეფონსა და
+ * მისამართს checkout-ზე ისედაც ვკითხულობთ.
+ *
+ * ანონიმური ავტორიზაცია მყიდველს ნამდვილ uid-ს აძლევს ყოველგვარი ფორმის
+ * გარეშე. ის ამას ვერც ხედავს, ჩვენთვის კი შეკვეთას ნამდვილი მფლობელი
+ * აქვს: `firestore.rules` და „ჩემი შეკვეთები" უცვლელად მუშაობს.
+ *
+ * `users/{uid}` დოკუმენტი აქ განზრახ არ იქმნება: სტუმარს ჯერ არც სახელი
+ * აქვს და არც ელფოსტა. ის შეიქმნება ანგარიშის შენახვისას.
+ */
+export async function startGuestSession(): Promise<FirebaseUser> {
+  const cred = await signInAnonymously(auth);
+  return cred.user;
+}
+
+/**
+ * სტუმრის ანგარიშის შენახვა: ანონიმური სესია ნამდვილ ანგარიშად იქცევა.
+ *
+ * `linkWithCredential` uid-ს არ ცვლის, ანუ ყიდვის ისტორია ადგილზე რჩება.
+ * სწორედ ამიტომ ვიყენებთ ანონიმურ სესიას და არა ცალკე „სტუმრის შეკვეთის"
+ * მოდელს: შენახვა ერთი ნაბიჯია და არაფერი გადმოსატანი არ არის.
+ *
+ * შეთავაზება ყიდვის შემდეგ დგას და არა მის წინ: სწორედ იმ წამს არის
+ * ადამიანი კმაყოფილი და მოტივაცია მაქსიმალური.
+ */
+export async function saveGuestAccount(
+  name: string,
+  email: string,
+  password: string
+): Promise<void> {
+  const current = auth.currentUser;
+  if (!current) throw new Error("სესია ვერ მოიძებნა");
+
+  const credential = EmailAuthProvider.credential(email, password);
+  const linked = await linkWithCredential(current, credential);
+  await updateProfile(linked.user, { displayName: name });
+  await ensureUserDoc(linked.user, { displayName: name });
+}
+
 export async function logout(): Promise<void> {
   await signOut(auth);
 }
@@ -77,6 +123,10 @@ export function authErrorMessage(error: unknown): string {
       return "ძალიან ბევრი მცდელობა, სცადეთ მოგვიანებით";
     case "auth/popup-closed-by-user":
       return "ავტორიზაციის ფანჯარა დაიხურა, სცადეთ თავიდან";
+    case "auth/credential-already-in-use":
+      return "ამ ელფოსტით ანგარიში უკვე არსებობს. გაიარეთ შესვლა.";
+    case "auth/requires-recent-login":
+      return "უსაფრთხოებისთვის შედით ხელახლა და სცადეთ თავიდან";
     case "auth/network-request-failed":
       return "ქსელის შეცდომა, შეამოწმეთ ინტერნეტ-კავშირი";
     default:

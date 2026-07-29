@@ -4,6 +4,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getPlatformSettings } from "@/lib/server/settings";
+import { vendorDeliveryFee } from "@/lib/delivery";
+import { CITIES, zoneFor } from "@/lib/regions";
 import type {
   Order,
   OrderItem,
@@ -22,7 +24,19 @@ export interface CheckoutInput {
   items: CheckoutItemInput[];
   customerName: string;
   customerPhone: string;
+  /**
+   * მყიდველის ელფოსტა.
+   *
+   * ადრე ის `users/{uid}`-იდან იკითხებოდა. სტუმრის ყიდვისას ანგარიშს
+   * ელფოსტა არ აქვს, ამიტომ ის ფორმიდან მოდის: შეკვეთის დადასტურება
+   * სადმე უნდა გავაგზავნოთ.
+   */
+  customerEmail: string;
+  /** ქალაქი სიიდან. მიტანის ზონა და ფასი მასზეა დამოკიდებული. */
+  city: string;
   deliveryAddress: string;
+  /** კურიერისთვის: სადარბაზოს კოდი, დარეკვის თხოვნა და მისთანები */
+  deliveryNote?: string;
 }
 
 export class CheckoutError extends Error {}
@@ -163,6 +177,13 @@ export async function createOrder(
     throw new CheckoutError("გადახდები დროებით გათიშულია");
   }
 
+  // ქალაქი სიიდან უნდა იყოს: თავისუფალ ტექსტზე ზონას ვერ დავადგენთ
+  const city = input.city.trim();
+  if (!CITIES.includes(city)) {
+    throw new CheckoutError("აირჩიეთ ქალაქი სიიდან");
+  }
+  const zone = zoneFor(city);
+
   /* ვადაგასული ჯავშნები სწორედ აქ თავისუფლდება. ეს ერთადერთი მომენტია,
      როცა დაკავებული მარაგი მართლა ვინმეს სჭირდება, ამიტომ დამლაგებელი
      სამუშაოს მოსვლას არ ველოდებით. თუ ჩავარდა, checkout მაინც უნდა
@@ -215,12 +236,18 @@ export async function createOrder(
       }
     });
 
-    const customerSnap = await tx.get(
-      adminDb.collection(COLLECTIONS.users).doc(customerUid)
-    );
-    const customerEmail = customerSnap.exists
-      ? ((customerSnap.data() as User).email ?? "")
-      : "";
+    /* ელფოსტა ფორმიდან მოდის, თუ მითითებულია. სტუმარს ანგარიშზე ის არ
+       აქვს, დარეგისტრირებულს კი ფორმაში წინასწარ ჩაუწერია, ანუ ორივე
+       შემთხვევაში იგივე მისამართია. თუ ფორმა ცარიელია, ანგარიშს ვეკითხებით. */
+    let customerEmail = input.customerEmail.trim();
+    if (!customerEmail) {
+      const customerSnap = await tx.get(
+        adminDb.collection(COLLECTIONS.users).doc(customerUid)
+      );
+      customerEmail = customerSnap.exists
+        ? ((customerSnap.data() as User).email ?? "")
+        : "";
+    }
 
     // ---- გაანგარიშება ვენდორების მიხედვით ----
     const byVendor = new Map<string, OrderItem[]>();
@@ -251,8 +278,22 @@ export async function createOrder(
       const itemsTotal = money(
         items.reduce((sum, i) => sum + i.price * i.quantity, 0)
       );
-      // ვენდორის ინდივიდუალური პირობები, თუ დაყენებულია
-      const deliveryFee = vendor.deliveryFee ?? settings.defaultDeliveryFee;
+
+      /* მიტანა ზონის მიხედვით. `null` ნიშნავს, რომ ვენდორი აქ არ ზიდავს,
+         და ეს შეცდომა ვენდორს სახელით ასახელებს: „ერთ-ერთი გამყიდველი"
+         მყიდველს არ ეუბნება, რომელი ნივთი უნდა მოხსნას კალათიდან. */
+      const deliveryFee = vendorDeliveryFee(
+        vendor,
+        zone,
+        itemsTotal,
+        settings.defaultDeliveryFee
+      );
+      if (deliveryFee === null) {
+        throw new CheckoutError(
+          `„${vendor.businessName}" ${input.city}-ში მიტანას არ ასრულებს. მოხსენით მისი ნივთები ან შეცვალეთ ქალაქი.`
+        );
+      }
+
       const commissionPercent =
         vendor.commissionPercent ?? settings.defaultCommissionPercent;
       const commissionAmount = money((itemsTotal * commissionPercent) / 100);
@@ -287,7 +328,11 @@ export async function createOrder(
       customerName: input.customerName,
       customerPhone: input.customerPhone,
       customerEmail,
+      city,
       deliveryAddress: input.deliveryAddress,
+      ...(input.deliveryNote?.trim()
+        ? { deliveryNote: input.deliveryNote.trim() }
+        : {}),
       totalAmount: grandTotal,
       paymentStatus: "pending",
       vendorIds: [...byVendor.keys()],

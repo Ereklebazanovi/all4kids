@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 import { ChevronRight } from "lucide-react";
 import {
   getBrandOptions,
@@ -28,6 +29,7 @@ import {
 } from "@/lib/taxonomy";
 import { catalogHref, parseList, type CatalogParams } from "@/lib/catalog-url";
 import { cn } from "@/lib/cn";
+import { GENDER_FACES } from "@/lib/gender-faces";
 import type { AgeGroup, Gender } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -170,6 +172,8 @@ export default async function ProductsPage({
     (minPrice != null || maxPrice != null ? 1 : 0) +
     (inStock ? 1 : 0);
 
+  const audienceLabel = activeGender === "boy" ? "ბიჭისთვის" : "გოგოსთვის";
+
   const panel = (
     <FilterPanel
       tree={tree}
@@ -232,6 +236,35 @@ export default async function ProductsPage({
                 <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-gray-600">
                   {activeCategory.description}
                 </p>
+              )}
+              {activeGender && (
+                <div className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-secondary-200">
+                    <Image
+                      src={GENDER_FACES[activeGender]}
+                      alt=""
+                      aria-hidden
+                      width={80}
+                      height={80}
+                      className="h-9 w-9 object-contain"
+                    />
+                  </span>
+                  <div>
+                    <p className="label-caps text-secondary-700">შერჩეულია</p>
+                    <p className="font-display text-lg font-semibold text-secondary-900">
+                      {audienceLabel}
+                    </p>
+                  </div>
+                  <p className="basis-full text-xs leading-relaxed text-secondary-800 sm:basis-auto sm:text-sm">
+                    ნაჩვენებია შესაბამისი და უნისექს პროდუქტები.
+                  </p>
+                  <Link
+                    href={catalogHref(current, { gender: undefined })}
+                    className="text-sm font-medium text-secondary-800 underline-offset-2 transition-colors hover:text-secondary-900 hover:underline"
+                  >
+                    არჩევანის შეცვლა
+                  </Link>
+                </div>
               )}
             </div>
             <SearchBar

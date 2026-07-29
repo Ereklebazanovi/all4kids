@@ -17,8 +17,10 @@ export async function POST(request: Request) {
 
   const name = body.customerName?.trim();
   const phone = body.customerPhone?.trim();
+  const email = body.customerEmail?.trim() ?? "";
+  const city = body.city?.trim();
   const address = body.deliveryAddress?.trim();
-  if (!name || !phone || !address || !Array.isArray(body.items)) {
+  if (!name || !phone || !city || !address || !Array.isArray(body.items)) {
     return NextResponse.json(
       { error: "შეავსეთ ყველა სავალდებულო ველი" },
       { status: 400 }
@@ -33,7 +35,10 @@ export async function POST(request: Request) {
       })),
       customerName: name,
       customerPhone: phone,
+      customerEmail: email,
+      city,
       deliveryAddress: address,
+      deliveryNote: body.deliveryNote?.trim(),
     });
     return NextResponse.json(result);
   } catch (error) {

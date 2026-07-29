@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Container } from "@/components/ui/Surface";
 import { ButtonLink } from "@/components/ui/Button";
 import SearchBar from "@/components/SearchBar";
@@ -29,8 +30,12 @@ export default function NotFound() {
           კატალოგში.
         </p>
 
+        {/* Suspense: ძებნა `useSearchParams`-ს იყენებს, ეს გვერდი კი
+            სტატიკურად აიწყობა. ჩარჩოს გარეშე ბილდი ჩავარდება. */}
         <div className="mt-6 w-full max-w-md">
-          <SearchBar />
+          <Suspense fallback={<div className="h-10 rounded-full bg-gray-100" />}>
+            <SearchBar />
+          </Suspense>
         </div>
 
         <div className="mt-6 flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:gap-3">

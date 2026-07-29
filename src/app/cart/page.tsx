@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import { countVendors, itemsSubtotal, useCart } from "@/lib/cartStore";
-import { getDeliveryTotal } from "@/services/delivery";
+import CityPicker from "@/components/CityPicker";
+import {
+  getDeliveryQuote,
+  type DeliveryQuote,
+} from "@/services/delivery";
 import {
   getProductsStock,
   type CartProductState,
@@ -20,9 +24,9 @@ import {
 import { gel } from "@/lib/format";
 
 export default function CartPage() {
-  const { items, setQuantity, remove } = useCart();
+  const { items, setQuantity, remove, city, setCity } = useCart();
   const [mounted, setMounted] = useState(false);
-  const [delivery, setDelivery] = useState<number | null>(null);
+  const [quote, setQuote] = useState<DeliveryQuote | null>(null);
   const [state, setState] = useState<Map<string, CartProductState>>(new Map());
   const [adjusted, setAdjusted] = useState(false);
 
@@ -40,10 +44,10 @@ export default function CartPage() {
 
   useEffect(() => {
     if (!mounted) return;
-    getDeliveryTotal(useCart.getState().items)
-      .then(setDelivery)
+    getDeliveryQuote(useCart.getState().items, city)
+      .then(setQuote)
       .catch(() => {});
-  }, [mounted, vendorKey]);
+  }, [mounted, vendorKey, city]);
 
   // მარაგს ბაზიდან ვამოწმებთ, რადგან კალათაში დამატების შემდეგ შეიძლება შეცვლილიყო
   useEffect(() => {
@@ -182,29 +186,60 @@ export default function CartPage() {
           })}
         </ul>
 
-        <Card className="flex flex-col gap-2.5 p-5">
-          <div className="tnum flex justify-between text-sm text-gray-600">
-            <span>პროდუქტები</span>
-            <span>{gel(subtotal)}</span>
-          </div>
-          <div className="tnum flex justify-between text-sm text-gray-600">
-            <span>
-              მიტანა
-              {vendorCount > 1 ? ` (${vendorCount} გამყიდველი)` : ""}
-            </span>
-            <span>{delivery != null ? gel(delivery) : "..."}</span>
-          </div>
-          {vendorCount > 1 && (
-            <p className="text-xs leading-relaxed text-gray-500">
-              კალათაში {vendorCount} სხვადასხვა გამყიდველის პროდუქტია. მიტანის
-              ტარიფი თითოეულს ცალკე ერიცხება, რადგან ამანათებიც ცალკე მოდის.
-            </p>
-          )}
-          <div className="tnum mt-2 flex justify-between border-t border-gray-200 pt-3 text-lg font-bold text-gray-900">
-            <span>სულ</span>
-            <span>{delivery != null ? gel(subtotal + delivery) : "..."}</span>
+        <Card className="flex flex-col gap-4 p-5">
+          {/* ქალაქი კალათაშივეა და არა მხოლოდ checkout-ზე: მიტანის ფასი მასზეა
+              დამოკიდებული და მისი გარეშე ჯამი არასრული იყო. */}
+          <CityPicker
+            value={city}
+            onChange={setCity}
+            label="მიტანის ქალაქი"
+            hint="ტარიფი ქალაქზეა დამოკიდებული"
+          />
+
+          <div className="flex flex-col gap-2.5 border-t border-gray-200 pt-4">
+            <div className="tnum flex justify-between text-sm text-gray-600">
+              <span>პროდუქტები</span>
+              <span>{gel(subtotal)}</span>
+            </div>
+            <div className="tnum flex justify-between text-sm text-gray-600">
+              <span>
+                მიტანა
+                {vendorCount > 1 ? ` (${vendorCount} გამყიდველი)` : ""}
+              </span>
+              <span>
+                {quote == null
+                  ? "..."
+                  : quote.total == null
+                    ? "ვერ მოხერხდება"
+                    : quote.total === 0
+                      ? "უფასო"
+                      : gel(quote.total)}
+              </span>
+            </div>
+            {vendorCount > 1 && (
+              <p className="text-xs leading-relaxed text-gray-500">
+                კალათაში {vendorCount} სხვადასხვა გამყიდველის პროდუქტია. მიტანის
+                ტარიფი თითოეულს ცალკე ერიცხება, რადგან ამანათებიც ცალკე მოდის.
+              </p>
+            )}
+            <div className="tnum mt-2 flex justify-between border-t border-gray-200 pt-3 text-lg font-bold text-gray-900">
+              <span>სულ</span>
+              <span>
+                {quote?.total != null ? gel(subtotal + quote.total) : "..."}
+              </span>
+            </div>
           </div>
         </Card>
+
+        {/* ვენდორის უარი კალათაში ჩანს და არა ბოლო ღილაკზე. ეს იგივე
+            გაკვეთილია, რაც შეჩერებულ ვენდორთან: ჩიხი მაშინ უნდა გამოჩნდეს,
+            როცა მისი გამოსწორება ჯერ ადვილია. */}
+        {quote != null && quote.unavailable.length > 0 && (
+          <Notice tone="pending">
+            {quote.unavailable.join(", ")} {city}-ში მიტანას არ ასრულებს.
+            აირჩიეთ სხვა ქალაქი ან მოხსენით ამ გამყიდველის ნივთები.
+          </Notice>
+        )}
 
         <ButtonLink href="/checkout" size="lg" full>
           შეკვეთის გაფორმება

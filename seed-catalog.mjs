@@ -2,22 +2,40 @@
  * კატალოგის სამუშაო სკრიპტი.
  *
  *   node seed-catalog.mjs backfill   → ავსებს ფილტრაციის ველებს ძველ პროდუქტებში
- *   node seed-catalog.mjs seed       → ქმნის მცირე სატესტო ნაკრებს
+ *   node seed-catalog.mjs photos     → იმახსოვრებს, რომელ კატეგორიას რომელი ფოტო აქვს
+ *   node seed-catalog.mjs seed       → ქმნის სატესტო კატალოგს (მაღაზიები + პროდუქტები)
  *   node seed-catalog.mjs clean      → შლის მხოლოდ ამ სკრიპტით შექმნილს
+ *
+ * `photos` იმიტომ არსებობს ცალკე, რომ Cloudinary-ს ფოტოები პროდუქტებზეა
+ * მიბმული და `clean` მათ პროდუქტებთან ერთად წაშლიდა. რუკა `seed-photos.json`-ში
+ * ინახება და გასუფთავებას გადაურჩება, ანუ ხელახლა თესვა ფოტოებს არ კარგავს.
  *
  * `backfill` აუცილებელია ერთხელ: `parentCategoryId`, `effectivePrice` და
  * `inStock` ველების გარეშე პროდუქტი ახალ ფილტრებში უბრალოდ არ გამოჩნდება.
  *
  * ყველა სატესტო ჩანაწერს აქვს ველი `seedTag`, ამიტომ წაშლა უსაფრთხოა
- * და რეალურ პროდუქტებს არ ეხება.
+ * და რეალურ პროდუქტებსა და ვენდორებს არ ეხება.
+ *
+ * შიგთავსი (სახელები, ფასები, ასაკები, მაღაზიები) `seed-data.mjs`-შია.
+ *
+ * გენერაცია განზრახ დეტერმინისტულია: ერთი და იგივე თესლი ერთსა და იმავე
+ * კატალოგს იძლევა. ფილტრების დაპროექტებისას ეს მნიშვნელოვანია, თორემ ყოველ
+ * გაშვებაზე სხვა რიცხვები დაგხვდება და ვერ გაიგებ, ინტერფეისი შეიცვალა თუ
+ * მონაცემი.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { AGES, CATALOG, VENDORS } from "./seed-data.mjs";
 
 const SEED_TAG = "filter-demo";
-const SEED_COUNT = 20;
+/** კატეგორიის სახელი → Cloudinary-ს public ID. `clean` ამას არ ეხება. */
+const PHOTO_FILE = "seed-photos.json";
+/** სულ რამდენი პროდუქტი. კატეგორიებზე `weight`-ის პროპორციულად ნაწილდება. */
+const TOTAL_PRODUCTS = 280;
+/** დღეების რაოდენობა, რომელზეც შექმნის თარიღები იბნევა */
+const SPREAD_DAYS = 120;
 
 const env = {};
 for (const line of readFileSync(".env.local", "utf8").split("\n")) {
@@ -43,6 +61,19 @@ initializeApp({
 
 const db = getFirestore();
 
+/* ---------- დეტერმინისტული შემთხვევითობა ---------- */
+
+let randomState = 20260807;
+function random() {
+  randomState |= 0;
+  randomState = (randomState + 0x6d2b79f5) | 0;
+  let t = Math.imul(randomState ^ (randomState >>> 15), 1 | randomState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const pick = (list) => list[Math.floor(random() * list.length)];
+const between = (min, max) => min + Math.floor(random() * (max - min + 1));
+
 /** ლათინური slug, იგივე წესით, რაც src/lib/slug.ts */
 function makeSlug(name) {
   const map = {
@@ -57,6 +88,44 @@ function makeSlug(name) {
     .join("")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+}
+
+/**
+ * ფასი დიაპაზონში, ოღონდ ქვედა ბოლოსკენ გადახრილი.
+ *
+ * თანაბარი განაწილება ტყუილს ეუბნება ფასის ფილტრს: რეალურ კატალოგში იაფი
+ * ნივთი ბევრია და ძვირი ცოტა, ანუ „150 ლარამდე" ფილტრი ნახევარს კი არა,
+ * უმეტესობას უნდა აჩვენებდეს. ორი შემთხვევითი რიცხვის ნამრავლი ზუსტად
+ * ასეთ დახრილ განაწილებას იძლევა.
+ */
+function priceIn([min, max]) {
+  const skewed = random() * random();
+  const raw = min + skewed * (max - min);
+  // მრგვალდება ისე, როგორც მაღაზიები წერენ: 5-ის ჯერადი, თუ თანხა დიდია
+  if (raw >= 200) return Math.round(raw / 10) * 10;
+  if (raw >= 50) return Math.round(raw / 5) * 5;
+  return Math.max(min, Math.round(raw));
+}
+
+/** ერთი ან ორი მეზობელი ასაკობრივი ჯგუფი კატეგორიის დიაპაზონიდან */
+function ageGroupsFrom(allowed) {
+  const start = Math.floor(random() * allowed.length);
+  const groups = [allowed[start]];
+  // დაახლოებით ნახევარი პროდუქტი ორ ჯგუფს ფარავს, როგორც რეალურად ხდება
+  if (random() < 0.45 && allowed.length > 1) {
+    const next = allowed[(start + 1) % allowed.length];
+    if (next !== groups[0]) groups.push(next);
+  }
+  return [...new Set(groups)].sort((a, b) => AGES.indexOf(a) - AGES.indexOf(b));
+}
+
+/** ძებნის გრძელი კუდი: სახელის სიტყვები პლუს კატეგორია */
+function tagsFor(name, categoryName, parentName) {
+  const words = name
+    .replace(/[„“"]/g, " ")
+    .split(/\s+/)
+    .filter((word) => word.length > 3);
+  return [...new Set([...words.slice(0, 3), categoryName, parentName])];
 }
 
 async function loadCategories() {
@@ -87,9 +156,54 @@ async function writeBrandOptions() {
     .doc("catalogFacets")
     .set({ brands, updatedAt: Date.now() }, { merge: true });
 
+  console.log(`ბრენდები დაფიქსირდა: ${brands.length} ცალი`);
+}
+
+/**
+ * ფოტოების რუკის დამახსოვრება.
+ *
+ * Cloudinary-ში ატვირთული დემო-ფოტოები პროდუქტებზეა მიბმული, პროდუქტებს კი
+ * `clean` შლის. რუკა კატეგორიის სახელით ინახება ფაილში, ანუ გასუფთავების
+ * შემდეგაც ვიცით, რომელ განყოფილებას რომელი ფოტო ეკუთვნის.
+ */
+async function capturePhotos() {
+  const categories = await loadCategories();
+  const nameById = new Map(categories.map((c) => [c.id, c.name]));
+
+  const previous = existsSync(PHOTO_FILE)
+    ? JSON.parse(readFileSync(PHOTO_FILE, "utf8"))
+    : {};
+
+  const snap = await db.collection("products").get();
+  const map = { ...previous };
+  let added = 0;
+
+  snap.forEach((doc) => {
+    const data = doc.data();
+    const image = (data.images ?? [])[0];
+    if (!image) return;
+    const key = nameById.get(data.categoryId);
+    if (!key || map[key]) return;
+    map[key] = image;
+    added++;
+  });
+
+  writeFileSync(PHOTO_FILE, `${JSON.stringify(map, null, 2)}\n`, "utf8");
   console.log(
-    `ბრენდები დაფიქსირდა: ${brands.length ? brands.join(", ") : "არცერთი"}`
+    `ფოტოების რუკა: ${Object.keys(map).length} კატეგორია (ახალი: ${added})`
   );
+  console.log(`შენახულია ${PHOTO_FILE}-ში, გასუფთავება მას აღარ შეეხება.`);
+}
+
+function loadPhotoMap() {
+  if (!existsSync(PHOTO_FILE)) {
+    console.warn(
+      `  ყურადღება: ${PHOTO_FILE} ვერ მოიძებნა, პროდუქტები ფოტოს გარეშე შეიქმნება.\n` +
+        "  ჯერ გაუშვი: node seed-catalog.mjs photos"
+    );
+    return {};
+  }
+  return JSON.parse(readFileSync(PHOTO_FILE, "utf8"));
 }
 
 async function backfill() {
@@ -131,95 +245,217 @@ async function backfill() {
   await writeBrandOptions();
 }
 
+/** ულუფებად ჩაწერა: ერთ batch-ში 500 ოპერაციის ჭერია */
+async function commitAll(writes) {
+  for (let index = 0; index < writes.length; index += 400) {
+    const batch = db.batch();
+    for (const write of writes.slice(index, index + 400)) {
+      batch.set(write.ref, write.data);
+    }
+    await batch.commit();
+  }
+}
+
+async function deleteAll(docs) {
+  for (let index = 0; index < docs.length; index += 400) {
+    const batch = db.batch();
+    for (const doc of docs.slice(index, index + 400)) batch.delete(doc.ref);
+    await batch.commit();
+  }
+}
+
 async function clean() {
-  const snap = await db
+  const products = await db
     .collection("products")
     .where("seedTag", "==", SEED_TAG)
     .get();
+  await deleteAll(products.docs);
 
-  if (snap.empty) {
-    console.log("წასაშლელი სატესტო პროდუქტი არ არის.");
-  } else {
-    const batch = db.batch();
-    snap.docs.forEach((doc) => batch.delete(doc.ref));
-    await batch.commit();
-    console.log(`წაიშალა ${snap.size} სატესტო პროდუქტი.`);
-  }
+  const vendors = await db
+    .collection("vendors")
+    .where("seedTag", "==", SEED_TAG)
+    .get();
+  await deleteAll(vendors.docs);
+
+  console.log(
+    products.empty && vendors.empty
+      ? "წასაშლელი სატესტო ჩანაწერი არ არის."
+      : `წაიშალა ${products.size} პროდუქტი და ${vendors.size} მაღაზია.`
+  );
 
   await writeBrandOptions();
 }
 
-async function seed() {
-  const vendorSnap = await db
+/**
+ * სატესტო მაღაზიები.
+ *
+ * ერთი ვენდორის კატალოგი მარკეტპლეისს არ ჰგავს და ფილტრების დაპროექტებას
+ * აბნევს: პროდუქტის ბარათზე მაღაზიის სახელი ყოველთვის ერთი და იგივე იქნება.
+ * ეს ჩანაწერები `seedTag`-ით არის მონიშნული და `clean` მათაც შლის.
+ */
+async function seedVendors(now) {
+  const existing = await db
     .collection("vendors")
-    .where("status", "==", "approved")
-    .limit(1)
+    .where("seedTag", "==", SEED_TAG)
     .get();
-
-  if (vendorSnap.empty) {
-    console.error("დამტკიცებული ვენდორი ვერ მოიძებნა.");
-    process.exit(1);
-  }
-  const vendorId = vendorSnap.docs[0].id;
-  console.log(`ვენდორი: ${vendorSnap.docs[0].data().businessName}`);
-
-  const categories = await loadCategories();
-  const children = categories.filter((c) => c.parentId !== null);
-  if (children.length === 0) {
-    console.error("ქვე-კატეგორიები ვერ მოიძებნა.");
-    process.exit(1);
+  if (!existing.empty) {
+    console.log(`მაღაზიები უკვე არსებობს: ${existing.size} ცალი`);
+    return existing.docs.map((d) => ({
+      id: d.id,
+      share: VENDORS.find((v) => v.name === d.data().businessName)?.share ?? 10,
+    }));
   }
 
-  const ages = ["0-1", "1-3", "3-6", "6-9", "9-12", "12+"];
-  const genders = ["girl", "boy", "unisex"];
-  const brands = ["Chicco", "LEGO", "Reima", "Fisher-Price", ""];
+  const writes = [];
+  const created = [];
 
-  const now = Date.now();
-  const batch = db.batch();
-
-  // ოცი პროდუქტი, ქვე-კატეგორიებზე გაბნეული, ატრიბუტების მრავალფეროვნებით
-  for (let seq = 1; seq <= SEED_COUNT; seq++) {
-    const category = children[(seq * 5) % children.length];
-    const ageStart = seq % ages.length;
-    const ageGroups = [ages[ageStart]];
-    if (seq % 3 === 0) ageGroups.push(ages[(ageStart + 1) % ages.length]);
-
-    const price = 15 + ((seq * 17) % 240);
-    const salePrice = seq % 5 === 0 ? Math.round(price * 0.75) : null;
-    const stock = seq % 7 === 0 ? 0 : 3 + (seq % 12);
-    const name = `სატესტო ნივთი ${seq}, ${category.name}`;
-    const ref = db.collection("products").doc();
-
-    batch.set(ref, {
-      vendorId,
-      name,
-      slug: `${makeSlug(name)}-${ref.id.slice(0, 5)}`,
-      description:
-        "სატესტო აღწერა ფილტრების შესამოწმებლად. ეს ჩანაწერი დროებითია.",
-      price,
-      salePrice,
-      images: [],
-      categoryId: category.id,
-      stock,
-      ageGroups,
-      gender: genders[seq % genders.length],
-      brand: brands[seq % brands.length],
-      tags: [],
-      status: "approved",
-      ratingAvg: 0,
-      ratingCount: 0,
-      seedTag: SEED_TAG,
-      createdAt: now - seq * 60000,
-      updatedAt: now,
-      // ფილტრაციის დუბლირებული ველები, იგივე წესით რაც services/products.ts-ში
-      parentCategoryId: category.parentId ?? null,
-      effectivePrice: salePrice ?? price,
-      inStock: stock > 0,
+  VENDORS.forEach((vendor, index) => {
+    const ref = db.collection("vendors").doc();
+    created.push({ id: ref.id, share: vendor.share });
+    writes.push({
+      ref,
+      data: {
+        // სატესტო მაღაზიას მფლობელი ანგარიში არ აქვს: ის მხოლოდ კატალოგში ჩანს
+        ownerUid: `seed-${ref.id}`,
+        businessName: vendor.name,
+        description: `${vendor.city}, საბავშვო ნივთების მაღაზია.`,
+        contacts: { phone: `5${between(50, 99)}${between(100000, 999999)}` },
+        status: "approved",
+        deliveryFee: null,
+        delivery: {
+          tbilisi: pick([null, 5, 5, 7, 8, 0]),
+          regions: pick([null, 10, 12, 12, 15]),
+          freeOver: pick([null, null, 100, 150, 200]),
+        },
+        commissionPercent: null,
+        pendingBalance: 0,
+        seedTag: SEED_TAG,
+        createdAt: now - (index + 1) * 86400000,
+        updatedAt: now,
+      },
     });
+  });
+
+  await commitAll(writes);
+  console.log(`შეიქმნა ${writes.length} სატესტო მაღაზია.`);
+  return created;
+}
+
+async function seed() {
+  const now = Date.now();
+  const categories = await loadCategories();
+  const byName = new Map(categories.map((c) => [c.name, c]));
+  const parentName = new Map(
+    categories.filter((c) => c.parentId === null).map((c) => [c.id, c.name])
+  );
+
+  /* ერთი კატეგორიის ნივთები ერთ ფოტოს იზიარებენ. ეს დიზაინის სამუშაოსთვის
+     საკმარისია და Cloudinary-ში ხელახლა ატვირთვას არ ითხოვს. თუ კატეგორიას
+     საკუთარი ფოტო არ აქვს, დედა-განყოფილების რომელიმე ფოტო აიღება: „მაისური"
+     „ზედა ტანსაცმლის" ფოტოთი ჯობია, ვიდრე ცარიელი ბარათი. */
+  const photoByName = loadPhotoMap();
+  const photoByParentName = {};
+  for (const category of categories) {
+    const photo = photoByName[category.name];
+    if (!photo || !category.parentId) continue;
+    const parentLabel = parentName.get(category.parentId);
+    if (parentLabel && !photoByParentName[parentLabel]) {
+      photoByParentName[parentLabel] = photo;
+    }
   }
 
-  await batch.commit();
-  console.log(`შეიქმნა ${SEED_COUNT} სატესტო პროდუქტი.`);
+  const vendors = await seedVendors(now);
+  const vendorPool = vendors.flatMap((v) => Array(v.share).fill(v.id));
+
+  // კატეგორიებზე განაწილება წონების პროპორციულად
+  const entries = Object.entries(CATALOG).filter(([name]) => {
+    if (byName.has(name)) return true;
+    console.warn(`  ყურადღება: კატეგორია „${name}" ბაზაში ვერ მოიძებნა, გამოტოვდა`);
+    return false;
+  });
+  const totalWeight = entries.reduce((sum, [, spec]) => sum + spec.weight, 0);
+
+  const writes = [];
+  const stats = { sale: 0, outOfStock: 0, noPhoto: 0, noBrand: 0 };
+
+  for (const [categoryName, spec] of entries) {
+    const category = byName.get(categoryName);
+    const count = Math.max(
+      2,
+      Math.round((spec.weight / totalWeight) * TOTAL_PRODUCTS)
+    );
+    const parent = category.parentId;
+    const parentLabel = parentName.get(parent) ?? "";
+    const photo =
+      photoByName[categoryName] ?? photoByParentName[parentLabel] ?? null;
+
+    for (let index = 0; index < count; index++) {
+      const base = pick(spec.names);
+      const mod = pick(spec.mods);
+      const name = mod ? `${base}, ${mod}` : base;
+
+      const price = priceIn(spec.price);
+      // ფასდაკლება დაახლოებით ყოველ მეექვსეზე, 15-დან 40 პროცენტამდე
+      const hasSale = random() < 0.17;
+      const salePrice = hasSale
+        ? Math.max(1, Math.round(price * (1 - between(15, 40) / 100)))
+        : null;
+      // ამოწურული დაახლოებით ყოველი მეთორმეტე: ფილტრს რამე უნდა გამოაკლდეს
+      const stock = random() < 0.08 ? 0 : between(1, 25);
+      const brand = pick(spec.brands);
+      // ფოტოს გარეშე მცირე ნაწილი: ბარათის ცარიელი მდგომარეობაც უნდა ჩანდეს
+      const withPhoto = photo && random() > 0.05;
+
+      if (salePrice !== null) stats.sale++;
+      if (stock === 0) stats.outOfStock++;
+      if (!withPhoto) stats.noPhoto++;
+      if (!brand) stats.noBrand++;
+
+      const ref = db.collection("products").doc();
+      const createdAt = now - Math.floor(random() * SPREAD_DAYS * 86400000);
+
+      writes.push({
+        ref,
+        data: {
+          vendorId: pick(vendorPool),
+          name,
+          slug: `${makeSlug(name)}-${ref.id.slice(0, 6).toLowerCase()}`,
+          description:
+            `${name}. ${categoryName}, ${parentLabel}. ` +
+            "სატესტო აღწერა კატალოგისა და ფილტრების შესამოწმებლად.",
+          price,
+          salePrice,
+          images: withPhoto ? [photo] : [],
+          categoryId: category.id,
+          stock,
+          stockUpdatedAt: createdAt + Math.floor(random() * 20 * 86400000),
+          ageGroups: ageGroupsFrom(spec.ages),
+          gender: pick(spec.genders),
+          brand,
+          tags: tagsFor(name, categoryName, parentLabel),
+          status: "approved",
+          ratingAvg: 0,
+          ratingCount: 0,
+          seedTag: SEED_TAG,
+          createdAt,
+          updatedAt: createdAt,
+          // ფილტრაციის დუბლირებული ველები, იგივე წესით რაც services/products.ts-ში
+          parentCategoryId: parent ?? null,
+          effectivePrice: salePrice ?? price,
+          inStock: stock > 0,
+        },
+      });
+    }
+  }
+
+  await commitAll(writes);
+
+  console.log(`\nშეიქმნა ${writes.length} პროდუქტი ${entries.length} კატეგორიაში.`);
+  console.log(
+    `  ფასდაკლებით: ${stats.sale} | ამოწურული: ${stats.outOfStock} | ` +
+      `ფოტოს გარეშე: ${stats.noPhoto} | ბრენდის გარეშე: ${stats.noBrand}`
+  );
+
   await writeBrandOptions();
   console.log("წასაშლელად: node seed-catalog.mjs clean");
 }
@@ -227,6 +463,7 @@ async function seed() {
 const mode = process.argv[2] ?? "seed";
 if (mode === "clean") await clean();
 else if (mode === "backfill") await backfill();
+else if (mode === "photos") await capturePhotos();
 else await seed();
 
 process.exit(0);

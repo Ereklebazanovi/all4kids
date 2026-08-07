@@ -28,6 +28,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { AGES, CATALOG, VENDORS } from "./seed-data.mjs";
+import { buildSearchTokens } from "./src/lib/search-tokens.mjs";
 
 const SEED_TAG = "filter-demo";
 /** კატეგორიის სახელი → Cloudinary-ს public ID. `clean` ამას არ ეხება. */
@@ -454,6 +455,13 @@ async function seed() {
           gender: pick(spec.genders),
           brand,
           tags: tagsFor(name, categoryName, parentLabel),
+          // იმავე წესით, რითიც src/services/products.ts წერს
+          searchTokens: buildSearchTokens({
+            name,
+            brand,
+            tags: tagsFor(name, categoryName, parentLabel),
+            categoryName,
+          }),
           status: "approved",
           ratingAvg: 0,
           ratingCount: 0,

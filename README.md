@@ -72,6 +72,16 @@ design/source/      ილუსტრაციების ორიგინ�
 ## სამუშაო სკრიპტი
 
 ```bash
+node --env-file=.env.local backfill-search.mjs        # საძიებო თეგები, ჩვენება
+node --env-file=.env.local backfill-search.mjs apply  # საძიებო თეგები, ჩაწერა
+```
+
+`searchTokens` სახელის, ბრენდის, კატეგორიისა და თეგების სიტყვების პრეფიქსებია.
+წესი `src/lib/search-tokens.mjs`-შია და მას ორივე მხარე კითხულობს: ვენდორის
+ფორმაც და სკრიპტებიც. **ველის გარეშე პროდუქტი ძებნაში საერთოდ არ ჩანს**,
+რადგან Firestore `array-contains`-ში ასეთ დოკუმენტს არ აბრუნებს.
+
+```bash
 node seed-catalog.mjs backfill   # ფილტრაციის ველების შევსება ძველ პროდუქტებში
 node seed-catalog.mjs photos     # ფოტოების რუკის დამახსოვრება
 node seed-catalog.mjs seed       # სატესტო კატალოგი: 6 მაღაზია, ~290 პროდუქტი

@@ -146,8 +146,18 @@ inside the catalog once a parent is selected.
   Computed values are denormalized on write in `src/services/products.ts`:
   `parentCategoryId` (so filtering a section is one equality, not an `in`),
   `effectivePrice` (`salePrice ?? price`, so price ranges and price sorting are
-  native), and `inStock` (`stock > 0` as a boolean, so it does not collide with
-  the price range filter). Never compute these anywhere else.
+  native), `inStock` (`stock > 0` as a boolean, so it does not collide with
+  the price range filter), and `searchTokens` (word prefixes of name, brand,
+  category and tags, so text search is an indexed query instead of a scan).
+  Never compute these anywhere else.
+- **Firestore has no text search.** `searchTokens` is what replaces it. The rule
+  lives in `src/lib/search-tokens.mjs`, deliberately plain JavaScript so that
+  the app and the Node scripts share one implementation. Search reads only the
+  documents it matches; the old approach read the newest 400 and compared in
+  JavaScript, which cost ~290 reads per keystroke and silently stopped finding
+  older products past that window. `array-contains` cannot be combined with
+  `array-contains-any`, so during a search the age, gender and stock filters
+  move to the capped in-memory pass.
 - **A new query needs a new composite index.** Add it to
   `firestore.indexes.json` and deploy with
   `firebase deploy --only firestore:indexes`. Without the index the query throws

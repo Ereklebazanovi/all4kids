@@ -2,6 +2,12 @@ import "server-only";
 
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import {
+  normalizeSearchText,
+  primaryToken,
+  queryTokens,
+  searchWords,
+} from "@/lib/search-tokens.mjs";
 import type {
   AgeGroup,
   Category,
@@ -89,26 +95,46 @@ function buildQuery(filters: CatalogFilters) {
         : q.where("categoryId", "==", filters.category.id);
   }
 
-  if (filters.ageGroups?.length) {
-    q = q.where("ageGroups", "array-contains-any", filters.ageGroups);
-  }
+  /* --- ძებნა ---
+     ტექსტი ახლა ინდექსზე მიდის და არა კოდში. `array-contains` ერთ
+     მოთხოვნაში მხოლოდ ერთხელ შეიძლება და `array-contains-any`-სთან ერთად
+     საერთოდ არ დაიშვება, ამიტომ ძებნისას ასაკი, სქესი და მარაგი კოდის
+     მხარეს გადადის. ეს იაფი დათმობაა: ტექსტი ისედაც ბევრად მეტს ჭრის,
+     ვიდრე ეს სამი ერთად, ანუ ფანჯარა მცირე რჩება.
 
-  // უნისექსი ორივე არჩევანში ჩანს, ამიტომ ორივე მნიშვნელობას ვთხოვთ
-  if (filters.gender) {
-    q = q.where("gender", "in", [filters.gender, "unisex"]);
-  }
+     ამავე დროს ეს ინდექსების რაოდენობასაც ზღუდავს: ძებნას სამი დალაგება
+     და კატეგორიის ორი ფორმა სჭირდება და არა ყველა ფილტრის ნამრავლი. */
+  const token = filters.query?.trim() ? primaryToken(filters.query) : null;
 
-  if (filters.inStock) {
-    q = q.where("inStock", "==", true);
+  if (token) {
+    q = q.where("searchTokens", "array-contains", token);
+  } else {
+    if (filters.ageGroups?.length) {
+      q = q.where("ageGroups", "array-contains-any", filters.ageGroups);
+    }
+
+    // უნისექსი ორივე არჩევანში ჩანს, ამიტომ ორივე მნიშვნელობას ვთხოვთ
+    if (filters.gender) {
+      q = q.where("gender", "in", [filters.gender, "unisex"]);
+    }
+
+    if (filters.inStock) {
+      q = q.where("inStock", "==", true);
+    }
   }
 
   const needsMemoryPass =
-    Boolean(filters.query?.trim()) ||
+    Boolean(token) ||
     (filters.brands?.length ?? 0) > 0 ||
     filters.minPrice != null ||
     filters.maxPrice != null;
 
-  return { q, needsMemoryPass };
+  /* ძებნის ტექსტი მოკლეა ან მხოლოდ სასვენი ნიშნებია: ვერცერთ თეგს ვერ
+     დაემთხვევა და შედეგიც ცარიელია. ამას ცალკე ვნიშნავთ, რომ მოთხოვნა
+     საერთოდ არ გაიგზავნოს. */
+  const emptyQuery = Boolean(filters.query?.trim()) && !token;
+
+  return { q, needsMemoryPass, token, emptyQuery };
 }
 
 function applySort(
@@ -120,14 +146,23 @@ function applySort(
   return q.orderBy("createdAt", "desc");
 }
 
-/** ტექსტის ძებნა კოდში: Firestore-ს სრული ტექსტის ძებნა არ აქვს */
-function matchesQuery(product: Product, term: string): boolean {
-  return (
-    product.name.toLowerCase().includes(term) ||
-    product.description.toLowerCase().includes(term) ||
-    (product.brand ?? "").toLowerCase().includes(term) ||
-    (product.tags ?? []).some((tag) => tag.toLowerCase().includes(term))
-  );
+/**
+ * დარჩენილი სიტყვები.
+ *
+ * ბაზა ერთი, ყველაზე გრძელი სიტყვით ჭრის. „ლურჯი კაბა" ორი სიტყვაა და
+ * მეორეც უნდა დაემთხვეს, თორემ ძებნა უფრო ფართო შედეგს დააბრუნებდა,
+ * ვიდრე მომხმარებელმა ითხოვა. ეს უკვე მცირე ნაკრებზე მოწმდება.
+ */
+function matchesRemainingWords(product: Product, term: string): boolean {
+  const tokens = product.searchTokens;
+  // ძველი პროდუქტი თეგების გარეშე: სახელზე ვბრუნდებით, რომ არ დაიკარგოს
+  if (!tokens?.length) {
+    const text = normalizeSearchText(
+      `${product.name} ${product.brand ?? ""} ${(product.tags ?? []).join(" ")}`
+    );
+    return searchWords(term).every((word) => text.includes(word));
+  }
+  return queryTokens(term).every((token) => tokens.includes(token));
 }
 
 /** კოდის მხარეს დამუშავებული პროდუქტების ჭერი, რომ ხარჯი შემოსაზღვრული იყოს */
@@ -146,7 +181,11 @@ export async function getCatalogPage(
   page: number,
   pageSize: number
 ): Promise<CatalogPage> {
-  const { q, needsMemoryPass } = buildQuery(filters);
+  const { q, needsMemoryPass, emptyQuery } = buildQuery(filters);
+
+  // ძებნის ტექსტი ვერცერთ თეგს ვერ დაემთხვევა: ბაზას ვერ ვაწუხებთ
+  if (emptyQuery) return { products: [], total: 0, approximate: false };
+
   const sorted = applySort(q, filters);
 
   if (!needsMemoryPass) {
@@ -174,8 +213,29 @@ export async function getCatalogPage(
   const snap = await sorted.limit(MEMORY_PASS_CAP).get();
   let list = snap.docs.map(toProduct);
 
-  const term = filters.query?.trim().toLowerCase();
-  if (term) list = list.filter((product) => matchesQuery(product, term));
+  const term = filters.query?.trim();
+  if (term) {
+    list = list.filter((product) => matchesRemainingWords(product, term));
+
+    /* ძებნისას ეს სამი ბაზაში ვერ მოხვდა (იხ. `buildQuery`), ამიტომ აქ
+       მოწმდება. ფანჯარა უკვე ტექსტითაა შემოსაზღვრული, ანუ იაფია. */
+    if (filters.ageGroups?.length) {
+      list = list.filter((product) =>
+        (product.ageGroups ?? []).some((age) =>
+          filters.ageGroups!.includes(age)
+        )
+      );
+    }
+    if (filters.gender) {
+      list = list.filter(
+        (product) =>
+          product.gender === filters.gender || product.gender === "unisex"
+      );
+    }
+    if (filters.inStock) {
+      list = list.filter((product) => product.inStock ?? product.stock > 0);
+    }
+  }
 
   const brands = filters.brands ?? [];
   if (brands.length > 0) {

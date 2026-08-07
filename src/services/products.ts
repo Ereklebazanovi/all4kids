@@ -13,6 +13,7 @@ import {
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { makeSlug } from "@/lib/slug";
+import { buildSearchTokens } from "@/lib/search-tokens.mjs";
 import type { AgeGroup, Category, Gender, Product } from "@/types";
 
 /* შენიშვნა მომავლისთვის: თუ ადმინი ქვე-კატეგორიას სხვა მშობელზე გადაიტანს,
@@ -48,18 +49,31 @@ async function normalize(input: ProductInput) {
   const categorySnap = await getDoc(
     doc(db, COLLECTIONS.categories, input.categoryId)
   );
-  const parentCategoryId = categorySnap.exists()
-    ? ((categorySnap.data() as Category).parentId ?? null)
+  const category = categorySnap.exists()
+    ? (categorySnap.data() as Category)
     : null;
+  const parentCategoryId = category?.parentId ?? null;
+
+  const brand = input.brand?.trim() ?? "";
+  const tags = input.tags ?? [];
 
   return {
     ...input,
-    brand: input.brand?.trim() ?? "",
-    tags: input.tags ?? [],
+    brand,
+    tags,
     warrantyMonths: input.warrantyMonths ?? null,
     parentCategoryId,
     effectivePrice: input.salePrice ?? input.price,
     inStock: input.stock > 0,
+    /* საძიებო პრეფიქსები. კატეგორიის სახელიც შედის, რომ „სათამაშო"
+       განყოფილების ნივთებს პოულობდეს მაშინაც, როცა ეს სიტყვა თვით
+       პროდუქტის სახელში არ წერია. */
+    searchTokens: buildSearchTokens({
+      name: input.name,
+      brand,
+      tags,
+      categoryName: category?.name,
+    }),
     // ფორმის შენახვა ვენდორის მიერ მარაგის დადასტურებაა
     stockUpdatedAt: Date.now(),
   };

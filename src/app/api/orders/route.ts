@@ -39,6 +39,7 @@ export async function POST(request: Request) {
       city,
       deliveryAddress: address,
       deliveryNote: body.deliveryNote?.trim(),
+      termsAccepted: body.termsAccepted === true,
     });
     return NextResponse.json(result);
   } catch (error) {

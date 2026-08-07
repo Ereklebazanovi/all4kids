@@ -17,13 +17,20 @@ const columns = [
       { href: "/login", label: "ვენდორის პანელი" },
     ],
   },
+  {
+    title: "სამართლებრივი",
+    links: [
+      { href: "/terms", label: "წესები და პირობები" },
+      { href: "/privacy", label: "კონფიდენციალურობა" },
+    ],
+  },
 ];
 
 export default function Footer() {
   return (
     <footer className="mt-20 border-t border-gray-200 bg-white">
       <Container>
-        <div className="grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-5">
           <div className="flex flex-col gap-3 lg:col-span-2">
             <Logo />
             <p className="max-w-xs text-sm leading-relaxed text-gray-600">

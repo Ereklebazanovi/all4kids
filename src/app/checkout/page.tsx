@@ -8,7 +8,7 @@ import { startGuestSession } from "@/services/auth";
 import { useAuth } from "@/context/AuthContext";
 import CityPicker from "@/components/CityPicker";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { Field, Input, Textarea } from "@/components/ui/Field";
+import { Checkbox, Field, Input, Textarea } from "@/components/ui/Field";
 import {
   Card,
   Container,
@@ -30,6 +30,7 @@ export default function CheckoutPage() {
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [note, setNote] = useState("");
+  const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -56,6 +57,12 @@ export default function CheckoutPage() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+
+    if (!agreed) {
+      setError("შეკვეთის გასაფორმებლად დაეთანხმეთ წესებსა და პირობებს");
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -82,6 +89,7 @@ export default function CheckoutPage() {
           city,
           deliveryAddress: address.trim(),
           deliveryNote: note.trim(),
+          termsAccepted: agreed,
         }),
       });
 
@@ -214,8 +222,39 @@ export default function CheckoutPage() {
             </Notice>
           )}
 
+          {/* თანხმობა გადახდის ღილაკის წინ დგას და არა გვერდის თავში:
+              მყიდველი მას ზუსტად მაშინ ხედავს, როცა გადაწყვეტილებას იღებს.
+              ბმულები ახალ ჩანართში იხსნება, თორემ შევსებული ფორმა დაიკარგება. */}
+          <Checkbox
+            checked={agreed}
+            onChange={(event) => setAgreed(event.target.checked)}
+          >
+            ვეთანხმები{" "}
+            <a
+              href="/terms"
+              target="_blank"
+              rel="noopener"
+              className="font-medium text-secondary-700 hover:underline"
+            >
+              წესებსა და პირობებს
+            </a>{" "}
+            და{" "}
+            <a
+              href="/privacy"
+              target="_blank"
+              rel="noopener"
+              className="font-medium text-secondary-700 hover:underline"
+            >
+              კონფიდენციალურობის პოლიტიკას
+            </a>
+            .
+          </Checkbox>
+
           {error && <Notice>{error}</Notice>}
 
+          {/* ღილაკი მონიშვნის გარეშეც აქტიურია: გამორთული ღილაკი მიზეზს არ
+              ხსნის და კლავიატურით ფოკუსსაც ვერ იღებს. დაჭერისას მყიდველი
+              ტექსტს კითხულობს და არა ჩამქრალ ღილაკს ხედავს. */}
           <Button type="submit" size="lg" disabled={submitting || blocked}>
             {submitting ? "მუშავდება" : "გადახდაზე გადასვლა"}
           </Button>

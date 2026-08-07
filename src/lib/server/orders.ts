@@ -6,6 +6,7 @@ import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getPlatformSettings } from "@/lib/server/settings";
 import { vendorDeliveryFee } from "@/lib/delivery";
 import { CITIES, zoneFor } from "@/lib/regions";
+import { TERMS_VERSION } from "@/content/legal/terms";
 import type {
   Order,
   OrderItem,
@@ -37,6 +38,13 @@ export interface CheckoutInput {
   deliveryAddress: string;
   /** კურიერისთვის: სადარბაზოს კოდი, დარეკვის თხოვნა და მისთანები */
   deliveryNote?: string;
+  /**
+   * მონიშნა თუ არა მყიდველმა თანხმობა წესებზე.
+   *
+   * ვერსიას კლიენტი არ აგზავნის: რომელი რედაქცია იყო ძალაში, სერვერმა
+   * იცის და მხოლოდ ის შეიძლება იყოს სანდო წყარო.
+   */
+  termsAccepted?: boolean;
 }
 
 export class CheckoutError extends Error {}
@@ -170,6 +178,13 @@ export async function createOrder(
   const merged = mergeItems(input.items);
   if (merged.size === 0) {
     throw new CheckoutError("კალათა ცარიელია");
+  }
+
+  /* თანხმობა სერვერზეც მოწმდება და არა მხოლოდ ჩექბოქსით: `/api/orders`
+     საჯარო endpoint-ია და პირობებზე თანხმობა სწორედ ის რამაა, რაზეც
+     შემდეგ დავეყრდნობით. */
+  if (input.termsAccepted !== true) {
+    throw new CheckoutError("დაეთანხმეთ წესებსა და პირობებს");
   }
 
   const settings = await getPlatformSettings();
@@ -337,6 +352,8 @@ export async function createOrder(
       paymentStatus: "pending",
       vendorIds: [...byVendor.keys()],
       expiresAt: now + ORDER_TTL_MS,
+      // რედაქცია სერვერიდან: მხოლოდ ჩვენ ვიცით, რომელი ტექსტი ეწერა გვერდზე
+      acceptedTerms: { version: TERMS_VERSION, at: now },
       createdAt: now,
       updatedAt: now,
     };

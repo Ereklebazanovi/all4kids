@@ -42,6 +42,34 @@ export function Input({
   return <input className={cn(control, className)} {...rest} />;
 }
 
+/**
+ * თანხმობის ველი.
+ *
+ * წარწერა `ReactNode`-ია და არა სტრიქონი, რადგან თანხმობის ტექსტში
+ * თითქმის ყოველთვის ბმულია, ბმული კი დასაწკაპუნებელი უნდა იყოს ისე, რომ
+ * თავად ჩექბოქსი არ ჩაირთოს.
+ */
+export function Checkbox({
+  className,
+  children,
+  ...rest
+}: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <label className="flex items-start gap-2.5 text-sm leading-relaxed text-gray-700">
+      <input
+        type="checkbox"
+        className={cn(
+          "mt-0.5 size-4 shrink-0 cursor-pointer rounded border-gray-300",
+          "accent-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2",
+          className
+        )}
+        {...rest}
+      />
+      <span>{children}</span>
+    </label>
+  );
+}
+
 export function Textarea({
   className,
   ...rest

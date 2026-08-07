@@ -1,0 +1,115 @@
+import "server-only";
+
+import { adminDb } from "@/lib/firebase/adminApp";
+import { COLLECTIONS } from "@/lib/firebase/collections";
+import { checkTaxId } from "@/lib/identifiers";
+import { VENDOR_TERMS_VERSION } from "@/content/legal/vendor";
+import type { LegalType, Vendor, VendorContacts } from "@/types";
+
+export class VendorApplicationError extends Error {}
+
+export interface VendorApplicationInput {
+  businessName: string;
+  phone: string;
+  description?: string;
+  whatsapp?: string;
+  instagram?: string;
+  facebook?: string;
+  website?: string;
+  address?: string;
+  logoUrl?: string;
+  legalType: LegalType;
+  legalName: string;
+  taxId: string;
+  /** მონიშნა თუ არა ვენდორმა თანხმობა. ვერსიას სერვერი წერს, იხილე ქვემოთ. */
+  termsAccepted?: boolean;
+}
+
+function clean(value: string | undefined): string {
+  return (value ?? "").trim();
+}
+
+/**
+ * ვენდორის განაცხადი.
+ *
+ * რატომ სერვერზე და არა კლიენტიდან, როგორც ადრე იყო: ეს დოკუმენტი
+ * ხელშეკრულების დადების ერთადერთი მტკიცებულებაა. ვენდორთან ქაღალდი არსად
+ * იწერება, ანუ თუ ხვალ დავა დაიწყო, ჩვენი ერთადერთი არგუმენტი იქნება
+ * `acceptedTerms`. ბრაუზერიდან ნაწერი ჩანაწერი კი იმას ნიშნავს, რომ ვენდორს
+ * თავად შეეძლო აერჩია, რომელ ვერსიას და რომელ თარიღს დაეთანხმებოდა.
+ *
+ * მყიდველთან ეს თავიდანვე სწორად გავაკეთეთ (`createOrder` ვერსიას
+ * `TERMS_VERSION`-იდან თავად აწერს), ვენდორთან კი პირიქით იყო.
+ */
+export async function createVendorApplication(
+  uid: string,
+  input: VendorApplicationInput
+): Promise<void> {
+  if (input.termsAccepted !== true) {
+    throw new VendorApplicationError("დაეთანხმეთ თანამშრომლობის წესებს");
+  }
+
+  const businessName = clean(input.businessName);
+  const phone = clean(input.phone);
+  const legalName = clean(input.legalName);
+  const address = clean(input.address);
+
+  if (businessName.length < 2) {
+    throw new VendorApplicationError("შეიყვანეთ ბიზნესის სახელი");
+  }
+  if (!phone) {
+    throw new VendorApplicationError("შეიყვანეთ საკონტაქტო ტელეფონი");
+  }
+  if (legalName.length < 2) {
+    throw new VendorApplicationError("შეიყვანეთ იურიდიული დასახელება");
+  }
+  if (input.legalType !== "individual" && input.legalType !== "company") {
+    throw new VendorApplicationError("აირჩიეთ, ფიზიკური ხართ თუ იურიდიული პირი");
+  }
+
+  /* იურიდიული პირის მისამართი პროდუქტის გვერდზე ქვეყნდება და კანონიც
+     მოვაჭრის მისამართს ითხოვს. ფიზიკურ პირს ის არჩევითი რჩება, რადგან
+     იქ ეს ველი ხშირად საცხოვრებელია. */
+  if (input.legalType === "company" && !address) {
+    throw new VendorApplicationError("იურიდიული პირისთვის მისამართი სავალდებულოა");
+  }
+
+  const checked = checkTaxId(input.taxId, input.legalType);
+  if ("error" in checked) throw new VendorApplicationError(checked.error);
+
+  const ref = adminDb.collection(COLLECTIONS.vendors).doc(uid);
+  const existing = await ref.get();
+  if (existing.exists) {
+    throw new VendorApplicationError("განაცხადი უკვე გაგზავნილია");
+  }
+
+  const contacts: VendorContacts = { phone };
+  if (clean(input.whatsapp)) contacts.whatsapp = clean(input.whatsapp);
+  if (clean(input.instagram)) contacts.instagram = clean(input.instagram);
+  if (clean(input.facebook)) contacts.facebook = clean(input.facebook);
+
+  const now = Date.now();
+  const vendor: Vendor = {
+    id: uid,
+    ownerUid: uid,
+    businessName,
+    contacts,
+    legalType: input.legalType,
+    legalName,
+    taxId: checked.value,
+    status: "pending",
+    deliveryFee: null,
+    commissionPercent: null,
+    pendingBalance: 0,
+    // რედაქცია სერვერიდან: მხოლოდ ჩვენ ვიცით, რომელი ტექსტი ეწერა გვერდზე
+    acceptedTerms: { version: VENDOR_TERMS_VERSION, at: now },
+    createdAt: now,
+    updatedAt: now,
+    ...(clean(input.description) ? { description: clean(input.description) } : {}),
+    ...(clean(input.website) ? { website: clean(input.website) } : {}),
+    ...(address ? { address } : {}),
+    ...(clean(input.logoUrl) ? { logoUrl: clean(input.logoUrl) } : {}),
+  };
+
+  await ref.set(vendor);
+}

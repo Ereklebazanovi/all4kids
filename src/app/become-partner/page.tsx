@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
@@ -10,7 +10,6 @@ import ImageUploader from "@/components/ImageUploader";
 import { checkTaxId } from "@/lib/identifiers";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/Field";
-import { VENDOR_TERMS_VERSION } from "@/content/legal/vendor";
 import {
   Card,
   Container,
@@ -103,36 +102,40 @@ export default function BecomePartnerPage() {
     }
 
     setSubmitting(true);
-    const now = Date.now();
-    const vendor: Vendor = {
-      id: firebaseUser.uid,
-      ownerUid: firebaseUser.uid,
-      businessName: businessName.trim(),
-      contacts: {
-        phone: phone.trim(),
-        ...(whatsapp.trim() ? { whatsapp: whatsapp.trim() } : {}),
-        ...(facebook.trim() ? { facebook: facebook.trim() } : {}),
-        ...(instagram.trim() ? { instagram: instagram.trim() } : {}),
-      },
-      legalType,
-      legalName: legalName.trim(),
-      taxId: checked.value,
-      status: "pending",
-      deliveryFee: null,
-      commissionPercent: null,
-      pendingBalance: 0,
-      // რომელ რედაქციას დაეთანხმა: ოფერტა მხოლოდ მაშინაა ოფერტა, თუ ეს წერია
-      acceptedTerms: { version: VENDOR_TERMS_VERSION, at: now },
-      createdAt: now,
-      updatedAt: now,
-      ...(description.trim() ? { description: description.trim() } : {}),
-      ...(website.trim() ? { website: website.trim() } : {}),
-      ...(address.trim() ? { address: address.trim() } : {}),
-      ...(logo[0] ? { logoUrl: logo[0] } : {}),
-    };
 
+    /* დოკუმენტს სერვერი ქმნის და არა ეს ფორმა. მიზეზი თანხმობაა: ვენდორთან
+       ქაღალდი არსად იწერება, ანუ `acceptedTerms` ხელშეკრულების ერთადერთი
+       მტკიცებულებაა, და ბრაუზერიდან ნაწერი ვერსია მტკიცებულება ვერ იქნება.
+       ვერსიას აქედან საერთოდ არ ვგზავნით: მას სერვერი აწერს. */
     try {
-      await setDoc(doc(db, COLLECTIONS.vendors, firebaseUser.uid), vendor);
+      const token = await firebaseUser.getIdToken();
+      const response = await fetch("/api/vendor/apply", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          businessName,
+          phone,
+          description,
+          whatsapp,
+          instagram,
+          facebook,
+          website,
+          address,
+          logoUrl: logo[0] ?? "",
+          legalType,
+          legalName,
+          taxId: checked.value,
+          termsAccepted: agreed,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(data.error ?? "განაცხადის გაგზავნა ვერ მოხერხდა. სცადეთ ხელახლა.");
+        return;
+      }
       setExistingStatus("pending");
     } catch {
       setError("განაცხადის გაგზავნა ვერ მოხერხდა. სცადეთ ხელახლა.");

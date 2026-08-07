@@ -15,8 +15,12 @@
  *   npm run dev
  *   node --env-file=.env.local e2e-orders.mjs
  *
+ * მხოლოდ ნარჩენების წასაშლელად, სერვერის გარეშე:
+ *   node --env-file=.env.local e2e-orders.mjs clean
+ *
  * აქ ჩაწერილი მონაცემები ნამდვილ ბაზაშია, ამიტომ ყველა დოკუმენტს
- * `[e2e]` პრეფიქსი აქვს და `finally` ბლოკი მათ ყოველთვის შლის.
+ * `[e2e]` პრეფიქსი აქვს და `sweep` მათ ყოველთვის შლის: ჯერ გაშვების
+ * დასაწყისში, შემდეგ ბოლოს.
  */
 
 import { cert, getApps, initializeApp } from "firebase-admin/app";
@@ -65,13 +69,6 @@ function check(label, actual, expected) {
 
 /* ---------- დამხმარეები ---------- */
 
-const created = {
-  users: [],
-  vendors: [],
-  products: [],
-  orders: [],
-};
-
 /** ID ტოკენი uid-ისთვის: custom token, შემდეგ გაცვლა REST-ით */
 async function idTokenFor(uid) {
   const customToken = await auth.createCustomToken(uid);
@@ -108,7 +105,6 @@ async function makeVendor({ deliveryFee = null, commissionPercent = null } = {})
     email: `e2e-vendor-${stamp}@example.com`,
     password: `pw-${stamp}`,
   });
-  created.users.push(user.uid);
   await db.collection("users").doc(user.uid).set({
     uid: user.uid,
     email: user.email,
@@ -128,7 +124,6 @@ async function makeVendor({ deliveryFee = null, commissionPercent = null } = {})
     createdAt: stamp,
     updatedAt: stamp,
   });
-  created.vendors.push(user.uid);
   return user.uid;
 }
 
@@ -157,7 +152,6 @@ async function makeProduct(vendorId, { stock, price = 10 }) {
     createdAt: now,
     updatedAt: now,
   });
-  created.products.push(ref.id);
   return ref.id;
 }
 
@@ -204,7 +198,6 @@ async function setup() {
     email: `e2e-customer-${stamp}@example.com`,
     password: `pw-${stamp}`,
   });
-  created.users.push(customer.uid);
   await db.collection("users").doc(customer.uid).set({
     uid: customer.uid,
     email: customer.email,
@@ -218,7 +211,6 @@ async function setup() {
     email: `e2e-admin-${stamp}@example.com`,
     password: `pw-${stamp}`,
   });
-  created.users.push(admin.uid);
   await db.collection("users").doc(admin.uid).set({
     uid: admin.uid,
     email: admin.email,
@@ -232,7 +224,6 @@ async function setup() {
     email: `e2e-vendor-${stamp}@example.com`,
     password: `pw-${stamp}`,
   });
-  created.users.push(vendorUser.uid);
   await db.collection("users").doc(vendorUser.uid).set({
     uid: vendorUser.uid,
     email: vendorUser.email,
@@ -252,7 +243,6 @@ async function setup() {
     createdAt: stamp,
     updatedAt: stamp,
   });
-  created.vendors.push(vendorUser.uid);
 
   return {
     customerToken: await idTokenFor(customer.uid),
@@ -261,39 +251,88 @@ async function setup() {
   };
 }
 
-async function cleanup() {
-  console.log("\nსატესტო მონაცემების წაშლა");
+/* ---------- გასუფთავება ----------
 
-  // უარყოფილი checkout `undefined`-ს აბრუნებს: გასუფთავება მას არ უნდა დაეყრდნოს
-  for (const orderId of created.orders.filter(Boolean)) {
-    const subs = await db
-      .collection("orders")
-      .doc(orderId)
-      .collection("subOrders")
-      .get();
-    for (const sub of subs.docs) await sub.ref.delete();
-    await db.collection("orders").doc(orderId).delete();
-  }
-  for (const productId of created.products) {
-    await db.collection("products").doc(productId).delete();
-  }
-  for (const vendorId of created.vendors) {
-    const payouts = await db
-      .collection("vendors")
-      .doc(vendorId)
-      .collection("payouts")
-      .get();
-    for (const payout of payouts.docs) await payout.ref.delete();
-    await db.collection("vendors").doc(vendorId).delete();
-  }
-  for (const uid of created.users) {
-    await db.collection("users").doc(uid).delete();
-    await auth.deleteUser(uid).catch(() => {});
+   გასუფთავება განზრახ არ ეყრდნობა იმას, რა შეიქმნა ამ გაშვებაზე.
+
+   ადრე სწორედ ასე იყო: სია მეხსიერებაში ივსებოდა და `finally` მას შლიდა.
+   ეს იმდენ ხანს მუშაობდა, სანამ სკრიპტი ბოლომდე მიდიოდა. ერთხელ გაშვება
+   შუაში შეწყდა და `finally`-მ ვერ მოასწრო: ბაზაში დარჩა სატესტო ვენდორი
+   და ორი პროდუქტი სტატუსით `approved`, ანუ ისინი ლაივ კატალოგში იდგნენ,
+   ფოტოს გარეშე, 10 ლარად. მეხსიერების სია პროცესთან ერთად ქრება, ბაზაში
+   ჩაწერილი კი რჩება.
+
+   ამიტომ ერთადერთი წყარო `[e2e]` პრეფიქსია. ნებისმიერი გაშვების ნარჩენს
+   შემდეგი გაშვება თავიდანვე ალაგებს, მაშინაც კი, თუ წინა ჩავარდა. */
+
+/** დოკუმენტები, რომელთა ტექსტური ველი `[e2e]`-ით იწყება */
+async function taggedDocs(collectionName, field) {
+  // ￿ ზედა ზღვარია: „ყველაფერი, რაც `[e2e]`-ით იწყება"
+  const snap = await db
+    .collection(collectionName)
+    .where(field, ">=", TAG)
+    .where(field, "<", `${TAG}￿`)
+    .get();
+  return snap.docs;
+}
+
+async function deleteSubcollection(ref, name) {
+  const snap = await ref.collection(name).get();
+  for (const doc of snap.docs) await doc.ref.delete();
+}
+
+/** ყველა `[e2e]` ჩანაწერის წაშლა, მიუხედავად იმისა, რომელმა გაშვებამ დატოვა */
+async function sweep(title) {
+  const orders = await taggedDocs("orders", "customerName");
+  for (const doc of orders) {
+    await deleteSubcollection(doc.ref, "subOrders");
+    await doc.ref.delete();
   }
 
+  const products = await taggedDocs("products", "name");
+  for (const doc of products) await doc.ref.delete();
+
+  const vendors = await taggedDocs("vendors", "businessName");
+  for (const doc of vendors) {
+    await deleteSubcollection(doc.ref, "payouts");
+    await doc.ref.delete();
+  }
+
+  const users = await taggedDocs("users", "displayName");
+  for (const doc of users) await doc.ref.delete();
+
+  /* Authentication-ის ანგარიშები ცალკე ცხოვრობს: `users` დოკუმენტის წაშლა
+     მათ არ ეხება. მიტოვებული ანგარიში პაროლით შესვლის უფლებას ინარჩუნებს,
+     ამიტომ ისინი ელფოსტის ფორმით იძებნება და ცალკე იშლება. */
+  const staleAccounts = [];
+  let pageToken;
+  do {
+    const page = await auth.listUsers(1000, pageToken);
+    for (const account of page.users) {
+      const email = account.email ?? "";
+      if (email.startsWith("e2e-") && email.endsWith("@example.com")) {
+        staleAccounts.push(account.uid);
+      }
+    }
+    pageToken = page.pageToken;
+  } while (pageToken);
+  for (const uid of staleAccounts) await auth.deleteUser(uid).catch(() => {});
+
+  const total =
+    orders.length +
+    products.length +
+    vendors.length +
+    users.length +
+    staleAccounts.length;
+
+  if (total === 0) {
+    console.log(`\n${title}: სუფთაა`);
+    return;
+  }
   console.log(
-    `  წაიშალა: ${created.orders.length} შეკვეთა, ${created.products.length} პროდუქტი, ` +
-      `${created.vendors.length} ვენდორი, ${created.users.length} მომხმარებელი`
+    `\n${title}: ${orders.length} შეკვეთა, ${products.length} პროდუქტი, ` +
+      `${vendors.length} ვენდორი, ${users.length} მომხმარებელი, ` +
+      `${staleAccounts.length} ანგარიში`
   );
 }
 
@@ -308,7 +347,6 @@ async function scenarioStockAndInStock({ customerToken, vendorId }) {
     { productId, quantity: 1 },
   ]);
   check("checkout გავიდა", status, 200);
-  created.orders.push(data.orderId);
 
   let product = await readProduct(productId);
   check("მარაგი ნულია", product.stock, 0);
@@ -338,7 +376,6 @@ async function scenarioExpiry({ customerToken, vendorId }) {
   const productId = await makeProduct(vendorId, { stock: 1 });
 
   const first = await checkout(customerToken, [{ productId, quantity: 1 }]);
-  created.orders.push(first.data.orderId);
   check("პირველი შეკვეთა გავიდა", first.status, 200);
   check("მარაგი დაიჭირა", (await readProduct(productId)).stock, 0);
 
@@ -356,7 +393,6 @@ async function scenarioExpiry({ customerToken, vendorId }) {
   const second = await checkout(customerToken, [
     { productId: productId2, quantity: 1 },
   ]);
-  created.orders.push(second.data.orderId);
   check("მომდევნო checkout გავიდა", second.status, 200);
 
   const released = await db.collection("orders").doc(first.data.orderId).get();
@@ -368,7 +404,6 @@ async function scenarioExpiry({ customerToken, vendorId }) {
 
   const retry = await checkout(customerToken, [{ productId, quantity: 1 }]);
   check("გათავისუფლებული ერთეული ისევ იყიდება", retry.status, 200);
-  if (retry.data.orderId) created.orders.push(retry.data.orderId);
 
   // ვადაგასულის გადახდა უკვე აღარ უნდა გავიდეს
   const latePay = await pay(customerToken, first.data.orderId, true);
@@ -390,7 +425,6 @@ async function scenarioCancel({ customerToken, adminToken, vendorId }) {
   const { data } = await checkout(customerToken, [
     { productId, quantity: 2 },
   ]);
-  created.orders.push(data.orderId);
   await pay(customerToken, data.orderId, true);
 
   // 2 × 100 = 200, საკომისიო 10% = 20, მიტანა 5 → 185
@@ -449,11 +483,9 @@ async function scenarioDeletedProduct({ customerToken, vendorId }) {
   const { data } = await checkout(customerToken, [
     { productId, quantity: 1 },
   ]);
-  created.orders.push(data.orderId);
 
   // ვენდორმა პროდუქტი წაშალა, სანამ მყიდველი იხდიდა
   await db.collection("products").doc(productId).delete();
-  created.products = created.products.filter((id) => id !== productId);
 
   const result = await pay(customerToken, data.orderId, false);
   check("ჩავარდნილი გადახდა დამუშავდა", result.status, 200);
@@ -477,7 +509,6 @@ async function scenarioDuplicateItems({ customerToken, vendorId }) {
     { productId, quantity: 1 },
   ]);
   check("ჯამური რაოდენობა მარაგს აღემატება, უარი", result.status, 409);
-  if (result.data.orderId) created.orders.push(result.data.orderId);
 
   const product = await readProduct(productId);
   check("მარაგი მინუსში არ წასულა", product.stock, 1);
@@ -500,7 +531,6 @@ async function scenarioDeliveryFees({ customerToken }) {
     { productId: productB, quantity: 1 },
   ]);
   check("ორვენდორიანი checkout გავიდა", status, 200);
-  created.orders.push(data.orderId);
 
   // 50 + 30 = 80 პროდუქტი, 12 + 7 = 19 მიტანა
   check("სერვერი ინდივიდუალურ ტარიფებს ჭრის", data.totalAmount, 99);
@@ -583,7 +613,6 @@ async function scenarioSuspendedVendor({ customerToken }) {
 
   const back = await checkout(customerToken, [{ productId, quantity: 1 }]);
   check("ისევ იყიდება", back.status, 200);
-  if (back.data.orderId) created.orders.push(back.data.orderId);
 }
 
 /* ---------- გაშვება ---------- */
@@ -599,6 +628,10 @@ async function main() {
     process.exit(1);
   }
 
+  /* წინა გაშვების ნარჩენი ჯერ ილაგება. ეს არ არის ზედმეტი სიფრთხილე:
+     ნარჩენი პროდუქტი `approved` სტატუსით ლაივ კატალოგში დგას. */
+  await sweep("წინა გაშვების ნარჩენები");
+
   const context = await setup();
 
   await scenarioStockAndInStock(context);
@@ -610,15 +643,26 @@ async function main() {
   await scenarioSuspendedVendor(context);
 }
 
-main()
-  .catch((error) => {
-    failed += 1;
-    console.error("\nსკრიპტი შეწყდა:", error);
-  })
-  .finally(async () => {
-    await cleanup().catch((error) =>
-      console.error("გასუფთავება ვერ დასრულდა:", error)
-    );
-    console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
-    process.exit(failed > 0 ? 1 : 0);
-  });
+/* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.
+   სწორედ ის გამოგადგება, თუ წინა გაშვება შუაში შეწყდა. */
+if (process.argv[2] === "clean") {
+  sweep("სატესტო მონაცემების წაშლა")
+    .catch((error) => {
+      console.error("გასუფთავება ვერ დასრულდა:", error);
+      process.exitCode = 1;
+    })
+    .finally(() => process.exit(process.exitCode ?? 0));
+} else {
+  main()
+    .catch((error) => {
+      failed += 1;
+      console.error("\nსკრიპტი შეწყდა:", error);
+    })
+    .finally(async () => {
+      await sweep("სატესტო მონაცემების წაშლა").catch((error) =>
+        console.error("გასუფთავება ვერ დასრულდა:", error)
+      );
+      console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
+      process.exit(failed > 0 ? 1 : 0);
+    });
+}

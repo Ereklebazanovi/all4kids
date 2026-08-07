@@ -7,17 +7,19 @@ import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
 import { getVendorProfile } from "@/services/finance";
+import { DEFAULT_SETTINGS, getSettings } from "@/services/settings";
 import ImageUploader from "@/components/ImageUploader";
 import { checkIban, formatIban } from "@/lib/identifiers";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Card, Notice, SectionHeading, Skeleton } from "@/components/ui/Surface";
-import type { Vendor } from "@/types";
+import type { PlatformSettings, Vendor } from "@/types";
 
 export default function VendorProfilePage() {
   const { firebaseUser } = useAuth();
   const [vendor, setVendor] = useState<Vendor | null>(null);
+  const [settings, setSettings] = useState<PlatformSettings | null>(null);
 
   const [businessName, setBusinessName] = useState("");
   const [description, setDescription] = useState("");
@@ -39,6 +41,10 @@ export default function VendorProfilePage() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    getSettings().then(setSettings).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -73,6 +79,20 @@ export default function VendorProfilePage() {
     if (!firebaseUser) return;
     setError("");
     setSaved("");
+
+    /* მიტანის ჭერი. საკომისიო მხოლოდ პროდუქციის ღირებულებიდან ითვლება,
+       ანუ ფასის მიტანაში გადატანა მისი გვერდის ავლის მარტივი გზა იქნებოდა.
+       ვენდორის წესების 6.7 ამას კრძალავს, ეს შემოწმება კი აღასრულებს. */
+    const max = settings?.maxDeliveryFee ?? DEFAULT_SETTINGS.maxDeliveryFee;
+    for (const value of [tbilisiFee, regionFee]) {
+      const fee = value.trim() === "" ? null : Number(value);
+      if (fee !== null && (!Number.isFinite(fee) || fee < 0 || fee > max)) {
+        setError(
+          `მიტანის ტარიფი 0-დან ${max} ლარამდე უნდა იყოს. ტარიფი რეალურ ხარჯს უნდა შეესაბამებოდეს და პროდუქტის ფასს ვერ ჩაანაცვლებს.`
+        );
+        return;
+      }
+    }
 
     /* ანგარიშის ნომერი არჩევითია, მაგრამ თუ შევსებულია, სწორი უნდა იყოს.
        ერთი შეცვლილი ციფრი ნიშნავს, რომ ფული სხვის ანგარიშზე მიდის და

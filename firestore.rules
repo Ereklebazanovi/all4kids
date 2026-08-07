@@ -18,6 +18,21 @@ service cloud.firestore {
       return isSignedIn()
         && get(/databases/$(database)/documents/vendors/$(request.auth.uid)).data.status == 'approved';
     }
+    /* მიტანის ტარიფის აბსოლუტური ჭერი.
+
+       საკომისიო მხოლოდ პროდუქციის ღირებულებიდან ითვლება, მიტანა კი სრულად
+       ვენდორს რჩება: ჭერის გარეშე 100 ლარიანი ნივთის 10 ლარად და 90 ლარიანი
+       მიტანით გაყიდვა საკომისიოს გვერდის ავლის ღია გზაა.
+
+       რეალური, დასარეგულირებელი ზღვარი `settings/platform`-შია და ფორმაში
+       მოწმდება. აქ დაწერილი რიცხვი უკანასკნელი ბარიერია იმ შემთხვევისთვის,
+       როცა ჩაწერა ფორმას გვერდს აუვლის. `get()` აქ განზრახ არ გვაქვს:
+       პარამეტრების კითხვა ყოველ ჩაწერაზე ერთი დამატებითი წაკითხვაა. */
+    function deliveryWithinCap(data) {
+      return !('delivery' in data.keys())
+        || (data.delivery.tbilisi == null || data.delivery.tbilisi <= 500)
+        && (data.delivery.regions == null || data.delivery.regions <= 500);
+    }
 
     // ---------- მომხმარებლები ----------
     match /users/{uid} {
@@ -35,9 +50,12 @@ service cloud.firestore {
       // საჯარო პროფილები (მაღაზიის გვერდი)
       allow read: if true;
       // „გახდი პარტნიორი", მხოლოდ საკუთარი, მხოლოდ pending, ნულოვანი ბალანსით
+      /* თანამშრომლობის წესებზე თანხმობის გარეშე განაცხადი არ იქმნება:
+         ოფერტა მხოლოდ მაშინაა ოფერტა, თუ თანხმობის კვალი დოკუმენტშია. */
       allow create: if isSelf(vendorId)
         && request.resource.data.status == 'pending'
-        && request.resource.data.pendingBalance == 0;
+        && request.resource.data.pendingBalance == 0
+        && request.resource.data.acceptedTerms.version is string;
       /* ვენდორი ცვლის საკუთარ პროფილს, მაგრამ ვერ შეეხება სტატუსს, ბალანსს
          და ტარიფებს.
 
@@ -51,11 +69,13 @@ service cloud.firestore {
         || (isSelf(vendorId)
           && request.resource.data.status == resource.data.status
           && request.resource.data.pendingBalance == resource.data.pendingBalance
+          && request.resource.data.get('payoutDebt', 0) == resource.data.get('payoutDebt', 0)
           && request.resource.data.commissionPercent == resource.data.commissionPercent
           && request.resource.data.deliveryFee == resource.data.deliveryFee
           && request.resource.data.legalType == resource.data.legalType
           && request.resource.data.legalName == resource.data.legalName
-          && request.resource.data.taxId == resource.data.taxId);
+          && request.resource.data.taxId == resource.data.taxId
+          && deliveryWithinCap(request.resource.data));
       allow delete: if isAdmin();
 
       // ფინანსური ჟურნალი, წერს მხოლოდ სერვერი (Admin SDK)
@@ -156,19 +176,24 @@ service cloud.firestore {
           || (isSignedIn() && resource.data.vendorId == request.auth.uid)
           || (isSignedIn()
             && get(/databases/$(database)/documents/orders/$(orderId)).data.customerUid == request.auth.uid);
-        /* ვენდორი შეკვეთას მხოლოდ წინ მიაქვს და გაუქმებას ითხოვს.
-           `cancelled` მისთვის დახურულია: გადახდილ შეკვეთაზე გაუქმება ნიშნავს,
-           რომ მყიდველს ფული უნდა დაუბრუნდეს და ვენდორის ბალანსი შემცირდეს.
-           ორივე სერვერზე, ერთ ტრანზაქციაში ხდება (`cancelSubOrder`), ამიტომ
-           ვენდორის პირდაპირი ჩაწერა აქ დაშვებული არ არის: ადრე ის ბალანსს
-           სამუდამოდ არეულს ტოვებდა. */
+        /* ვენდორს პირდაპირი ჩაწერიდან მხოლოდ გაუქმების მოთხოვნა რჩება.
+
+           `cancelled` მისთვის თავიდანვე დახურული იყო: გადახდილ შეკვეთაზე
+           გაუქმება ნიშნავს, რომ მყიდველს ფული უნდა დაუბრუნდეს და ვენდორის
+           ბალანსი შემცირდეს, ეს კი სერვერზე, ერთ ტრანზაქციაში ხდება
+           (`cancelSubOrder`).
+
+           `status` ახლა იმავე მიზეზით დაიხურა: „ჩაბარებულად" მონიშვნიდან
+           ითვლება როგორც მყიდველის 14 დღიანი დაბრუნების ვადა, ისე ვენდორის
+           თანხის მომწიფება (`deliveredAt`, `payoutEligibleAt`). კლიენტს რომ
+           ეს ველები დაეწერა, ვენდორი თარიღს უკან გადასწევდა და ფულს ვადაზე
+           ადრე მიიღებდა. სტატუსი ახლა `/api/vendor/orders/status`-ზე გადის. */
         allow update: if isAdmin()
           || (isSignedIn()
             && resource.data.vendorId == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['status', 'updatedAt', 'cancelRequested', 'cancelReason'])
-            && (request.resource.data.status == resource.data.status
-              || request.resource.data.status in ['confirmed', 'shipped', 'delivered']));
+              .hasOnly(['updatedAt', 'cancelRequested', 'cancelReason'])
+            && request.resource.data.status == resource.data.status);
         allow create, delete: if false;
       }
     }

@@ -10,6 +10,7 @@ import { Card, Notice, Skeleton } from "@/components/ui/Surface";
 export default function AdminSettingsPage() {
   const [commission, setCommission] = useState("");
   const [deliveryFee, setDeliveryFee] = useState("");
+  const [maxDelivery, setMaxDelivery] = useState("");
   const [subscription, setSubscription] = useState("");
   const [checkoutEnabled, setCheckoutEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -22,6 +23,7 @@ export default function AdminSettingsPage() {
       .then((settings) => {
         setCommission(String(settings.defaultCommissionPercent));
         setDeliveryFee(String(settings.defaultDeliveryFee));
+        setMaxDelivery(String(settings.maxDeliveryFee));
         setSubscription(String(settings.serviceSubscriptionPrice));
         setCheckoutEnabled(settings.checkoutEnabled);
       })
@@ -35,6 +37,7 @@ export default function AdminSettingsPage() {
 
     const commissionValue = Number(commission);
     const deliveryValue = Number(deliveryFee);
+    const maxDeliveryValue = Number(maxDelivery);
     const subscriptionValue = Number(subscription);
 
     if (
@@ -54,12 +57,17 @@ export default function AdminSettingsPage() {
       setError("ტარიფები უარყოფითი ვერ იქნება.");
       return;
     }
+    if (!Number.isFinite(maxDeliveryValue) || maxDeliveryValue < deliveryValue) {
+      setError("მიტანის ჭერი ნაგულისხმევ ტარიფზე ნაკლები ვერ იქნება.");
+      return;
+    }
 
     setSaving(true);
     try {
       await saveSettings({
         defaultCommissionPercent: commissionValue,
         defaultDeliveryFee: deliveryValue,
+        maxDeliveryFee: maxDeliveryValue,
         serviceSubscriptionPrice: subscriptionValue,
         checkoutEnabled,
       });
@@ -113,6 +121,21 @@ export default function AdminSettingsPage() {
               step="0.5"
               value={deliveryFee}
               onChange={(event) => setDeliveryFee(event.target.value)}
+            />
+          </Field>
+
+          {/* ჭერი საკომისიოს იცავს: მიტანა საკომისიოთი არ იბეგრება, ანუ
+              ფასის მიტანაში გადატანა მისი გვერდის ავლის მარტივი გზაა. */}
+          <Field
+            label="მიტანის მაქსიმალური ტარიფი (₾)"
+            hint="ვენდორი ამაზე მეტს ვერ მიუთითებს"
+          >
+            <Input
+              type="number"
+              min="0"
+              step="1"
+              value={maxDelivery}
+              onChange={(event) => setMaxDelivery(event.target.value)}
             />
           </Field>
 

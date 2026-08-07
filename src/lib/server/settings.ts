@@ -10,6 +10,7 @@ export const SETTINGS_DOC_ID = "platform";
 export const DEFAULT_SETTINGS: PlatformSettings = {
   defaultCommissionPercent: 10,
   defaultDeliveryFee: 5,
+  maxDeliveryFee: 50,
   serviceSubscriptionPrice: 50,
   checkoutEnabled: true,
   updatedAt: 0,

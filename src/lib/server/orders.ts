@@ -8,6 +8,7 @@ import { vendorDeliveryFee } from "@/lib/delivery";
 import { CITIES, zoneFor } from "@/lib/regions";
 import { TERMS_VERSION } from "@/content/legal/terms";
 import type {
+  FulfillmentStatus,
   Order,
   OrderItem,
   Product,
@@ -59,6 +60,38 @@ export const ORDER_TTL_MS = 30 * 60 * 1000;
 
 /** ერთ გასუფთავებაზე რამდენ ვადაგასულ შეკვეთას ვამუშავებთ */
 const RELEASE_BATCH = 20;
+
+/**
+ * რამდენ ხანს რჩება ვენდორის თანხა შეყოვნებული ჩაბარების შემდეგ.
+ *
+ * მყიდველს კანონით 14 დღე აქვს ნივთის უპირობოდ დასაბრუნებლად. თუ ფული
+ * ვენდორთან ამ ვადის გასვლამდე გავა, დაბრუნება ჩვენი ჯიბიდან ხდება.
+ */
+const PAYOUT_HOLD_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * სარეზერვო ვადა გადახდიდან.
+ *
+ * ვენდორი, რომელიც ჩაბარებას საერთოდ არ ნიშნავს, თანხას სამუდამოდ ვერ
+ * დაკარგავს. ეს ვადა ჭერია და არა ათვლის დასაწყისი: 30 დღეში მიტანა
+ * თითქმის ყოველთვის მომხდარია და დაბრუნების ფანჯარაც დახურულია.
+ */
+const PAYOUT_FALLBACK_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * როდის ხდება ქვე-შეკვეთის თანხა გადარიცხვადი.
+ *
+ * ვენდორის წესების 10.1: ჩაბარებიდან 14 დღე ან გადახდიდან 30 დღე,
+ * რომელიც უფრო ადრე დადგება. `Math.min` სწორედ ამ „უფრო ადრეს" ნიშნავს:
+ * გვიან ჩაბარებულ შეკვეთაზე ჭერი უკვე გასულია და ვენდორს ლოდინი აღარ
+ * უწევს, ადრე ჩაბარებულზე კი 14 დღიანი დაცვა მოქმედებს.
+ */
+function payoutEligibleAt(paidAt: number, deliveredAt?: number | null): number {
+  const fallback = paidAt + PAYOUT_FALLBACK_MS;
+  return deliveredAt
+    ? Math.min(fallback, deliveredAt + PAYOUT_HOLD_MS)
+    : fallback;
+}
 
 /** ლარები, 2 ათწილადამდე, მცურავი წერტილის ცდომილების გარეშე */
 function money(value: number): number {
@@ -183,6 +216,8 @@ function cancelSub(
     status: "cancelled",
     cancelledAt: now,
     awaitingPayout: false,
+    // გაუქმებულს მომწიფების თარიღიც ეხსნება, თორემ სიაში ვადის შემდეგ ამოტივტივდება
+    payoutEligibleAt: null,
     updatedAt: now,
     ...extra,
   });
@@ -354,6 +389,8 @@ export async function createOrder(
         paidOutAt: null,
         // შეკვეთა ჯერ გადაუხდელია, ანუ გადასარიცხი არაფერია
         awaitingPayout: false,
+        deliveredAt: null,
+        payoutEligibleAt: null,
         cancelRequested: false,
         cancelledAt: null,
         createdAt: now,
@@ -451,9 +488,14 @@ export async function applyPaymentResult(
            რომელიც უკვე გაუქმებული იყო. */
         if (sub.status === "cancelled") continue;
 
-        // ამ წუთიდან თანხა ვენდორს ეკუთვნის და გადარიცხვას ელოდება
+        /* ამ წუთიდან თანხა ვენდორს ეკუთვნის და გადარიცხვას ელოდება, თუმცა
+           ჯერ არ მწიფდება: `payoutEligibleAt` ამბობს, როდიდან შეიძლება მისი
+           გატარება. ჩაბარებამდე ეს სარეზერვო ჭერია, ჩაბარებისას კი წინ
+           იწევს. ვენდორი, რომელმაც ჩაბარება უკვე მონიშნა (იშვიათი, მაგრამ
+           შესაძლებელი გადახდის დადასტურებამდე), მაშინვე სწორ თარიღს იღებს. */
         tx.update(orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId), {
           awaitingPayout: true,
+          payoutEligibleAt: payoutEligibleAt(now, sub.deliveredAt),
           updatedAt: now,
         });
         tx.update(adminDb.collection(COLLECTIONS.vendors).doc(sub.vendorId), {
@@ -544,6 +586,59 @@ export async function releaseExpiredOrders(
 }
 
 /**
+ * ქვე-შეკვეთის შესრულების სტატუსი.
+ *
+ * ადრე ამას ვენდორი პირდაპირ წერდა Firestore-ში. ახლა ეს ფულის ოპერაციაა:
+ * „ჩაბარებულად" მონიშვნა იწყებს როგორც მყიდველის 14 დღიან დაბრუნების ვადას,
+ * ისე ვენდორის თანხის მომწიფებას. კლიენტზე ნაწერი თარიღი კი იმას ნიშნავს,
+ * რომ სისტემის საათი მყიდველის ბრაუზერშია, ხოლო თარიღის უკან გადაწევით
+ * თანხის ადრე მიღება შეიძლება. ამიტომ თარიღს სერვერი წერს.
+ *
+ * `cancelled` აქ განზრახ არ ჯდება: გაუქმება ფულს აბრუნებს და მხოლოდ
+ * ადმინის ხელშია (`cancelSubOrder`).
+ */
+export async function setSubOrderStatus(
+  orderId: string,
+  vendorId: string,
+  status: Exclude<FulfillmentStatus, "cancelled">
+): Promise<void> {
+  const subRef = adminDb
+    .collection(COLLECTIONS.orders)
+    .doc(orderId)
+    .collection(COLLECTIONS.subOrders)
+    .doc(vendorId);
+
+  await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(subRef);
+    if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
+
+    const sub = snap.data() as SubOrder;
+    if (sub.status === "cancelled") {
+      throw new CancelError("გაუქმებული შეკვეთის სტატუსი აღარ იცვლება");
+    }
+    if (sub.status === status) return;
+
+    const now = Date.now();
+    const update: Record<string, unknown> = { status, updatedAt: now };
+
+    /* თარიღი ერთხელ იწერება. ხელახლა მონიშვნა (მაგალითად, „გაგზავნილიდან"
+       ისევ „ჩაბარებულში" დაბრუნება) ათვლას თავიდან არ იწყებს, თორემ
+       მომწიფებას უსასრულოდ გადადებ. */
+    if (status === "delivered" && !sub.deliveredAt) {
+      update.deliveredAt = now;
+      if (sub.payoutEligibleAt != null) {
+        update.payoutEligibleAt = Math.min(
+          sub.payoutEligibleAt,
+          now + PAYOUT_HOLD_MS
+        );
+      }
+    }
+
+    tx.update(subRef, update);
+  });
+}
+
+/**
  * გადახდილი ქვე-შეკვეთის გაუქმება. მხოლოდ ადმინიდან.
  *
  * რატომ არა ვენდორიდან: გადახდის მომენტში ვენდორის `pendingBalance` უკვე
@@ -575,14 +670,6 @@ export async function cancelSubOrder(
     if (sub.status === "cancelled") {
       throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
     }
-    /* გატარებული გადარიცხვა უკან ვერ ბრუნდება: ფული ვენდორის ანგარიშზეა.
-       ასეთი შემთხვევა ხელით უნდა მოგვარდეს, თორემ ბალანსი მინუსში წავა. */
-    if (sub.paidOutAt !== null) {
-      throw new CancelError(
-        "თანხა ვენდორს უკვე გადაერიცხა. გაუქმება ხელით უნდა მოგვარდეს."
-      );
-    }
-
     const allSubs = (
       await tx.get(orderRef.collection(COLLECTIONS.subOrders))
     ).docs.map((d) => d.data() as SubOrder);
@@ -596,11 +683,24 @@ export async function cancelSubOrder(
       ...(reason ? { cancelReason: reason } : {}),
     });
 
-    /* ბალანსი მხოლოდ მაშინ მცირდება, თუ გადახდისას გაიზარდა.
-       გადაუხდელ შეკვეთაზე იქ არაფერი დამატებულა. */
+    /* ბალანსი მხოლოდ მაშინ იცვლება, თუ გადახდისას გაიზარდა.
+       გადაუხდელ შეკვეთაზე იქ არაფერი დამატებულა.
+
+       ორი სხვადასხვა შემთხვევაა და ერთი და იგივე ჩამოჭრა ორივეზე ორმაგი
+       ჩამოჭრა იქნებოდა:
+
+       თანხა ჯერ ვენდორთან არ არის: ის ბალანსში დევს და იქიდან იკლებს.
+
+       თანხა უკვე გადარიცხულია: ბალანსი მაშინვე შემცირდა, ანუ იქ ჩამოსაჭრელი
+       აღარაფერია. ფული ვენდორის ანგარიშზეა, მყიდველს კი ჩვენ ვუბრუნებთ,
+       ამიტომ სხვაობა ვალად იწერება და მომდევნო გადარიცხვას გამოაკლდება
+       (ვენდორის წესები, 11.6). ადრე ასეთ გაუქმებაზე კოდი უბრალოდ უარს
+       ამბობდა და ადმინს „ხელით მოაგვარეთ" ეუბნებოდა. */
     if (order.paymentStatus === "paid") {
       tx.update(adminDb.collection(COLLECTIONS.vendors).doc(vendorId), {
-        pendingBalance: FieldValue.increment(-sub.vendorEarnings),
+        ...(sub.paidOutAt !== null
+          ? { payoutDebt: FieldValue.increment(sub.vendorEarnings) }
+          : { pendingBalance: FieldValue.increment(-sub.vendorEarnings) }),
         updatedAt: now,
       });
     }

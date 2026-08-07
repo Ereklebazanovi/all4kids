@@ -9,7 +9,8 @@ import KidArt from "@/components/KidArt";
 import ImageUploader from "@/components/ImageUploader";
 import { checkTaxId } from "@/lib/identifiers";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { VENDOR_TERMS_VERSION } from "@/content/legal/vendor";
 import {
   Card,
   Container,
@@ -61,6 +62,7 @@ export default function BecomePartnerPage() {
   const [website, setWebsite] = useState("");
   const [address, setAddress] = useState("");
   const [logo, setLogo] = useState<string[]>([]);
+  const [agreed, setAgreed] = useState(false);
 
   useEffect(() => {
     if (loading) return;
@@ -80,10 +82,23 @@ export default function BecomePartnerPage() {
     if (!firebaseUser) return;
     setError("");
 
+    if (!agreed) {
+      setError("განაცხადის გასაგზავნად დაეთანხმეთ თანამშრომლობის წესებს");
+      return;
+    }
+
     // ნომერი გაგზავნამდე მოწმდება: შეცდომილი კოდი მერე ხელშეკრულებაში ხვდება
     const checked = checkTaxId(taxId, legalType);
     if ("error" in checked) {
       setError(checked.error);
+      return;
+    }
+
+    /* იურიდიული პირისთვის მისამართი სავალდებულოა: ის პროდუქტის გვერდზე
+       ქვეყნდება და კანონიც მოვაჭრის მისამართს ითხოვს. ფიზიკურ პირს ეს
+       ველი არჩევითი რჩება, რადგან იქ ის ხშირად საცხოვრებელია. */
+    if (legalType === "company" && !address.trim()) {
+      setError("იურიდიული პირისთვის მისამართი სავალდებულოა");
       return;
     }
 
@@ -106,6 +121,8 @@ export default function BecomePartnerPage() {
       deliveryFee: null,
       commissionPercent: null,
       pendingBalance: 0,
+      // რომელ რედაქციას დაეთანხმა: ოფერტა მხოლოდ მაშინაა ოფერტა, თუ ეს წერია
+      acceptedTerms: { version: VENDOR_TERMS_VERSION, at: now },
       createdAt: now,
       updatedAt: now,
       ...(description.trim() ? { description: description.trim() } : {}),
@@ -219,10 +236,16 @@ export default function BecomePartnerPage() {
               <p className="text-sm font-semibold text-gray-900">
                 იურიდიული მონაცემები
               </p>
+              {/* ადრე აქ ეწერა, რომ ეს მონაცემები არსად ქვეყნდება. კანონი
+                  ითხოვს, რომ მყიდველმა ყიდვამდე იცოდეს, ვისგან ყიდულობს,
+                  ამიტომ ნაწილი მაინც ქვეყნდება და ვენდორმა ეს წინასწარ უნდა
+                  იცოდეს. პირადი ნომერი კი მართლა არსად ჩანს. */}
               <p className="mt-1 text-xs leading-relaxed text-gray-600">
                 პლატფორმაზე ფული მოძრაობს, ამიტომ ხელშეკრულებისა და
-                ანგარიშსწორებისთვის ეს მონაცემები აუცილებელია. ისინი საიტზე
-                არ ქვეყნდება და მხოლოდ ადმინისტრაციას აქვს წვდომა.
+                ანგარიშსწორებისთვის ეს მონაცემები აუცილებელია. პროდუქტის
+                გვერდზე გამოჩნდება თქვენი სრული დასახელება და მისამართი,
+                ხოლო საიდენტიფიკაციო კოდი მხოლოდ იურიდიული პირის შემთხვევაში.
+                ფიზიკური პირის პირადი ნომერი საჯაროდ არასდროს ქვეყნდება.
               </p>
             </div>
 
@@ -338,6 +361,25 @@ export default function BecomePartnerPage() {
               onRemove={() => setLogo([])}
             />
           </div>
+
+          {/* ხელშეკრულება ონლაინ ოფერტაა: ქაღალდი არსად იწერება და თანხმობის
+              ერთადერთი კვალი ეს მონიშვნაა. ბმული ახალ ჩანართში იხსნება,
+              თორემ შევსებული ფორმა დაიკარგება. */}
+          <Checkbox
+            checked={agreed}
+            onChange={(event) => setAgreed(event.target.checked)}
+          >
+            ვეთანხმები{" "}
+            <a
+              href="/vendor-terms"
+              target="_blank"
+              rel="noopener"
+              className="font-medium text-secondary-700 hover:underline"
+            >
+              თანამშრომლობის წესებს
+            </a>
+            : საკომისიოს, გადარიცხვის ვადასა და დაბრუნების პირობებს.
+          </Checkbox>
 
           {error && <Notice>{error}</Notice>}
 

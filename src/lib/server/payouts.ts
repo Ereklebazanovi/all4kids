@@ -25,6 +25,10 @@ function money(value: number): number {
    ახლა ორივე პირდაპირ გადასარიცხებს ეკითხება (`awaitingPayout == true`).
    ღირებულება გადაურიცხავი ჩანაწერების რაოდენობას მიჰყვება და არა შეკვეთების
    ისტორიას: გატარებული ჩანაწერი მოთხოვნიდან სამუდამოდ ქრება.
+
+   მეორე პირობა `payoutEligibleAt <= now` მომწიფებას ამოწმებს: თანხა
+   ვენდორს ეკუთვნის გადახდისთანავე, მაგრამ გადარიცხვადი ხდება მხოლოდ
+   მყიდველის დაბრუნების ვადის გასვლის შემდეგ (ვენდორის წესები, 10.1).
    ========================================================================== */
 
 /**
@@ -52,8 +56,18 @@ const READ_CHUNK = 200;
 export interface PayoutPreview {
   vendorId: string;
   businessName: string;
-  /** გადასარიცხი თანხა (გაყიდვები − საკომისიო + მიტანა) */
+  /** მომწიფებული თანხა (გაყიდვები − საკომისიო + მიტანა) */
   amount: number;
+  /**
+   * ვენდორის დავალიანება, რომელიც ამ გატარებას გამოაკლდება.
+   *
+   * ჩნდება მაშინ, როცა უკვე გადარიცხულ შეკვეთაზე მოგვიწია მყიდველისთვის
+   * თანხის დაბრუნება. ადმინმა ეს უნდა ხედავდეს, თორემ გადარიცხული თანხა
+   * სიაში ნაჩვენებზე ნაკლები იქნება და მიზეზი გაუგებარი დარჩება.
+   */
+  debt: number;
+  /** რეალურად გასაგზავნი: მომწიფებული თანხა დავალიანების გამოკლებით */
+  payable: number;
   grossSales: number;
   commissionAmount: number;
   orderCount: number;
@@ -97,6 +111,7 @@ export async function getPayoutPreviews(): Promise<PayoutOverview> {
   const snap = await adminDb
     .collectionGroup(COLLECTIONS.subOrders)
     .where("awaitingPayout", "==", true)
+    .where("payoutEligibleAt", "<=", Date.now())
     .limit(PREVIEW_LIMIT + 1)
     .get();
 
@@ -128,10 +143,13 @@ export async function getPayoutPreviews(): Promise<PayoutOverview> {
   const previews = vendorIds.map((vendorId) => {
     const entry = totals.get(vendorId)!;
     const vendor = vendors.get(vendorId);
+    const debt = vendor?.payoutDebt ?? 0;
     return {
       vendorId,
       businessName: vendor?.businessName ?? "წაშლილი გამყიდველი",
       amount: entry.amount,
+      debt,
+      payable: money(Math.max(0, entry.amount - debt)),
       grossSales: entry.grossSales,
       commissionAmount: entry.commissionAmount,
       orderCount: entry.orderCount,
@@ -141,9 +159,11 @@ export async function getPayoutPreviews(): Promise<PayoutOverview> {
   });
 
   return {
+    /* დავალიანებით სრულად შთანთქმული ვენდორიც სიაში რჩება: გატარება მაშინაც
+       საჭიროა, რადგან ის ჩანაწერებს ხურავს და ვალს ამცირებს. */
     previews: previews
       .filter((preview) => preview.amount > 0)
-      .sort((a, b) => b.amount - a.amount),
+      .sort((a, b) => b.payable - a.payable),
     truncated,
   };
 }
@@ -176,27 +196,35 @@ export async function recordPayout(
       );
     }
 
-    // ერთი მიზნობრივი მოთხოვნა მხოლოდ ამ ვენდორის გადასარიცხებზე
+    // ერთი მიზნობრივი მოთხოვნა მხოლოდ ამ ვენდორის მომწიფებულ გადასარიცხებზე
     const subSnaps = await tx.get(
       adminDb
         .collectionGroup(COLLECTIONS.subOrders)
         .where("vendorId", "==", vendorId)
         .where("awaitingPayout", "==", true)
+        .where("payoutEligibleAt", "<=", Date.now())
         .limit(PAYOUT_BATCH)
     );
 
     let grossSales = 0;
     let commissionAmount = 0;
-    let amount = 0;
+    let matured = 0;
 
     for (const snap of subSnaps.docs) {
       const sub = snap.data() as SubOrder;
       grossSales = money(grossSales + sub.itemsTotal);
       commissionAmount = money(commissionAmount + sub.commissionAmount);
-      amount = money(amount + sub.vendorEarnings);
+      matured = money(matured + sub.vendorEarnings);
     }
 
-    if (amount <= 0) throw new PayoutError("გადასარიცხი თანხა არ არის");
+    if (matured <= 0) throw new PayoutError("გადასარიცხი თანხა არ არის");
+
+    /* დავალიანება ჯერ იფარება და მხოლოდ ნაშთი მიდის ვენდორთან. თუ ვალი
+       მთელ თანხას შთანთქავს, გატარება მაინც ხდება: ჩანაწერები იხურება,
+       ვალი მცირდება, ჟურნალში კი ნული ეწერება და მიზეზიც იქვე ჩანს. */
+    const debt = vendor.payoutDebt ?? 0;
+    const debtApplied = money(Math.min(debt, matured));
+    const amount = money(matured - debtApplied);
 
     const now = Date.now();
     const payout: PayoutRecord = {
@@ -207,14 +235,19 @@ export async function recordPayout(
       commissionAmount,
       recordedBy: adminUid,
       createdAt: now,
+      ...(debtApplied > 0 ? { debtApplied } : {}),
       ...(note ? { note } : {}),
     };
 
     tx.set(payoutRef, payout);
     tx.update(vendorRef, {
-      // ზუსტად გატარებული თანხით ვამცირებთ, არ ვანულებთ,
-      // რომ პარალელურად შემოსული გაყიდვა არ წაიშალოს
-      pendingBalance: FieldValue.increment(-amount),
+      /* ბალანსი მომწიფებული თანხით მცირდება და არა გაგზავნილით: ჩანაწერები
+         ხურავს სწორედ ამ თანხას, დავალიანება კი ცალკე იწერება, რომ ორჯერ
+         არ ჩამოიჭრას. არ ვანულებთ, რომ პარალელურად შემოსული გაყიდვა არ წაიშალოს. */
+      pendingBalance: FieldValue.increment(-matured),
+      ...(debtApplied > 0
+        ? { payoutDebt: FieldValue.increment(-debtApplied) }
+        : {}),
       updatedAt: now,
     });
     for (const snap of subSnaps.docs) {

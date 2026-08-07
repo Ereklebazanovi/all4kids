@@ -1,8 +1,9 @@
 /**
- * ერთჯერადი შევსება: `awaitingPayout` ძველ ქვე-შეკვეთებზე.
+ * ერთჯერადი შევსება ძველ ქვე-შეკვეთებზე:
+ * `awaitingPayout`, `payoutEligibleAt` და `deliveredAt`.
  *
- * რატომ არის საჭირო: Firestore ტოლობის მოთხოვნაში **არ აბრუნებს** დოკუმენტს,
- * რომელსაც ეს ველი ფიზიკურად არ აქვს. ანუ ველის დამატებამდე შექმნილი
+ * რატომ არის საჭირო: Firestore მოთხოვნაში **არ აბრუნებს** დოკუმენტს,
+ * რომელსაც ეს ველები ფიზიკურად არ აქვს. ანუ მათ დამატებამდე შექმნილი
  * ქვე-შეკვეთა გადარიცხვების სიაში საერთოდ არ გამოჩნდებოდა და ვენდორს
  * თანხა ჩუმად არ გადაერიცხებოდა.
  *
@@ -78,8 +79,25 @@ for (const doc of subsSnap.docs) {
     sub.status !== "cancelled" &&
     (sub.paidOutAt ?? null) === null;
 
-  if (sub.awaitingPayout !== shouldAwait) {
-    changes.push({ ref: doc.ref, sub, shouldAwait });
+  /* მომწიფების თარიღი. ველის დამატებამდე გადახდილ შეკვეთებს ის არ აქვთ,
+     ხოლო Firestore დიაპაზონის მოთხოვნაში ასეთ დოკუმენტს **არ აბრუნებს**:
+     შევსების გარეშე ძველი თანხა გადარიცხვების სიიდან უბრალოდ გაქრებოდა.
+
+     `deliveredAt`-ს უკან ვერ აღვადგენთ, რადგან ჩაბარების დრო არსად
+     ეწერა. ამიტომ ძველ ჩანაწერებზე მხოლოდ სარეზერვო ვადა მოქმედებს,
+     ათვლით შეკვეთის შექმნიდან. ეს ვენდორისთვის ხელსაყრელი მიმართულებაა:
+     ვადა უფრო ადრე დგება და არა უფრო გვიან. */
+  const paidAt = order?.updatedAt ?? sub.createdAt;
+  const eligible = shouldAwait
+    ? (sub.payoutEligibleAt ?? paidAt + 30 * 24 * 60 * 60 * 1000)
+    : null;
+
+  const needsAwait = sub.awaitingPayout !== shouldAwait;
+  const needsEligible = (sub.payoutEligibleAt ?? null) !== eligible;
+  const needsDelivered = sub.deliveredAt === undefined;
+
+  if (needsAwait || needsEligible || needsDelivered) {
+    changes.push({ ref: doc.ref, sub, shouldAwait, eligible });
   }
 }
 
@@ -88,11 +106,13 @@ if (missingOrder > 0) {
   console.log(`მშობელი შეკვეთის გარეშე: ${missingOrder} (მოინიშნება false-ად)`);
 }
 
-for (const { sub, shouldAwait } of changes) {
+for (const { sub, shouldAwait, eligible } of changes) {
+  const when = eligible ? new Date(eligible).toISOString().slice(0, 10) : "-";
   console.log(
     `  ${sub.orderId?.slice(0, 8)} / ${sub.vendorId?.slice(0, 8)} ` +
       `status=${sub.status} paidOutAt=${sub.paidOutAt} ` +
-      `→ awaitingPayout=${shouldAwait} (${sub.vendorEarnings} ლარი)`
+      `→ awaitingPayout=${shouldAwait}, მწიფდება ${when} ` +
+      `(${sub.vendorEarnings} ლარი)`
   );
 }
 
@@ -105,7 +125,12 @@ if (!apply) {
 for (let index = 0; index < changes.length; index += 400) {
   const batch = db.batch();
   for (const change of changes.slice(index, index + 400)) {
-    batch.update(change.ref, { awaitingPayout: change.shouldAwait });
+    batch.update(change.ref, {
+      awaitingPayout: change.shouldAwait,
+      payoutEligibleAt: change.eligible,
+      // ჩაბარების თარიღი წარსულზე უცნობია, მაგრამ ველი უნდა არსებობდეს
+      deliveredAt: change.sub.deliveredAt ?? null,
+    });
   }
   await batch.commit();
 }

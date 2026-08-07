@@ -9,7 +9,7 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase/clientApp";
+import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import type { FulfillmentStatus, Order, SubOrder, Vendor } from "@/types";
 
@@ -60,16 +60,33 @@ export async function getVendorOrders(vendorId: string): Promise<VendorOrder[]> 
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-/** შესრულების სტატუსი წინ. `cancelled` აქ განზრახ არ ჯდება, იხილე ქვემოთ. */
+/**
+ * შესრულების სტატუსი წინ. `cancelled` აქ განზრახ არ ჯდება, იხილე ქვემოთ.
+ *
+ * მოთხოვნა სერვერზე გადის და პირდაპირ Firestore-ში აღარ იწერება:
+ * „ჩაბარებულად" მონიშვნა თარიღს აჩენს, თარიღიდან კი ითვლება როგორც
+ * მყიდველის 14 დღიანი დაბრუნების ვადა, ისე ვენდორის თანხის მომწიფება.
+ * კლიენტზე ნაწერი თარიღი ბრაუზერის საათს ნიშნავს, ანუ თანხის ადრე
+ * მიღების გზას.
+ */
 export async function setSubOrderStatus(
   orderId: string,
   vendorId: string,
   status: Exclude<FulfillmentStatus, "cancelled">
 ): Promise<void> {
-  await updateDoc(
-    doc(db, COLLECTIONS.orders, orderId, COLLECTIONS.subOrders, vendorId),
-    { status, updatedAt: Date.now() }
-  );
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/vendor/orders/status", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ orderId, vendorId, status }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "სტატუსი ვერ შეიცვალა");
+  }
 }
 
 /**

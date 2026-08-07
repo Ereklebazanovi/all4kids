@@ -12,7 +12,12 @@ import { gel } from "@/lib/format";
 interface PayoutPreview {
   vendorId: string;
   businessName: string;
+  /** მომწიფებული თანხა დავალიანების გამოკლებამდე */
   amount: number;
+  /** ძველი დაბრუნებიდან დარჩენილი ვალი */
+  debt: number;
+  /** რეალურად გასაგზავნი */
+  payable: number;
   grossSales: number;
   commissionAmount: number;
   orderCount: number;
@@ -99,7 +104,8 @@ export default function AdminPayoutsPage() {
     }
   }
 
-  const total = previews.reduce((sum, preview) => sum + preview.amount, 0);
+  // ჯამი გასაგზავნზე ითვლება და არა მომწიფებულზე: ადმინი სწორედ ამდენს გზავნის
+  const total = previews.reduce((sum, preview) => sum + preview.payable, 0);
 
   return (
     <>
@@ -178,9 +184,20 @@ export default function AdminPayoutsPage() {
                     )}
                   </div>
 
-                  <p className="tnum text-lg font-bold text-mint-700">
-                    {gel(preview.amount)}
-                  </p>
+                  {/* დავალიანების დროს ორივე რიცხვი ჩანს: რა მომწიფდა და რა
+                      გაიგზავნება. მხოლოდ ერთის ჩვენება ადმინს ბანკის ფორმაში
+                      არასწორ თანხას ჩააწერინებდა. */}
+                  <div className="text-right">
+                    <p className="tnum text-lg font-bold text-mint-700">
+                      {gel(preview.payable)}
+                    </p>
+                    {preview.debt > 0 && (
+                      <p className="tnum text-xs text-sale-700">
+                        {gel(preview.amount)} მინუს დავალიანება{" "}
+                        {gel(preview.debt)}
+                      </p>
+                    )}
+                  </div>
 
                   <Button
                     size="sm"

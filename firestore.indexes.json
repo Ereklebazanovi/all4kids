@@ -1699,6 +1699,24 @@
         {
           "fieldPath": "awaitingPayout",
           "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "payoutEligibleAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "subOrders",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        {
+          "fieldPath": "awaitingPayout",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "payoutEligibleAt",
+          "order": "ASCENDING"
         }
       ]
     }

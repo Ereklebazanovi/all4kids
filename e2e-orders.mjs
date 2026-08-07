@@ -12,7 +12,8 @@
  *   5. ერთი პროდუქტი მოთხოვნაში ორჯერ მარაგს მინუსში ვერ აგდებს
  *   6. მიტანა ვენდორის ტარიფით ითვლება, ნაჩვენები ჩამოჭრილს ემთხვევა
  *   7. შეჩერებული ვენდორის პროდუქტები კატალოგიდან ქრება
- *   8. გადარიცხვა: სია, ანგარიშის შემოწმება, გატარება, იდემპოტენტურობა
+ *   8. გადარიცხვა: მომწიფება, სია, ანგარიშის შემოწმება, გატარება, გამეორება
+ *   9. დაბრუნება უკვე გატარებულ შეკვეთაზე: დავალიანება და მისი ჩამოჭრა
  *
  * გაშვება (dev სერვერი უნდა მუშაობდეს):
  *   npm run dev
@@ -669,9 +670,54 @@ async function scenarioPayout({ customerToken, adminToken }) {
 
   await pay(customerToken, data.orderId, true);
 
+  const subRef = db
+    .collection("orders")
+    .doc(data.orderId)
+    .collection("subOrders")
+    .doc(vendorId);
+
+  /* გადახდა თანხას ვენდორს აკუთვნებს, მაგრამ ჯერ არ ამწიფებს: მყიდველს
+     14 დღე აქვს დასაბრუნებლად. სიაში ჯერ არ უნდა ჩანდეს. */
+  const afterPay = (await subRef.get()).data();
+  check("გადახდის შემდეგ თანხა ეკუთვნის", afterPay.awaitingPayout, true);
+  check(
+    "მომწიფება სარეზერვო ვადაზეა (30 დღე)",
+    Math.round((afterPay.payoutEligibleAt - Date.now()) / 86400000),
+    30
+  );
+  const immature = await previews();
+  check(
+    "მოუმწიფებელი თანხა სიაში არ ჩანს",
+    (immature.previews ?? []).some((item) => item.vendorId === vendorId),
+    false
+  );
+
+  /* ჩაბარების მონიშვნა ვადას წინ სწევს: ჩაბარებიდან 14 დღე უფრო ადრეა,
+     ვიდრე გადახდიდან 30. თარიღს სერვერი წერს, ამიტომ API-ზე გადის. */
+  const vendorToken = await idTokenFor(vendorId);
+  const delivered = await api("/api/vendor/orders/status", {
+    token: vendorToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, status: "delivered" },
+  });
+  check("ვენდორმა ჩაბარება მონიშნა", delivered.status, 200);
+
+  const afterDelivery = (await subRef.get()).data();
+  check("ჩაბარების თარიღი დაფიქსირდა", typeof afterDelivery.deliveredAt, "number");
+  check(
+    "მომწიფება ჩაბარებიდან 14 დღეზე გადმოვიდა",
+    afterDelivery.payoutEligibleAt,
+    afterDelivery.deliveredAt + 14 * 24 * 60 * 60 * 1000
+  );
+
+  // 14 დღის ხელოვნური გაშვება
+  await subRef.update({ payoutEligibleAt: Date.now() - 1000 });
+
   const listed = await previews();
   const row = (listed.previews ?? []).find((item) => item.vendorId === vendorId);
-  check("გადახდის შემდეგ სიაში ჩნდება სწორი თანხით", row?.amount, 90);
+  check("მომწიფების შემდეგ სიაში ჩნდება სწორი თანხით", row?.amount, 90);
+  check("დავალიანება ჯერ არ არის", row?.debt, 0);
+  check("გასაგზავნი თანხა სრულია", row?.payable, 90);
   check("სია არ შეკვეცილა", listed.truncated, false);
 
   /* ანგარიშის გარეშე გატარება არ უნდა გავიდეს: ჟურნალში ჩანაწერი ნიშნავს
@@ -682,6 +728,14 @@ async function scenarioPayout({ customerToken, adminToken }) {
     { productId: noIbanProduct, quantity: 1 },
   ]);
   await pay(customerToken, second.data.orderId, true);
+  /* მომწიფება აქაც ხელოვნურად ვრცელდება, თორემ გატარება ვადის გამო
+     ჩავარდებოდა და ეს შემოწმება ანგარიშს კი აღარ ამოწმებდა. */
+  await db
+    .collection("orders")
+    .doc(second.data.orderId)
+    .collection("subOrders")
+    .doc(noIban)
+    .update({ payoutEligibleAt: Date.now() - 1000 });
   const refused = await api("/api/admin/payouts", {
     token: adminToken,
     method: "POST",
@@ -724,6 +778,86 @@ async function scenarioPayout({ customerToken, adminToken }) {
   );
 }
 
+/**
+ * უკვე გადარიცხულ შეკვეთაზე დაბრუნება.
+ *
+ * ეს ის შემთხვევაა, რომელზეც კოდი ადრე უბრალოდ უარს ამბობდა: ფული ვენდორთან
+ * გასულია, მყიდველს კი უნდა დაუბრუნდეს. ვენდორის წესების 11.6 ამბობს, რომ
+ * სხვაობა მომდევნო გადარიცხვას გამოაკლდება, და აქ სწორედ ეს მოწმდება.
+ */
+async function scenarioPayoutDebt({ customerToken, adminToken }) {
+  console.log("\n9. დაბრუნება გადარიცხვის შემდეგ: დავალიანება და ჩამოჭრა");
+
+  const vendorId = await makeVendor({
+    deliveryFee: 0,
+    iban: "GE29TB7777777777777777",
+  });
+  const productId = await makeProduct(vendorId, { stock: 5, price: 100 });
+
+  const mature = async (orderId) =>
+    db
+      .collection("orders")
+      .doc(orderId)
+      .collection("subOrders")
+      .doc(vendorId)
+      .update({ payoutEligibleAt: Date.now() - 1000 });
+
+  // 1. პირველი შეკვეთა: გადახდა, მომწიფება, გატარება
+  const first = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  await pay(customerToken, first.data.orderId, true);
+  await mature(first.data.orderId);
+  const paidOut = await api("/api/admin/payouts", {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId },
+  });
+  check("პირველი გატარება გავიდა", paidOut.data.payout?.amount, 90);
+  check("ბალანსი ნულია", await readVendorBalance(vendorId), 0);
+
+  // 2. მყიდველი აბრუნებს: ადმინი აუქმებს უკვე გატარებულ ქვე-შეკვეთას
+  const cancelled = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: {
+      orderId: first.data.orderId,
+      vendorId,
+      reason: `${TAG} დაბრუნება`,
+    },
+  });
+  check("გატარებულის გაუქმება ახლა გადის", cancelled.status, 200);
+
+  const vendorSnap = await db.collection("vendors").doc(vendorId).get();
+  check("დავალიანება დაფიქსირდა", vendorSnap.data().payoutDebt, 90);
+  check("ბალანსი მინუსში არ წასულა", vendorSnap.data().pendingBalance, 0);
+  check("მარაგი დაბრუნდა", (await readProduct(productId)).stock, 5);
+
+  // 3. მეორე შეკვეთა: დავალიანება გატარებას უნდა გამოაკლდეს
+  const second = await checkout(customerToken, [{ productId, quantity: 2 }]);
+  await pay(customerToken, second.data.orderId, true);
+  await mature(second.data.orderId);
+
+  const listed = await api("/api/admin/payouts", { token: adminToken });
+  const row = (listed.data.previews ?? []).find(
+    (item) => item.vendorId === vendorId
+  );
+  check("სიაში მომწიფებული თანხა ჩანს", row?.amount, 180);
+  check("დავალიანება სიაშივე ჩანს", row?.debt, 90);
+  check("გასაგზავნი თანხა შემცირებულია", row?.payable, 90);
+
+  const settled = await api("/api/admin/payouts", {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId },
+  });
+  check("მეორე გატარება გავიდა", settled.status, 200);
+  check("გაიგზავნა მხოლოდ ნაშთი", settled.data.payout?.amount, 90);
+  check("ჟურნალში ჩამოჭრაც წერია", settled.data.payout?.debtApplied, 90);
+
+  const afterAll = await db.collection("vendors").doc(vendorId).get();
+  check("დავალიანება დაიფარა", afterAll.data().payoutDebt, 0);
+  check("ბალანსი ისევ ნულია", afterAll.data().pendingBalance, 0);
+}
+
 /* ---------- გაშვება ---------- */
 
 async function main() {
@@ -751,6 +885,7 @@ async function main() {
   await scenarioDeliveryFees(context);
   await scenarioSuspendedVendor(context);
   await scenarioPayout(context);
+  await scenarioPayoutDebt(context);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

@@ -40,6 +40,9 @@ export default function ProductForm({
   const [ageGroups, setAgeGroups] = useState<AgeGroup[]>(initial?.ageGroups ?? []);
   const [gender, setGender] = useState<Gender | "">(initial?.gender ?? "");
   const [brand, setBrand] = useState(initial?.brand ?? "");
+  const [warranty, setWarranty] = useState(
+    initial?.warrantyMonths != null ? String(initial.warrantyMonths) : ""
+  );
   const [tagsText, setTagsText] = useState((initial?.tags ?? []).join(", "));
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -82,6 +85,7 @@ export default function ProductForm({
     const priceNumber = Number(price);
     const stockNumber = Number(stock);
     const saleNumber = salePrice.trim() === "" ? null : Number(salePrice);
+    const warrantyNumber = warranty.trim() === "" ? null : Number(warranty);
 
     if (!Number.isFinite(priceNumber) || priceNumber <= 0) {
       setError("მიუთითეთ ფასი ნულზე მეტი.");
@@ -96,6 +100,17 @@ export default function ProductForm({
       (!Number.isFinite(saleNumber) || saleNumber <= 0 || saleNumber >= priceNumber)
     ) {
       setError("ფასდაკლებული ფასი ძირითად ფასზე ნაკლები უნდა იყოს.");
+      return;
+    }
+    /* გარანტიის ვადა პროდუქტის გვერდზე დაპირებად იქცევა, ამიტომ ის ან
+       სუფთა მთელი რიცხვია, ან საერთოდ არ არსებობს. */
+    if (
+      warrantyNumber !== null &&
+      (!Number.isInteger(warrantyNumber) ||
+        warrantyNumber < 1 ||
+        warrantyNumber > 120)
+    ) {
+      setError("გარანტია მთელი რიცხვი უნდა იყოს, 1-დან 120 თვემდე.");
       return;
     }
 
@@ -114,6 +129,7 @@ export default function ProductForm({
           (item) => item.value
         ),
         gender,
+        warrantyMonths: warrantyNumber,
         brand: brand.trim() || undefined,
         tags: tagsText
           .split(",")
@@ -230,15 +246,33 @@ export default function ProductForm({
               onChange={(event) => setBrand(event.target.value)}
             />
           </Field>
-          <Field label="თეგები" hint="მძიმით გამოყოფილი, ეხმარება ძებნაში">
+          {/* გარანტია აქ დგას და არა ფასის ბარათში: ის ნივთის თვისებაა და
+              არა ფული. ველი მხოლოდ იმ ნივთებს ეხება, სადაც მართლა არსებობს
+              (ეტლი, ავტოსავარძელი, ტექნიკა), ამიტომ ცარიელი ნორმაა. */}
+          <Field
+            label="გარანტია (თვე)"
+            hint="არჩევითი. შეავსეთ მხოლოდ მაშინ, თუ გარანტიას მართლა იძლევით"
+          >
             <Input
-              type="text"
-              value={tagsText}
-              onChange={(event) => setTagsText(event.target.value)}
-              placeholder="ხის, მონტესორი, ეკო"
+              type="number"
+              min="1"
+              max="120"
+              step="1"
+              value={warranty}
+              onChange={(event) => setWarranty(event.target.value)}
+              placeholder="12"
             />
           </Field>
         </div>
+
+        <Field label="თეგები" hint="მძიმით გამოყოფილი, ეხმარება ძებნაში">
+          <Input
+            type="text"
+            value={tagsText}
+            onChange={(event) => setTagsText(event.target.value)}
+            placeholder="ხის, მონტესორი, ეკო"
+          />
+        </Field>
       </Card>
 
       <Card className="grid gap-5 p-5 sm:grid-cols-3">

@@ -2,7 +2,14 @@ import "server-only";
 
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import type { AgeGroup, Category, Gender, Product, Vendor } from "@/types";
+import type {
+  AgeGroup,
+  Category,
+  Gender,
+  Product,
+  Vendor,
+  VendorPublic,
+} from "@/types";
 
 /* ==========================================================================
    კატალოგის წაკითხვა.
@@ -419,9 +426,28 @@ export function getVendorNames(): Promise<Map<string, string>> {
   });
 }
 
-export async function getVendorPublic(vendorId: string): Promise<Vendor | null> {
+/**
+ * ვენდორის საჯარო ბარათი პროდუქტის გვერდისთვის.
+ *
+ * ველები ხელით ირჩევა და მთელი დოკუმენტი არ ბრუნდება: `vendors/{id}`
+ * საბანკო რეკვიზიტებსაც ინახავს და ბალანსსაც.
+ */
+export async function getVendorPublic(
+  vendorId: string
+): Promise<VendorPublic | null> {
   const snap = await adminDb.collection(COLLECTIONS.vendors).doc(vendorId).get();
-  return snap.exists
-    ? ({ ...(snap.data() as Omit<Vendor, "id">), id: snap.id } as Vendor)
-    : null;
+  if (!snap.exists) return null;
+
+  const vendor = snap.data() as Vendor;
+  return {
+    id: snap.id,
+    businessName: vendor.businessName,
+    logoUrl: vendor.logoUrl,
+    contacts: vendor.contacts ?? {},
+    legalType: vendor.legalType,
+    legalName: vendor.legalName,
+    // ფიზიკური პირისთვის ეს პირადი ნომერია, ანუ საჯარო ვერ იქნება
+    taxId: vendor.legalType === "individual" ? undefined : vendor.taxId,
+    address: vendor.address,
+  };
 }

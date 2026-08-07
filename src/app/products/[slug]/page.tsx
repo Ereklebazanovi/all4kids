@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -7,6 +8,7 @@ import {
   PackageCheck,
   PackageX,
   Phone,
+  ShieldCheck,
   Store,
 } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
@@ -51,6 +53,25 @@ export default async function ProductPage({ params }: Props) {
   const vendor = await getVendorPublic(product.vendorId);
   const hasSale = product.salePrice != null;
   const inStock = product.stock > 0;
+
+  /* გამყიდველის რეკვიზიტები. ნასყიდობა მყიდველსა და ვენდორს შორის იდება,
+     ანუ მყიდველმა ყიდვამდე უნდა იცოდეს, ვისთან დებს მას. ძველ ვენდორებს ეს
+     ველები არ აქვთ, ამიტომ სია შეიძლება ცარიელი დარჩეს და ბლოკიც არ დაიხატოს. */
+  const vendorDetails: [string, string][] = [];
+  if (vendor?.legalName) {
+    vendorDetails.push([
+      vendor.legalType === "individual"
+        ? "გამყიდველი (ფიზიკური პირი)"
+        : "იურიდიული დასახელება",
+      vendor.legalName,
+    ]);
+  }
+  if (vendor?.taxId) {
+    vendorDetails.push(["საიდენტიფიკაციო კოდი", vendor.taxId]);
+  }
+  if (vendor?.address) {
+    vendorDetails.push(["მისამართი", vendor.address]);
+  }
 
   return (
     <Container className="py-8">
@@ -144,6 +165,17 @@ export default async function ProductPage({ params }: Props) {
                 </>
               )}
             </p>
+
+            {/* კომერციული გარანტია. კანონისმიერი უფლებები ამის გარეშეც
+                მოქმედებს, ამიტომ ეს ხაზი დაპირებაა და არა შეზღუდვა. */}
+            {product.warrantyMonths != null && (
+              <p className="flex items-center gap-1.5 text-sm text-gray-600">
+                <ShieldCheck size={16} className="text-secondary-600" />
+                <span className="tnum">
+                  გარანტია {product.warrantyMonths} თვე
+                </span>
+              </p>
+            )}
           </div>
 
           <AddToCartButton product={product} />
@@ -160,26 +192,39 @@ export default async function ProductPage({ params }: Props) {
           )}
 
           {vendor && (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-gray-200 bg-white p-4">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-md bg-secondary-50 text-secondary-600">
-                  <Store size={18} />
-                </span>
-                <div>
-                  <p className="label-caps text-gray-500">გამყიდველი</p>
-                  <p className="font-medium text-gray-900">
-                    {vendor.businessName}
-                  </p>
+            <div className="flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-md bg-secondary-50 text-secondary-600">
+                    <Store size={18} />
+                  </span>
+                  <div>
+                    <p className="label-caps text-gray-500">გამყიდველი</p>
+                    <p className="font-medium text-gray-900">
+                      {vendor.businessName}
+                    </p>
+                  </div>
                 </div>
+                {vendor.contacts.phone && (
+                  <a
+                    href={`tel:${vendor.contacts.phone}`}
+                    className="tnum flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-400 hover:bg-gray-50"
+                  >
+                    <Phone size={14} />
+                    {vendor.contacts.phone}
+                  </a>
+                )}
               </div>
-              {vendor.contacts.phone && (
-                <a
-                  href={`tel:${vendor.contacts.phone}`}
-                  className="tnum flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-400 hover:bg-gray-50"
-                >
-                  <Phone size={14} />
-                  {vendor.contacts.phone}
-                </a>
+
+              {vendorDetails.length > 0 && (
+                <dl className="grid gap-x-6 gap-y-2 border-t border-gray-200 pt-4 text-sm sm:grid-cols-[max-content_1fr]">
+                  {vendorDetails.map(([label, value]) => (
+                    <Fragment key={label}>
+                      <dt className="text-gray-500">{label}</dt>
+                      <dd className="text-gray-800">{value}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
               )}
             </div>
           )}

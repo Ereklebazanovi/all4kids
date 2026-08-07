@@ -32,6 +32,8 @@ export interface ProductInput {
   gender: Gender;
   brand?: string;
   tags?: string[];
+  /** კომერციული გარანტია თვეებში. null → ვენდორს გარანტია არ აქვს */
+  warrantyMonths?: number | null;
 }
 
 /**
@@ -54,6 +56,7 @@ async function normalize(input: ProductInput) {
     ...input,
     brand: input.brand?.trim() ?? "",
     tags: input.tags ?? [],
+    warrantyMonths: input.warrantyMonths ?? null,
     parentCategoryId,
     effectivePrice: input.salePrice ?? input.price,
     inStock: input.stock > 0,

@@ -91,6 +91,7 @@ export default function EditProductPage({
           gender: product.gender,
           brand: product.brand,
           tags: product.tags,
+          warrantyMonths: product.warrantyMonths,
         }}
         submitLabel="ცვლილებების შენახვა"
         vendorId={firebaseUser.uid}

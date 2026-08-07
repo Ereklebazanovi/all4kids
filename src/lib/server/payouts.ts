@@ -3,13 +3,51 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import type { Order, PayoutRecord, SubOrder, Vendor } from "@/types";
+import type { PayoutRecord, SubOrder, Vendor } from "@/types";
 
 export class PayoutError extends Error {}
 
 function money(value: number): number {
   return Math.round(value * 100) / 100;
 }
+
+/* ==========================================================================
+   გადარიცხვები.
+
+   ადრე ორივე ფუნქცია ვენდორის **ყველა** შეკვეთას კითხულობდა და გადახდილს
+   მეხსიერებაში არჩევდა. სიის ღირებულება იყო ვენდორების რაოდენობა
+   გამრავლებული მათი შეკვეთების ისტორიაზე, გვერდის ყოველ გახსნაზე, ხოლო
+   `recordPayout` იმავე შეუზღუდავ მოთხოვნას ტრანზაქციის შიგნით უშვებდა.
+   ტრანზაქცია ყველა დაბრუნებულ დოკუმენტს კეტავს, ანუ ის დროთა განმავლობაში
+   არა უბრალოდ ძვირდებოდა, არამედ ჩავარდებოდა, და სწორედ იმ ღილაკზე,
+   რომელიც ფულს გზავნის.
+
+   ახლა ორივე პირდაპირ გადასარიცხებს ეკითხება (`awaitingPayout == true`).
+   ღირებულება გადაურიცხავი ჩანაწერების რაოდენობას მიჰყვება და არა შეკვეთების
+   ისტორიას: გატარებული ჩანაწერი მოთხოვნიდან სამუდამოდ ქრება.
+   ========================================================================== */
+
+/**
+ * სიის ასაგებად რამდენ ჩანაწერს ვკითხულობთ ერთდროულად.
+ *
+ * ლიმიტი აქ იმიტომ არის, რომ შეუზღუდავი მოთხოვნა ზუსტად ის შეცდომაა,
+ * რომელსაც ვასწორებთ. თუ ჭერს მივაღწიეთ, სია ღიად ამბობს, რომ არასრულია:
+ * მდუმარედ ნაკლები თანხის ჩვენება ყველაზე ცუდი ვარიანტია.
+ */
+const PREVIEW_LIMIT = 2000;
+
+/**
+ * ერთ გატარებაზე რამდენი ქვე-შეკვეთა ითვლება.
+ *
+ * Firestore-ის ტრანზაქციას 500 ჩაწერის ჭერი აქვს, ანუ ეს ლიმიტი ტექნიკური
+ * აუცილებლობაა და არა მოხერხება. ნაწილობრივი გატარება უსაფრთხოა: თანხა
+ * ზუსტად იმ ჩანაწერებით ითვლება, რომლებიც აქვე მოინიშნა, და ბალანსიც
+ * ზუსტად იმდენით მცირდება. დარჩენილი მომდევნო გატარებაზე გადადის.
+ */
+const PAYOUT_BATCH = 300;
+
+/** getAll ერთ მოთხოვნაში ბევრ დოკუმენტს ვერ იტევს, ამიტომ ულუფებად */
+const READ_CHUNK = 200;
 
 export interface PayoutPreview {
   vendorId: string;
@@ -24,84 +62,90 @@ export interface PayoutPreview {
   accountHolder: string;
 }
 
-/** ვენდორის ჯერ გადაურიცხავი, გადახდილი ქვე-შეკვეთები */
-async function collectUnpaid(vendorId: string): Promise<{
-  subOrders: { orderId: string; sub: SubOrder }[];
+export interface PayoutOverview {
+  previews: PayoutPreview[];
+  /** სია შეიკვეცა: ნაჩვენებზე მეტი გადასარიცხი ჩანაწერი არსებობს */
+  truncated: boolean;
+}
+
+interface VendorTotals {
   grossSales: number;
   commissionAmount: number;
   amount: number;
-}> {
-  const ordersSnap = await adminDb
-    .collection(COLLECTIONS.orders)
-    .where("vendorIds", "array-contains", vendorId)
-    .get();
+  orderCount: number;
+}
 
-  const paidOrderIds = ordersSnap.docs
-    .filter((d) => (d.data() as Order).paymentStatus === "paid")
-    .map((d) => d.id);
-
-  if (paidOrderIds.length === 0) {
-    return { subOrders: [], grossSales: 0, commissionAmount: 0, amount: 0 };
+async function readVendors(ids: string[]): Promise<Map<string, Vendor>> {
+  const vendors = new Map<string, Vendor>();
+  for (let index = 0; index < ids.length; index += READ_CHUNK) {
+    const refs = ids
+      .slice(index, index + READ_CHUNK)
+      .map((id) => adminDb.collection(COLLECTIONS.vendors).doc(id));
+    const snaps = await adminDb.getAll(...refs);
+    for (const snap of snaps) {
+      if (snap.exists) vendors.set(snap.id, snap.data() as Vendor);
+    }
   }
-
-  const subSnaps = await adminDb.getAll(
-    ...paidOrderIds.map((orderId) =>
-      adminDb
-        .collection(COLLECTIONS.orders)
-        .doc(orderId)
-        .collection(COLLECTIONS.subOrders)
-        .doc(vendorId)
-    )
-  );
-
-  const subOrders: { orderId: string; sub: SubOrder }[] = [];
-  let grossSales = 0;
-  let commissionAmount = 0;
-  let amount = 0;
-
-  subSnaps.forEach((snap) => {
-    if (!snap.exists) return;
-    const sub = snap.data() as SubOrder;
-    // უკვე გატარებული ან გაუქმებული არ ითვლება
-    if (sub.paidOutAt !== null || sub.status === "cancelled") return;
-
-    subOrders.push({ orderId: sub.orderId, sub });
-    grossSales = money(grossSales + sub.itemsTotal);
-    commissionAmount = money(commissionAmount + sub.commissionAmount);
-    amount = money(amount + sub.vendorEarnings);
-  });
-
-  return { subOrders, grossSales, commissionAmount, amount };
+  return vendors;
 }
 
 /** ყველა ვენდორი, ვისაც გადასარიცხი თანხა აქვს */
-export async function getPayoutPreviews(): Promise<PayoutPreview[]> {
-  const vendorsSnap = await adminDb
-    .collection(COLLECTIONS.vendors)
-    .where("status", "==", "approved")
+export async function getPayoutPreviews(): Promise<PayoutOverview> {
+  /* ერთი collection group მოთხოვნა ყველა ვენდორზე ერთად, და არა თითო
+     ვენდორზე თითო მოთხოვნა. ერთით მეტს ვითხოვთ, რომ ჭერზე მიღწევა
+     ცალსახად გაირკვეს. */
+  const snap = await adminDb
+    .collectionGroup(COLLECTIONS.subOrders)
+    .where("awaitingPayout", "==", true)
+    .limit(PREVIEW_LIMIT + 1)
     .get();
 
-  const previews = await Promise.all(
-    vendorsSnap.docs.map(async (doc) => {
-      const vendor = doc.data() as Vendor;
-      const { grossSales, commissionAmount, amount, subOrders } =
-        await collectUnpaid(doc.id);
-      return {
-        vendorId: doc.id,
-        businessName: vendor.businessName,
-        amount,
-        grossSales,
-        commissionAmount,
-        orderCount: subOrders.length,
-        iban: vendor.payout?.iban ?? "",
-        accountHolder: vendor.payout?.accountHolder ?? "",
-      };
-    })
-  );
+  const truncated = snap.size > PREVIEW_LIMIT;
+  const docs = truncated ? snap.docs.slice(0, PREVIEW_LIMIT) : snap.docs;
 
-  return previews
-    .filter((p) => p.amount > 0)
-    .sort((a, b) => b.amount - a.amount);
+  const totals = new Map<string, VendorTotals>();
+  for (const doc of docs) {
+    const sub = doc.data() as SubOrder;
+    const entry = totals.get(sub.vendorId) ?? {
+      grossSales: 0,
+      commissionAmount: 0,
+      amount: 0,
+      orderCount: 0,
+    };
+    entry.grossSales = money(entry.grossSales + sub.itemsTotal);
+    entry.commissionAmount = money(entry.commissionAmount + sub.commissionAmount);
+    entry.amount = money(entry.amount + sub.vendorEarnings);
+    entry.orderCount += 1;
+    totals.set(sub.vendorId, entry);
+  }
+
+  if (totals.size === 0) return { previews: [], truncated };
+
+  // მხოლოდ ის ვენდორები, ვისაც თანხა ეკუთვნის. დანარჩენების წაკითხვა ზედმეტია
+  const vendorIds = [...totals.keys()];
+  const vendors = await readVendors(vendorIds);
+
+  const previews = vendorIds.map((vendorId) => {
+    const entry = totals.get(vendorId)!;
+    const vendor = vendors.get(vendorId);
+    return {
+      vendorId,
+      businessName: vendor?.businessName ?? "წაშლილი გამყიდველი",
+      amount: entry.amount,
+      grossSales: entry.grossSales,
+      commissionAmount: entry.commissionAmount,
+      orderCount: entry.orderCount,
+      iban: vendor?.payout?.iban ?? "",
+      accountHolder: vendor?.payout?.accountHolder ?? "",
+    };
+  });
+
+  return {
+    previews: previews
+      .filter((preview) => preview.amount > 0)
+      .sort((a, b) => b.amount - a.amount),
+    truncated,
+  };
 }
 
 /**
@@ -132,44 +176,25 @@ export async function recordPayout(
       );
     }
 
-    const ordersSnap = await tx.get(
+    // ერთი მიზნობრივი მოთხოვნა მხოლოდ ამ ვენდორის გადასარიცხებზე
+    const subSnaps = await tx.get(
       adminDb
-        .collection(COLLECTIONS.orders)
-        .where("vendorIds", "array-contains", vendorId)
+        .collectionGroup(COLLECTIONS.subOrders)
+        .where("vendorId", "==", vendorId)
+        .where("awaitingPayout", "==", true)
+        .limit(PAYOUT_BATCH)
     );
 
-    const paidOrderIds = ordersSnap.docs
-      .filter((d) => (d.data() as Order).paymentStatus === "paid")
-      .map((d) => d.id);
-
-    if (paidOrderIds.length === 0) {
-      throw new PayoutError("გადასარიცხი თანხა არ არის");
-    }
-
-    const subRefs = paidOrderIds.map((orderId) =>
-      adminDb
-        .collection(COLLECTIONS.orders)
-        .doc(orderId)
-        .collection(COLLECTIONS.subOrders)
-        .doc(vendorId)
-    );
-    const subSnaps = await tx.getAll(...subRefs);
-
-    const toMark: FirebaseFirestore.DocumentReference[] = [];
     let grossSales = 0;
     let commissionAmount = 0;
     let amount = 0;
 
-    subSnaps.forEach((snap, index) => {
-      if (!snap.exists) return;
+    for (const snap of subSnaps.docs) {
       const sub = snap.data() as SubOrder;
-      if (sub.paidOutAt !== null || sub.status === "cancelled") return;
-
-      toMark.push(subRefs[index]);
       grossSales = money(grossSales + sub.itemsTotal);
       commissionAmount = money(commissionAmount + sub.commissionAmount);
       amount = money(amount + sub.vendorEarnings);
-    });
+    }
 
     if (amount <= 0) throw new PayoutError("გადასარიცხი თანხა არ არის");
 
@@ -192,8 +217,13 @@ export async function recordPayout(
       pendingBalance: FieldValue.increment(-amount),
       updatedAt: now,
     });
-    for (const ref of toMark) {
-      tx.update(ref, { paidOutAt: now, updatedAt: now });
+    for (const snap of subSnaps.docs) {
+      // `paidOutAt` და `awaitingPayout` ერთად, რომ ვერ დაშორდნენ
+      tx.update(snap.ref, {
+        paidOutAt: now,
+        awaitingPayout: false,
+        updatedAt: now,
+      });
     }
 
     return payout;

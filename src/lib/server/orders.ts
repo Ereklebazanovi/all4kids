@@ -164,6 +164,31 @@ function writeStock(
 }
 
 /**
+ * ქვე-შეკვეთის გაუქმება.
+ *
+ * `awaitingPayout` ყოველთვის `status`-თან ერთად მოძრაობს, ზუსტად ისე,
+ * როგორც `inStock` მოძრაობს `stock`-თან. მიზეზიც იგივეა: გაუქმებულ
+ * ქვე-შეკვეთაზე ფული ვენდორს აღარ ეკუთვნის, და თუ ეს ორი ველი ერთხელ
+ * დაშორდა, გადარიცხვების სია გაუქმებულ თანხას გადასარიცხად აჩვენებდა.
+ * სამივე ადგილი, სადაც ქვე-შეკვეთა უქმდება (ჩავარდნილი გადახდა, ვადის
+ * ამოწურვა, ადმინის გაუქმება), ამ ერთ ფუნქციაზე გადის.
+ */
+function cancelSub(
+  tx: FirebaseFirestore.Transaction,
+  ref: FirebaseFirestore.DocumentReference,
+  now: number,
+  extra: Record<string, unknown> = {}
+): void {
+  tx.update(ref, {
+    status: "cancelled",
+    cancelledAt: now,
+    awaitingPayout: false,
+    updatedAt: now,
+    ...extra,
+  });
+}
+
+/**
  * ქმნის შეკვეთას Split Cart-ის პრინციპით:
  * ერთი Order (მთლიანი გადასახდელი) + თითო ვენდორზე ერთი SubOrder.
  *
@@ -327,6 +352,8 @@ export async function createOrder(
         vendorEarnings,
         status: "new",
         paidOutAt: null,
+        // შეკვეთა ჯერ გადაუხდელია, ანუ გადასარიცხი არაფერია
+        awaitingPayout: false,
         cancelRequested: false,
         cancelledAt: null,
         createdAt: now,
@@ -418,6 +445,17 @@ export async function applyPaymentResult(
 
     if (success) {
       for (const sub of subOrders) {
+        /* გაუქმებული ქვე-შეკვეთა გამოტოვდება. ეს კიდეა და არა თეორია:
+           ადმინს გადაუხდელი შეკვეთის გაუქმებაც შეუძლია, და თუ ამის შემდეგ
+           გადახდა შემოვიდოდა, ვენდორს ერიცხებოდა თანხა ქვე-შეკვეთაზე,
+           რომელიც უკვე გაუქმებული იყო. */
+        if (sub.status === "cancelled") continue;
+
+        // ამ წუთიდან თანხა ვენდორს ეკუთვნის და გადარიცხვას ელოდება
+        tx.update(orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId), {
+          awaitingPayout: true,
+          updatedAt: now,
+        });
         tx.update(adminDb.collection(COLLECTIONS.vendors).doc(sub.vendorId), {
           pendingBalance: FieldValue.increment(sub.vendorEarnings),
           updatedAt: now,
@@ -428,11 +466,11 @@ export async function applyPaymentResult(
 
     writeStock(tx, restore, now);
     for (const sub of subOrders) {
-      tx.update(orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId), {
-        status: "cancelled",
-        cancelledAt: now,
-        updatedAt: now,
-      });
+      cancelSub(
+        tx,
+        orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId),
+        now
+      );
     }
   });
 }
@@ -463,11 +501,11 @@ async function releaseOne(
     tx.update(orderRef, { paymentStatus: "expired", updatedAt: now });
     writeStock(tx, restore, now);
     for (const sub of subOrders) {
-      tx.update(orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId), {
-        status: "cancelled",
-        cancelledAt: now,
-        updatedAt: now,
-      });
+      cancelSub(
+        tx,
+        orderRef.collection(COLLECTIONS.subOrders).doc(sub.vendorId),
+        now
+      );
     }
     return true;
   });
@@ -553,11 +591,8 @@ export async function cancelSubOrder(
     const now = Date.now();
 
     writeStock(tx, restore, now);
-    tx.update(subRef, {
-      status: "cancelled",
+    cancelSub(tx, subRef, now, {
       cancelRequested: false,
-      cancelledAt: now,
-      updatedAt: now,
       ...(reason ? { cancelReason: reason } : {}),
     });
 

@@ -23,6 +23,8 @@ interface PayoutPreview {
 export default function AdminPayoutsPage() {
   const { firebaseUser } = useAuth();
   const [previews, setPreviews] = useState<PayoutPreview[]>([]);
+  /** სია ჭერს მიაღწია: ნაჩვენებზე მეტი გადასარიცხია */
+  const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -43,6 +45,7 @@ export default function AdminPayoutsPage() {
         return;
       }
       setPreviews(data.previews);
+      setTruncated(Boolean(data.truncated));
     } catch {
       setError("ქსელის შეცდომა. სცადეთ ხელახლა.");
     } finally {
@@ -114,6 +117,15 @@ export default function AdminPayoutsPage() {
       <div className="flex flex-col gap-4">
         {error && <Notice>{error}</Notice>}
         {message && <Notice tone="success">{message}</Notice>}
+
+        {/* შეკვეცილი სია ღიად უნდა ითქვას: ადმინი ჯამს ენდობა და თუ ის
+            რეალურზე ნაკლებია, ვენდორს ნაკლებს გადაურიცხავს. */}
+        {truncated && (
+          <Notice>
+            სია არასრულია: გადასარიცხი ჩანაწერები ნაჩვენებზე მეტია. გაატარეთ
+            ეს გადარიცხვები და შემდეგ განაახლეთ გვერდი, დანარჩენი გამოჩნდება.
+          </Notice>
+        )}
 
         {loading ? (
           <Skeleton className="h-48" />

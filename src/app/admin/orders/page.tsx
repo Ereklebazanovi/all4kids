@@ -1,7 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { collection, getDocs } from "firebase/firestore";
+import {
+  collection,
+  count,
+  getAggregateFromServer,
+  getCountFromServer,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  startAfter,
+  sum,
+  where,
+} from "firebase/firestore";
+import type { QueryDocumentSnapshot } from "firebase/firestore";
 import type { User as FirebaseUser } from "firebase/auth";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
@@ -32,24 +45,88 @@ const paymentMeta: Record<
   refunded: { label: "დაბრუნებული", tone: "neutral" },
 };
 
+/** ერთ გვერდზე რამდენი შეკვეთა ჩამოდის */
+const PAGE_SIZE = 50;
+
+interface OrderStats {
+  total: number;
+  paid: number;
+  revenue: number;
+}
+
+/**
+ * ჯამები აგრეგაციით და არა დათვლით.
+ *
+ * ადრე ეს გვერდი მთელ კოლექციას კითხულობდა და ჯამებს მეხსიერებაში თვლიდა:
+ * ხუთი ათასი შეკვეთა ხუთი ათასი წაკითხვა იყო გვერდის ყოველ გახსნაზე.
+ * აგრეგაცია ათას დოკუმენტამდე ერთ წაკითხვად ითვლება, ანუ იგივე სამი რიცხვი
+ * ახლა თითქმის უფასოა.
+ */
+async function loadStats(): Promise<OrderStats> {
+  const orders = collection(db, COLLECTIONS.orders);
+  const [totalSnap, paidSnap] = await Promise.all([
+    getCountFromServer(orders),
+    getAggregateFromServer(query(orders, where("paymentStatus", "==", "paid")), {
+      paid: count(),
+      revenue: sum("totalAmount"),
+    }),
+  ]);
+  return {
+    total: totalSnap.data().count,
+    paid: paidSnap.data().paid,
+    revenue: paidSnap.data().revenue ?? 0,
+  };
+}
+
+/** ბოლო შეკვეთები, კურსორით. `after`-ის გარეშე პირველი გვერდია. */
+async function loadOrders(after?: QueryDocumentSnapshot) {
+  const snap = await getDocs(
+    query(
+      collection(db, COLLECTIONS.orders),
+      orderBy("createdAt", "desc"),
+      ...(after ? [startAfter(after)] : []),
+      limit(PAGE_SIZE)
+    )
+  );
+  return {
+    orders: snap.docs.map((doc) => ({ ...(doc.data() as Order), id: doc.id })),
+    cursor: snap.docs.at(-1),
+    hasMore: snap.size === PAGE_SIZE,
+  };
+}
+
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [stats, setStats] = useState<OrderStats | null>(null);
+  const [cursor, setCursor] = useState<QueryDocumentSnapshot | undefined>();
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
-    getDocs(collection(db, COLLECTIONS.orders))
-      .then((snap) =>
-        setOrders(
-          snap.docs
-            .map((doc) => ({ ...(doc.data() as Order), id: doc.id }))
-            .sort((a, b) => b.createdAt - a.createdAt)
-        )
-      )
+    Promise.all([loadOrders(), loadStats()])
+      .then(([page, counts]) => {
+        setOrders(page.orders);
+        setCursor(page.cursor);
+        setHasMore(page.hasMore);
+        setStats(counts);
+      })
+      .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
 
-  const paid = orders.filter((order) => order.paymentStatus === "paid");
-  const revenue = paid.reduce((sum, order) => sum + order.totalAmount, 0);
+  async function showMore() {
+    if (!cursor) return;
+    setLoadingMore(true);
+    try {
+      const page = await loadOrders(cursor);
+      setOrders((previous) => [...previous, ...page.orders]);
+      setCursor(page.cursor);
+      setHasMore(page.hasMore);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   return (
     <>
@@ -67,9 +144,17 @@ export default function AdminOrdersPage() {
       ) : (
         <div className="flex flex-col gap-6">
           <div className="grid gap-4 sm:grid-cols-3">
-            <StatTile label="ბრუნვა" value={gel(revenue)} tone="success" />
-            <StatTile label="გადახდილი" value={String(paid.length)} tone="info" />
-            <StatTile label="სულ შეკვეთა" value={String(orders.length)} />
+            <StatTile
+              label="ბრუნვა"
+              value={gel(stats?.revenue ?? 0)}
+              tone="success"
+            />
+            <StatTile
+              label="გადახდილი"
+              value={String(stats?.paid ?? 0)}
+              tone="info"
+            />
+            <StatTile label="სულ შეკვეთა" value={String(stats?.total ?? 0)} />
           </div>
 
           <Card className="overflow-x-auto">
@@ -120,6 +205,24 @@ export default function AdminOrdersPage() {
               </tbody>
             </table>
           </Card>
+
+          {/* რიცხვი ტექსტში იმიტომ წერია, რომ ეკრანზე ნაჩვენები რაოდენობა
+              ზედა ფილაში დაწერილ ჯამს არ ეწინააღმდეგებოდეს. */}
+          {hasMore && (
+            <div className="flex flex-col items-center gap-2">
+              <p className="tnum text-sm text-gray-500">
+                ნაჩვენებია {orders.length} შეკვეთა {stats?.total ?? 0}-დან
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loadingMore}
+                onClick={showMore}
+              >
+                {loadingMore ? "იტვირთება" : "მეტის ჩვენება"}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </>

@@ -15,7 +15,8 @@ export async function GET(request: Request) {
   }
 
   try {
-    return NextResponse.json({ previews: await getPayoutPreviews() });
+    // { previews, truncated }: შეკვეცილი სია ღიად უნდა ითქვას
+    return NextResponse.json(await getPayoutPreviews());
   } catch (error) {
     console.error("getPayoutPreviews failed", error);
     return NextResponse.json({ error: "სია ვერ ჩაიტვირთა" }, { status: 500 });

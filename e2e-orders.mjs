@@ -10,6 +10,9 @@
  *   3. გაუქმება ბალანსსაც და მარაგსაც აბრუნებს
  *   4. წაშლილი პროდუქტი შეკვეთას ჩიხში აღარ აგდებს
  *   5. ერთი პროდუქტი მოთხოვნაში ორჯერ მარაგს მინუსში ვერ აგდებს
+ *   6. მიტანა ვენდორის ტარიფით ითვლება, ნაჩვენები ჩამოჭრილს ემთხვევა
+ *   7. შეჩერებული ვენდორის პროდუქტები კატალოგიდან ქრება
+ *   8. გადარიცხვა: სია, ანგარიშის შემოწმება, გატარება, იდემპოტენტურობა
  *
  * გაშვება (dev სერვერი უნდა მუშაობდეს):
  *   npm run dev
@@ -99,7 +102,11 @@ async function api(path, { token, method = "GET", body } = {}) {
 }
 
 /** დამატებითი ვენდორი საკუთარი ტარიფებით */
-async function makeVendor({ deliveryFee = null, commissionPercent = null } = {}) {
+async function makeVendor({
+  deliveryFee = null,
+  commissionPercent = null,
+  iban = "",
+} = {}) {
   const stamp = Date.now() + Math.floor(Math.random() * 1000);
   const user = await auth.createUser({
     email: `e2e-vendor-${stamp}@example.com`,
@@ -121,6 +128,8 @@ async function makeVendor({ deliveryFee = null, commissionPercent = null } = {})
     deliveryFee,
     commissionPercent,
     pendingBalance: 0,
+    // ანგარიშის გარეშე გადარიცხვა არ ტარდება, ეს ცალკე მოწმდება
+    ...(iban ? { payout: { iban, accountHolder: `${TAG} მფლობელი`, updatedAt: stamp } } : {}),
     createdAt: stamp,
     updatedAt: stamp,
   });
@@ -177,6 +186,8 @@ async function checkout(token, items, city = "თბილისი") {
       customerEmail: "e2e@example.com",
       city,
       deliveryAddress: "სატესტო ქუჩა 1",
+      // პირობებზე თანხმობის გარეშე სერვერი შეკვეთას აღარ ქმნის
+      termsAccepted: true,
     },
   });
 }
@@ -432,6 +443,17 @@ async function scenarioCancel({ customerToken, adminToken, vendorId }) {
   check("გადახდის შემდეგ ბალანსი გაიზარდა", afterPayment, 185);
   check("მარაგი ჩამოიჭრა", (await readProduct(productId)).stock, 1);
 
+  const subRef = db
+    .collection("orders")
+    .doc(data.orderId)
+    .collection("subOrders")
+    .doc(vendorId);
+  check(
+    "გადახდილი ქვე-შეკვეთა გადარიცხვას ელოდება",
+    (await subRef.get()).data().awaitingPayout,
+    true
+  );
+
   // ვენდორი მოთხოვნას ტოვებს
   await db
     .collection("orders")
@@ -459,6 +481,11 @@ async function scenarioCancel({ customerToken, adminToken, vendorId }) {
   check("ადმინმა გაატარა", done.status, 200);
 
   check("ბალანსი დაბრუნდა ნულზე", await readVendorBalance(vendorId), 0);
+  check(
+    "გაუქმებული აღარ ელოდება გადარიცხვას",
+    (await subRef.get()).data().awaitingPayout,
+    false
+  );
 
   const product = await readProduct(productId);
   check("მარაგი დაბრუნდა", product.stock, 3);
@@ -615,6 +642,88 @@ async function scenarioSuspendedVendor({ customerToken }) {
   check("ისევ იყიდება", back.status, 200);
 }
 
+async function scenarioPayout({ customerToken, adminToken }) {
+  console.log("\n8. გადარიცხვა: სია, გატარება, გამეორება");
+
+  /* მიტანა 0-ზე, რომ ჯამი ერთმნიშვნელოვანი იყოს:
+     100 − 10% საკომისიო + 0 მიტანა = 90. */
+  const vendorId = await makeVendor({
+    deliveryFee: 0,
+    iban: "GE29TB7777777777777777",
+  });
+  const productId = await makeProduct(vendorId, { stock: 2, price: 100 });
+
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+
+  const previews = async () => {
+    const response = await api("/api/admin/payouts", { token: adminToken });
+    return response.data;
+  };
+
+  const before = await previews();
+  check(
+    "გადაუხდელი შეკვეთა სიაში არ ჩანს",
+    (before.previews ?? []).some((row) => row.vendorId === vendorId),
+    false
+  );
+
+  await pay(customerToken, data.orderId, true);
+
+  const listed = await previews();
+  const row = (listed.previews ?? []).find((item) => item.vendorId === vendorId);
+  check("გადახდის შემდეგ სიაში ჩნდება სწორი თანხით", row?.amount, 90);
+  check("სია არ შეკვეცილა", listed.truncated, false);
+
+  /* ანგარიშის გარეშე გატარება არ უნდა გავიდეს: ჟურნალში ჩანაწერი ნიშნავს
+     „ფული გაგზავნილია", ხოლო თუ ანგარიში არ ვიცით, ის არსად გაგზავნილა. */
+  const noIban = await makeVendor({ deliveryFee: 0 });
+  const noIbanProduct = await makeProduct(noIban, { stock: 1, price: 50 });
+  const second = await checkout(customerToken, [
+    { productId: noIbanProduct, quantity: 1 },
+  ]);
+  await pay(customerToken, second.data.orderId, true);
+  const refused = await api("/api/admin/payouts", {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId: noIban },
+  });
+  check("ანგარიშის გარეშე გატარება არ გადის", refused.status, 409);
+  check("ბალანსი ხელუხლებელია", await readVendorBalance(noIban), 45);
+
+  const done = await api("/api/admin/payouts", {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId },
+  });
+  check("გატარება გავიდა", done.status, 200);
+  check("ჟურნალში სწორი თანხა ჩაიწერა", done.data.payout?.amount, 90);
+  check("ბალანსი დაბრუნდა ნულზე", await readVendorBalance(vendorId), 0);
+
+  const sub = await db
+    .collection("orders")
+    .doc(data.orderId)
+    .collection("subOrders")
+    .doc(vendorId)
+    .get();
+  check("გატარებული აღარ ელოდება გადარიცხვას", sub.data().awaitingPayout, false);
+  check("გატარების დრო დაფიქსირდა", typeof sub.data().paidOutAt, "number");
+
+  // იდემპოტენტურობა: ერთი და იგივე თანხა ორჯერ ვერ გაიგზავნება
+  const repeat = await api("/api/admin/payouts", {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId },
+  });
+  check("მეორედ გატარება აღარ გადის", repeat.status, 409);
+
+  const after = await previews();
+  check(
+    "გატარებული სიიდან გაქრა",
+    (after.previews ?? []).some((item) => item.vendorId === vendorId),
+    false
+  );
+}
+
 /* ---------- გაშვება ---------- */
 
 async function main() {
@@ -641,6 +750,7 @@ async function main() {
   await scenarioDuplicateItems(context);
   await scenarioDeliveryFees(context);
   await scenarioSuspendedVendor(context);
+  await scenarioPayout(context);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

@@ -2,16 +2,20 @@ import Link from "next/link";
 import { X } from "lucide-react";
 import {
   catalogHref,
-  toggleAge,
   toggleBrand,
   type CatalogParams,
 } from "@/lib/catalog-url";
-import { ageGroupLabel } from "@/lib/taxonomy";
-import type { AgeGroup, Category, Gender } from "@/types";
 
 /* ჩართული ფილტრები ერთ ადგილას.
-   ეს ერთადერთი ადგილია, სადაც მრგვალი ფერადი ჩიპი გვხვდება: აქ ის მართლა
-   მოქმედებაა და არა დეკორაცია. თითოეული იხსნება ჯვრით. */
+ *
+ * აქ მხოლოდ ის ჩანს, რაც ეკრანზე სხვაგან **არ** ჩანს: ძებნის ტექსტი, ფასი,
+ * ბრენდი და მარაგი. ასაკი და სქესი ბადის თავზეა და თავადვე ითიშება,
+ * კატეგორია კი ტაბებშია: მათი აქ გამეორება ერთსა და იმავე არჩევანს ორ
+ * ადგილას აჩენდა და ორივეს ასუსტებდა.
+ *
+ * ეს ერთადერთი ადგილია, სადაც მრგვალი ფერადი ჩიპი გვხვდება: აქ ის მართლა
+ * მოქმედებაა და არა დეკორაცია. თითოეული იხსნება ჯვრით.
+ */
 
 function Chip({ href, children }: { href: string; children: React.ReactNode }) {
   return (
@@ -27,30 +31,22 @@ function Chip({ href, children }: { href: string; children: React.ReactNode }) {
 
 export default function ActiveFilters({
   current,
-  activeCategory,
-  activeAges,
-  activeGender,
   activeBrands,
   inStock,
+  totalCount,
 }: {
   current: CatalogParams;
-  activeCategory?: Category;
-  activeAges: AgeGroup[];
-  activeGender?: Gender;
   activeBrands: string[];
   inStock: boolean;
+  /** ყველა ჩართული ფილტრი, ასაკისა და კატეგორიის ჩათვლით.
+      „მოხსნა" მათზეც უნდა მოქმედებდეს, თუნდაც ჩიპად აქ არ ჩანდნენ. */
+  totalCount: number;
 }) {
   const hasPrice = Boolean(current.min || current.max);
-  const count =
-    (activeCategory ? 1 : 0) +
-    activeAges.length +
-    (activeGender ? 1 : 0) +
-    activeBrands.length +
-    (hasPrice ? 1 : 0) +
-    (inStock ? 1 : 0) +
-    (current.q ? 1 : 0);
+  const shown =
+    (current.q ? 1 : 0) + activeBrands.length + (hasPrice ? 1 : 0) + (inStock ? 1 : 0);
 
-  if (count === 0) return null;
+  if (shown === 0 && totalCount === 0) return null;
 
   const priceLabel = current.min
     ? current.max
@@ -65,21 +61,6 @@ export default function ActiveFilters({
           ძებნა: {current.q}
         </Chip>
       )}
-
-      {activeCategory && (
-        <Chip href={catalogHref(current, { category: undefined })}>
-          {activeCategory.name}
-        </Chip>
-      )}
-
-      {activeAges.map((group) => (
-        <Chip
-          key={group}
-          href={catalogHref(current, { age: toggleAge(activeAges, group) })}
-        >
-          {ageGroupLabel(group)}
-        </Chip>
-      ))}
 
       {activeBrands.map((brand) => (
         <Chip
@@ -97,17 +78,15 @@ export default function ActiveFilters({
       )}
 
       {inStock && (
-        <Chip href={catalogHref(current, { stock: undefined })}>
-          მარაგშია
-        </Chip>
+        <Chip href={catalogHref(current, { stock: undefined })}>მარაგშია</Chip>
       )}
 
-      {count > 1 && (
+      {totalCount > 1 && (
         <Link
           href={catalogHref({ sort: current.sort }, {})}
           className="ml-1 text-sm text-gray-500 underline-offset-2 transition-colors hover:text-gray-800 hover:underline"
         >
-          ფილტრის მოხსნა
+          ყველა ფილტრის მოხსნა
         </Link>
       )}
     </div>

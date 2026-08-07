@@ -147,16 +147,37 @@ async function writeBrandOptions() {
     .where("status", "==", "approved")
     .get();
 
-  const brands = [
-    ...new Set(snap.docs.map((d) => (d.data().brand ?? "").trim()).filter(Boolean)),
-  ].sort();
+  const all = new Set();
+  /* ბრენდები განყოფილების მიხედვითაც. მიზეზი კატალოგში ჩანს: სათამაშოებში
+     დგომისას ბრტყელი სია Pampers-საც და Bugaboo-საც სთავაზობდა, ანუ
+     ოცდაათამდე ვარიანტს, რომელიც ცარიელ შედეგს აბრუნებდა. დაჯგუფება აქ
+     უფასოა, რადგან პროდუქტები ისედაც ერთხელ იკითხება. */
+  const byParent = {};
+
+  snap.docs.forEach((doc) => {
+    const data = doc.data();
+    const brand = (data.brand ?? "").trim();
+    if (!brand) return;
+    all.add(brand);
+    const parent = data.parentCategoryId;
+    if (!parent) return;
+    (byParent[parent] ??= new Set()).add(brand);
+  });
+
+  const brands = [...all].sort();
+  const brandsByParent = Object.fromEntries(
+    Object.entries(byParent).map(([parent, set]) => [parent, [...set].sort()])
+  );
 
   await db
     .collection("settings")
     .doc("catalogFacets")
-    .set({ brands, updatedAt: Date.now() }, { merge: true });
+    .set({ brands, brandsByParent, updatedAt: Date.now() }, { merge: true });
 
-  console.log(`ბრენდები დაფიქსირდა: ${brands.length} ცალი`);
+  console.log(
+    `ბრენდები დაფიქსირდა: ${brands.length} ცალი, ` +
+      `${Object.keys(brandsByParent).length} განყოფილებაზე დაჯგუფებული`
+  );
 }
 
 /**

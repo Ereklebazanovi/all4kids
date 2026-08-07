@@ -290,14 +290,26 @@ export async function getCatalogFacets(
  * ბრენდების სია. ცალკე დოკუმენტიდან იკითხება და არა პროდუქტების სკანირებით,
  * თორემ სწორედ ის მთელი კოლექციის წაკითხვა დაბრუნდებოდა, რაც ავიცილეთ.
  */
-export async function getBrandOptions(): Promise<string[]> {
-  return cached("catalog:brands", async () => {
+export async function getBrandOptions(parentCategoryId?: string): Promise<string[]> {
+  return cached(`catalog:brands:${parentCategoryId ?? "all"}`, async () => {
     const snap = await adminDb
       .collection(COLLECTIONS.settings)
       .doc("catalogFacets")
       .get();
     if (!snap.exists) return [];
-    const brands = (snap.data()?.brands as string[] | undefined) ?? [];
+
+    const data = snap.data() ?? {};
+    /* განყოფილების შიგნით მხოლოდ იქ არსებული ბრენდები. ბრტყელი სია
+       სათამაშოებშიც Pampers-ს სთავაზობდა: ათობით ვარიანტი, რომელთაგან
+       თითოეული ცარიელ შედეგს აბრუნებდა. თუ დაჯგუფება ჯერ არ ჩაწერილა
+       (`node seed-catalog.mjs backfill`), საერთო სიაზე ვბრუნდებით. */
+    const scoped = parentCategoryId
+      ? ((data.brandsByParent as Record<string, string[]> | undefined)?.[
+          parentCategoryId
+        ] ?? null)
+      : null;
+
+    const brands = scoped ?? ((data.brands as string[] | undefined) ?? []);
     return [...brands].sort((a, b) => a.localeCompare(b));
   });
 }

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import Image from "next/image";
 import { ChevronRight } from "lucide-react";
 import {
   getBrandOptions,
@@ -14,6 +13,8 @@ import {
 import ProductCard from "@/components/ProductCard";
 import SearchBar from "@/components/SearchBar";
 import ActiveFilters from "@/components/catalog/ActiveFilters";
+import AudienceBar from "@/components/catalog/AudienceBar";
+import CategoryTabs from "@/components/catalog/CategoryTabs";
 import FilterDrawer from "@/components/catalog/FilterDrawer";
 import FilterPanel from "@/components/catalog/FilterPanel";
 import Pagination from "@/components/catalog/Pagination";
@@ -28,24 +29,12 @@ import {
   isGender,
 } from "@/lib/taxonomy";
 import { catalogHref, parseList, type CatalogParams } from "@/lib/catalog-url";
-import { cn } from "@/lib/cn";
-import { GENDER_FACES } from "@/lib/gender-faces";
 import type { AgeGroup, Gender } from "@/types";
 
 export const dynamic = "force-dynamic";
 
 /** ერთ გვერდზე რამდენი პროდუქტი ჩანს. ბადე 2, 3 და 4 სვეტიანია, ამიტომ 24 იყოფა */
 const PAGE_SIZE = 24;
-
-/** ქვე-კატეგორიის ჩიპი გვერდის თავში. არჩეული სავსეა, დანარჩენი კონტურით */
-function chipClass(active: boolean): string {
-  return cn(
-    "rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors",
-    active
-      ? "bg-primary-600 text-white"
-      : "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-primary-50 hover:text-primary-800 hover:ring-primary-300"
-  );
-}
 
 /** ფასის ველი მომხმარებელს შეაქვს, ამიტომ სანდო არ არის */
 function toPrice(value?: string): number | undefined {
@@ -144,7 +133,8 @@ export default async function ProductsPage({
       AGE_GROUPS.map((item) => item.value),
       GENDER_FILTERS.map((item) => item.value)
     ),
-    getBrandOptions(),
+    // ბრენდები არჩეული განყოფილების ფარგლებში, თორემ სია ცარიელ ვარიანტებს ივსება
+    getBrandOptions(activeRoot?.id),
     getVendorNames(),
   ]);
 
@@ -164,6 +154,7 @@ export default async function ProductsPage({
     page: page > 1 ? String(page) : undefined,
   };
 
+  /* ყველა ჩართული ფილტრი: ცარიელი შედეგის ღილაკს და ჩიპების რიგს ეხება */
   const filterCount =
     (activeCategory ? 1 : 0) +
     activeAges.length +
@@ -172,18 +163,22 @@ export default async function ProductsPage({
     (minPrice != null || maxPrice != null ? 1 : 0) +
     (inStock ? 1 : 0);
 
-  const audienceLabel = activeGender === "boy" ? "ბიჭისთვის" : "გოგოსთვის";
+  /* შტორის ნიშნული მხოლოდ დაზუსტებას ითვლის. ასაკი და სქესი ეკრანზე ისედაც
+     ჩანს, ანუ მათი ჩათვლა ღილაკზე რიცხვს ატყუებდა: მომხმარებელი შტორას
+     გახსნიდა და იქ ვერაფერს იპოვიდა. */
+  const refineCount =
+    activeBrands.length +
+    (minPrice != null || maxPrice != null ? 1 : 0) +
+    (inStock ? 1 : 0);
+
+  /** ძებნისას რიცხვები არ ითვლება: ტექსტს Firestore ვერ აგრეგირებს */
+  const categoryCounts = facets.available ? facets.categories : undefined;
+  const ageCounts = facets.available ? facets.ages : undefined;
 
   const panel = (
     <FilterPanel
-      tree={tree}
-      activeCategory={activeCategory}
-      activeRoot={activeRoot}
-      activeAges={activeAges}
-      activeGender={activeGender}
       activeBrands={activeBrands}
       inStock={inStock}
-      facets={facets}
       brandOptions={brandOptions}
       current={current}
     />
@@ -237,35 +232,6 @@ export default async function ProductsPage({
                   {activeCategory.description}
                 </p>
               )}
-              {activeGender && (
-                <div className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-secondary-200">
-                    <Image
-                      src={GENDER_FACES[activeGender]}
-                      alt=""
-                      aria-hidden
-                      width={80}
-                      height={80}
-                      className="h-9 w-9 object-contain"
-                    />
-                  </span>
-                  <div>
-                    <p className="label-caps text-secondary-700">შერჩეულია</p>
-                    <p className="font-display text-lg font-semibold text-secondary-900">
-                      {audienceLabel}
-                    </p>
-                  </div>
-                  <p className="basis-full text-xs leading-relaxed text-secondary-800 sm:basis-auto sm:text-sm">
-                    ნაჩვენებია შესაბამისი და უნისექს პროდუქტები.
-                  </p>
-                  <Link
-                    href={catalogHref(current, { gender: undefined })}
-                    className="text-sm font-medium text-secondary-800 underline-offset-2 transition-colors hover:text-secondary-900 hover:underline"
-                  >
-                    არჩევანის შეცვლა
-                  </Link>
-                </div>
-              )}
             </div>
             <SearchBar
               defaultValue={params.q ?? ""}
@@ -273,38 +239,29 @@ export default async function ProductsPage({
             />
           </div>
 
-          {/* --- ქვე-კატეგორიები: მეორე რიგი ---
-              ტაქსონომია ორდონიანია და ჰედერში მხოლოდ მშობლები ჩანს, თორემ
-              ერთ ჩამოსაშლელში ორმოცდაათი ბმული გროვდება. ქვე-კატეგორია
-              სწორედ აქ ჩნდება, მშობლის არჩევის შემდეგ.
-
-              რიგი იხვევა და არ სქროლავს: შვილი მაქსიმუმ ექვსია, ანუ ორ
-              სტრიქონში ვიწრო ეკრანზეც ჯდება. ჰორიზონტალური სქროლი მალავს,
-              რომ სიას გაგრძელება აქვს. */}
-          {rootChildren.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Link
-                href={catalogHref(current, { category: activeRoot!.slug })}
-                className={chipClass(activeCategory?.id === activeRoot!.id)}
-              >
-                ყველა
-              </Link>
-
-              {rootChildren.map((child) => (
-                <Link
-                  key={child.id}
-                  href={catalogHref(current, { category: child.slug })}
-                  className={chipClass(activeCategory?.id === child.id)}
-                >
-                  {child.name}
-                </Link>
-              ))}
-            </div>
-          )}
+          {/* --- კატეგორია: ნავიგაცია და არა ფილტრი ---
+              ის ადრე ფილტრების სვეტში იდგა ასაკისა და ბრენდის გვერდით, ერთი
+              და იმავე ფორმით. ახლა სათაურის ქვეშაა, სადაც ნავიგაციას ეძებენ,
+              და სვეტში მხოლოდ დაზუსტება რჩება. */}
+          <CategoryTabs
+            tree={tree}
+            activeCategory={activeCategory}
+            activeRoot={activeRoot}
+            counts={categoryCounts}
+            current={current}
+          />
         </Container>
       </div>
 
       <Container className="py-6 sm:py-8">
+        {/* --- მთავარი ღერძი: ბადის თავზე და არა გვერდით სვეტში --- */}
+        <AudienceBar
+          activeAges={activeAges}
+          activeGender={activeGender}
+          ageCounts={ageCounts}
+          current={current}
+        />
+
         <div className="lg:grid lg:grid-cols-[15rem_1fr] lg:gap-10">
           {/* --- ფილტრები: დესკტოპზე მუდმივი სვეტი --- */}
           <aside className="hidden lg:block">
@@ -316,7 +273,7 @@ export default async function ProductsPage({
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <FilterDrawer count={filterCount}>{panel}</FilterDrawer>
+                <FilterDrawer count={refineCount}>{panel}</FilterDrawer>
                 <p className="tnum text-sm text-gray-600">
                   {result.total > 0
                     ? `${result.approximate ? "300-ზე მეტი" : result.total} პროდუქტი`
@@ -328,11 +285,9 @@ export default async function ProductsPage({
 
             <ActiveFilters
               current={current}
-              activeCategory={activeCategory}
-              activeAges={activeAges}
-              activeGender={activeGender}
               activeBrands={activeBrands}
               inStock={inStock}
+              totalCount={filterCount + (params.q ? 1 : 0)}
             />
 
             {result.products.length === 0 ? (

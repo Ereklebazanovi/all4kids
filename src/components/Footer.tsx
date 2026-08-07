@@ -1,6 +1,8 @@
 import Link from "next/link";
 import Logo from "@/components/Logo";
+import PaymentMethods from "@/components/PaymentMethods";
 import { Container } from "@/components/ui/Surface";
+import { COMPANY } from "@/content/legal/company";
 
 const columns = [
   {
@@ -14,7 +16,6 @@ const columns = [
     title: "პარტნიორებს",
     links: [
       { href: "/become-partner", label: "გახდი პარტნიორი" },
-      { href: "/vendor-terms", label: "თანამშრომლობის წესები" },
       { href: "/login", label: "ვენდორის პანელი" },
     ],
   },
@@ -23,11 +24,34 @@ const columns = [
     links: [
       { href: "/terms", label: "წესები და პირობები" },
       { href: "/privacy", label: "კონფიდენციალურობა" },
+      { href: "/vendor-terms", label: "ვენდორის ხელშეკრულება" },
     ],
   },
 ];
 
+/* კომპანიის რეკვიზიტები ყველა გვერდზე: ეს ბანკის მოთხოვნაა ეკვაირინგზე
+   და მომხმარებელთა უფლებების კანონისაც, რომელიც მოვაჭრის იდენტიფიცირებას
+   ითხოვს.
+
+   შეუვსებელი ველი გამოტოვდება და არა იმიტომ, რომ ლამაზი იყოს: ფუტერში
+   ნაჩვენები `{{ ს/კ }}` უარესია, ვიდრე მისი არარსებობა, და ბანკის
+   შემმოწმებელს პირდაპირ ეუბნება, რომ საიტი მზად არ არის. */
+function requisites(): string[] {
+  const filled = (value: string, format: (v: string) => string) =>
+    value.includes("{{") ? null : format(value);
+
+  return [
+    filled(COMPANY.legalName, (v) => v),
+    filled(COMPANY.taxId, (v) => `ს/კ ${v}`),
+    filled(COMPANY.address, (v) => v),
+    filled(COMPANY.phone, (v) => v),
+    filled(COMPANY.email, (v) => v),
+  ].filter((item): item is string => item !== null);
+}
+
 export default function Footer() {
+  const details = requisites();
+
   return (
     <footer className="mt-20 border-t border-gray-200 bg-white">
       <Container>
@@ -59,10 +83,19 @@ export default function Footer() {
           ))}
         </div>
 
-        <div className="border-t border-gray-200 py-6">
-          <p className="text-xs text-gray-500">
-            © {new Date().getFullYear()} all4kids.ge. ყველა უფლება დაცულია.
-          </p>
+        <div className="flex flex-col gap-5 border-t border-gray-200 py-6 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-1.5">
+            <p className="text-xs text-gray-500">
+              © {new Date().getFullYear()} all4kids.ge. ყველა უფლება დაცულია.
+            </p>
+            {details.length > 0 && (
+              <address className="max-w-md text-xs leading-relaxed text-gray-500 not-italic">
+                {details.join(" · ")}
+              </address>
+            )}
+          </div>
+
+          <PaymentMethods />
         </div>
       </Container>
     </footer>

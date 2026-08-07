@@ -1,59 +1,97 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Search } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/cn";
 
-/** ნამდვილი ძებნა: form GET აგზავნის /products?q=... */
+/* ცოცხალი ძებნა.
+ *
+ * ტაიმერი განზრახ `useEffect`-ში არ არის, არამედ თავად აკრეფის დამმუშავებელში.
+ * მიზეზი ისაა, რომ ეს კომპონენტი ერთ გვერდზე რამდენჯერმე დგას: ჰედერს აქვს
+ * დესკტოპისა და მობილურის ცალკე ასლი და ორივე DOM-ში ცოცხალია, მხოლოდ CSS
+ * მალავს.
+ *
+ * როცა ტაიმერი ეფექტში იდგა, სამივე ასლი მისამართს თავის ტექსტს წერდა:
+ * აკრეფდი ერთში, მისამართი ხდებოდა `?q=სა`, დანარჩენებს კი მეხსიერებაში
+ * ცარიელი ტექსტი ჰქონდათ და 400 მილიწამში მისამართს ასუფთავებდნენ. შემდეგ
+ * პირველი ისევ წერდა. ეს იყო უსასრულო მარყუჟი: ეკრანი ციმციმებდა და
+ * ხანდახან „ვერაფერი მოიძებნა" ჩნდებოდა.
+ *
+ * დამმუშავებელში ტაიმერი ნიშნავს, რომ მისამართს **მხოლოდ ის ასლი ცვლის,
+ * რომელშიც მართლა აკრიფეს.** დანარჩენები უბრალოდ ჩუმად დგანან.
+ */
+
+/** რამდენ ხანს ველოდებით აკრეფის შეწყვეტას */
+const DEBOUNCE_MS = 450;
+
+/**
+ * ერთი ასო ძებნას აზრს უკარგავს: ის კატალოგის უმეტესობას აბრუნებს და
+ * ყოველი ასეთი მოთხოვნა ბაზაში ასობით დოკუმენტის წაკითხვაა.
+ */
+const MIN_LENGTH = 2;
+
 export default function SearchBar({
-  defaultValue = "",
   className,
 }: {
-  defaultValue?: string;
   className?: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeQuery = searchParams.get("q") ?? "";
-  const [value, setValue] = useState(defaultValue || activeQuery);
 
-  const updateResults = useCallback(
-    (nextValue: string) => {
-      const query = nextValue.trim();
-      if (query === activeQuery) return;
+  const [value, setValue] = useState(activeQuery);
+  const timer = useRef<number | undefined>(undefined);
 
-      const params = new URLSearchParams(
-        pathname === "/products" ? searchParams.toString() : ""
-      );
-      if (query) {
-        params.set("q", query);
-      } else {
-        params.delete("q");
-      }
-      params.delete("page");
+  function navigate(nextValue: string) {
+    const query = nextValue.trim();
+    if (query === activeQuery) return;
 
-      const suffix = params.toString();
-      router.replace(`/products${suffix ? `?${suffix}` : ""}`, {
-        scroll: false,
-      });
-    },
-    [activeQuery, pathname, router, searchParams]
-  );
+    // კატალოგში დგომისას ფილტრები ნარჩუნდება, სხვა გვერდიდან სუფთა ძებნაა
+    const params = new URLSearchParams(
+      pathname === "/products" ? searchParams.toString() : ""
+    );
+    if (query) params.set("q", query);
+    else params.delete("q");
+    params.delete("page");
 
-  useEffect(() => {
-    const timeout = window.setTimeout(() => updateResults(value), 400);
-    return () => window.clearTimeout(timeout);
-  }, [updateResults, value]);
+    const suffix = params.toString();
+    router.replace(`/products${suffix ? `?${suffix}` : ""}`, { scroll: false });
+  }
 
+  function handleChange(nextValue: string) {
+    setValue(nextValue);
+    window.clearTimeout(timer.current);
+
+    // ცარიელი ველი ძებნას ხსნის, ერთასოიანი კი უბრალოდ ელოდება
+    const trimmed = nextValue.trim();
+    if (trimmed.length > 0 && trimmed.length < MIN_LENGTH) return;
+
+    timer.current = window.setTimeout(() => navigate(nextValue), DEBOUNCE_MS);
+  }
+
+  /** Enter ტაიმერს არ ელოდება */
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    updateResults(value);
+    window.clearTimeout(timer.current);
+    navigate(value);
+  }
+
+  /* ფოკუსზე ველი მისამართს უსწორდება. დამალული ასლი შეიძლება ჩამორჩეს,
+     თუ ძებნა სხვა ველიდან გაკეთდა, და აკრეფა ძველ ტექსტს გააგრძელებდა. */
+  function handleFocus() {
+    if (timer.current === undefined && value !== activeQuery) {
+      setValue(activeQuery);
+    }
   }
 
   return (
-    <form onSubmit={handleSubmit} role="search" className={cn("relative", className)}>
+    <form
+      onSubmit={handleSubmit}
+      role="search"
+      className={cn("relative", className)}
+    >
       <Search
         size={16}
         className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
@@ -62,7 +100,8 @@ export default function SearchBar({
         type="search"
         name="q"
         value={value}
-        onChange={(event) => setValue(event.target.value)}
+        onChange={(event) => handleChange(event.target.value)}
+        onFocus={handleFocus}
         /* კატეგორიებს არ ჩამოვთვლით: ვენდორები რას ატვირთავენ, წინასწარ არ
            ვიცით და „სათამაშო, ტანსაცმელი" მოძველებული დაპირება იყო. ბრენდი
            კატეგორია არ არის და ძებნა მას მართლა ამოწმებს (matchesQuery). */

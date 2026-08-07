@@ -12,7 +12,6 @@ import {
   type ProductSort,
 } from "@/lib/server/catalog";
 import ProductCard from "@/components/ProductCard";
-import SearchBar from "@/components/SearchBar";
 import ActiveFilters from "@/components/catalog/ActiveFilters";
 import AudienceBar from "@/components/catalog/AudienceBar";
 import CategoryTabs from "@/components/catalog/CategoryTabs";
@@ -237,10 +236,6 @@ export default async function ProductsPage({
                 </p>
               )}
             </div>
-            <SearchBar
-              defaultValue={params.q ?? ""}
-              className="w-full max-w-sm md:w-80"
-            />
           </div>
 
           {/* --- კატეგორია: ნავიგაცია და არა ფილტრი ---

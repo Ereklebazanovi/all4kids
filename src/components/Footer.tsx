@@ -14,6 +14,7 @@ const columns = [
     title: "პარტნიორებს",
     links: [
       { href: "/become-partner", label: "გახდი პარტნიორი" },
+      { href: "/vendor-terms", label: "თანამშრომლობის წესები" },
       { href: "/login", label: "ვენდორის პანელი" },
     ],
   },

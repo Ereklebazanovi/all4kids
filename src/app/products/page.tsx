@@ -5,6 +5,7 @@ import {
   getBrandOptions,
   getCatalogFacets,
   getCatalogPage,
+  getPriceRange,
   getProductCategories,
   getVendorNames,
   type CatalogFilters,
@@ -125,7 +126,7 @@ export default async function ProductsPage({
 
   const page = Math.max(1, Number(params.page) || 1);
 
-  const [result, facets, brandOptions, vendorNames] = await Promise.all([
+  const [result, facets, brandOptions, priceRange, vendorNames] = await Promise.all([
     getCatalogPage(filters, page, PAGE_SIZE),
     getCatalogFacets(
       filters,
@@ -135,6 +136,8 @@ export default async function ProductsPage({
     ),
     // ბრენდები არჩეული განყოფილების ფარგლებში, თორემ სია ცარიელ ვარიანტებს ივსება
     getBrandOptions(activeRoot?.id),
+    // რა ფასებია ამ არჩევანში: ველებს მინიშნება რეალობიდან სჭირდებათ
+    getPriceRange(filters),
     getVendorNames(),
   ]);
 
@@ -180,6 +183,7 @@ export default async function ProductsPage({
       activeBrands={activeBrands}
       inStock={inStock}
       brandOptions={brandOptions}
+      priceRange={priceRange}
       current={current}
     />
   );

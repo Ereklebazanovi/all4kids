@@ -91,6 +91,8 @@ export interface FilterPanelProps {
   inStock: boolean;
   /** ბრენდების სია ცალკე დოკუმენტიდან, პროდუქტების სკანირების გარეშე */
   brandOptions: string[];
+  /** რა ფასებია ამ არჩევანში. `null`, თუ დიაპაზონი ვერ დადგინდა. */
+  priceRange: { min: number; max: number } | null;
   current: CatalogParams;
 }
 
@@ -98,6 +100,7 @@ export default function FilterPanel({
   activeBrands,
   inStock,
   brandOptions,
+  priceRange,
   current,
 }: FilterPanelProps) {
   const inputClass =
@@ -107,8 +110,12 @@ export default function FilterPanel({
     <div className="flex flex-col">
       {/* --- ფასი: შეყვანილი მნიშვნელობაა, ამიტომ ველი და არა ღილაკი.
              ფიქსირებული საფეხურები აქ არ მუშაობს: კატალოგის მედიანა 55 ლარია,
-             მაქსიმუმი კი 770-ს აჭარბებს, ანუ ნებისმიერი საერთო საფეხური
-             უმეტესობას ერთ უჯრაში ჩაყრიდა. --- */}
+             ეტლებში კი 400-ს აჭარბებს, ანუ ნებისმიერი საერთო საფეხური ერთ
+             განყოფილებაში ზედმეტად ფართო იქნებოდა, მეორეში ზედმეტად ვიწრო.
+
+             ამის ნაცვლად ველები თავად ამბობენ, რა დიაპაზონია ხელმისაწვდომი.
+             ცარიელი ველი „0" და „999" მინიშნებით მშობელს შემთხვევით რიცხვს
+             აკრეფინებდა და ხშირად ცარიელ შედეგს აბრუნებდა. --- */}
       <Section title="ფასი, ₾">
         <form action="/products" method="get" className="flex flex-col gap-2">
           <HiddenParams current={current} omit={["min", "max", "page"]} />
@@ -118,7 +125,7 @@ export default function FilterPanel({
               name="min"
               min={0}
               defaultValue={current.min ?? ""}
-              placeholder="0"
+              placeholder={priceRange ? String(priceRange.min) : "0"}
               aria-label="მინიმალური ფასი"
               className={inputClass}
             />
@@ -128,11 +135,18 @@ export default function FilterPanel({
               name="max"
               min={0}
               defaultValue={current.max ?? ""}
-              placeholder="999"
+              placeholder={priceRange ? String(priceRange.max) : "999"}
               aria-label="მაქსიმალური ფასი"
               className={inputClass}
             />
           </div>
+
+          {priceRange && (
+            <p className="tnum text-xs leading-relaxed text-gray-500">
+              ამ არჩევანში {priceRange.min} ₾-დან {priceRange.max} ₾-მდე
+            </p>
+          )}
+
           <button
             type="submit"
             className="h-8 rounded-md border border-gray-300 bg-white text-sm font-medium text-gray-800 transition-colors hover:border-gray-500 hover:bg-gray-50"

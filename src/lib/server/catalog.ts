@@ -290,6 +290,57 @@ export async function getCatalogFacets(
  * ბრენდების სია. ცალკე დოკუმენტიდან იკითხება და არა პროდუქტების სკანირებით,
  * თორემ სწორედ ის მთელი კოლექციის წაკითხვა დაბრუნდებოდა, რაც ავიცილეთ.
  */
+export interface PriceRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * ხელმისაწვდომი ფასის დიაპაზონი მიმდინარე არჩევანში.
+ *
+ * ფასის ველები მუშაობდნენ, მაგრამ არაფერს ამბობდნენ: მშობელს არ ჰქონდა
+ * წარმოდგენა, რა დიაპაზონშია ეს განყოფილება და შემთხვევით რიცხვს წერდა.
+ * კატალოგის მედიანა 55 ლარია, ეტლებში კი 400-ს აჭარბებს, ანუ ერთი საერთო
+ * მინიშნება ორივე ადგილას მცდარია.
+ *
+ * ორი მოთხოვნა, თითო ერთი დოკუმენტი. ინდექსი ახალი არ სჭირდება: ფასზე
+ * დალაგება კატალოგში ისედაც არსებული შესაძლებლობაა და იმავე ფორმისაა.
+ *
+ * საზღვრები თავად ფასის ფილტრის გარეშე ითვლება, თორემ ველი მხოლოდ იმას
+ * გაიმეორებდა, რაც მომხმარებელმა უკვე აკრიფა. ბრენდი და ძებნის ტექსტი
+ * ბაზაში არ ფილტრავს, ამიტომ ისინიც აქ არ მონაწილეობს: დიაპაზონი აღწერს
+ * განყოფილებას და ასაკს, და სწორედ ესაა ის, რაც კითხვამდე უნდა იცოდე.
+ */
+export async function getPriceRange(
+  filters: CatalogFilters
+): Promise<PriceRange | null> {
+  const key = [
+    "catalog:price",
+    filters.category?.id ?? "-",
+    filters.ageGroups?.join("|") ?? "-",
+    filters.gender ?? "-",
+    filters.inStock ? "1" : "-",
+  ].join(":");
+
+  return cached(key, async () => {
+    // `buildQuery` ფასს ისედაც არ ამატებს მოთხოვნაში, ის კოდის მხარეს იჭრება
+    const { q } = buildQuery(filters);
+
+    const [low, high] = await Promise.all([
+      q.orderBy("effectivePrice", "asc").limit(1).get(),
+      q.orderBy("effectivePrice", "desc").limit(1).get(),
+    ]);
+
+    if (low.empty || high.empty) return null;
+
+    const min = (low.docs[0].data() as Product).effectivePrice;
+    const max = (high.docs[0].data() as Product).effectivePrice;
+    if (min == null || max == null || max <= min) return null;
+
+    return { min: Math.floor(min), max: Math.ceil(max) };
+  });
+}
+
 export async function getBrandOptions(parentCategoryId?: string): Promise<string[]> {
   return cached(`catalog:brands:${parentCategoryId ?? "all"}`, async () => {
     const snap = await adminDb

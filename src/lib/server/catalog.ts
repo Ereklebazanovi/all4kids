@@ -165,6 +165,24 @@ function matchesRemainingWords(product: Product, term: string): boolean {
   return queryTokens(term).every((token) => tokens.includes(token));
 }
 
+/**
+ * რამდენად კარგად ერგება პროდუქტი ძებნას. მცირე რიცხვი ჯობია.
+ *
+ * 0 სახელი ზუსტად იწყება ამ სიტყვით („ბურთი თამაშისთვის" ← „ბურთი")
+ * 1 სიტყვა სახელშია, მაგრამ არა თავში
+ * 2 სახელში არ არის: ბრენდით, კატეგორიით ან თეგით დაემთხვა
+ */
+function relevanceRanker(term: string): (product: Product) => number {
+  const words = searchWords(term);
+
+  return (product: Product) => {
+    const name = normalizeSearchText(product.name);
+    if (words.every((word) => name.startsWith(word))) return 0;
+    if (words.every((word) => name.includes(word))) return 1;
+    return 2;
+  };
+}
+
 /** კოდის მხარეს დამუშავებული პროდუქტების ჭერი, რომ ხარჯი შემოსაზღვრული იყოს */
 const MEMORY_PASS_CAP = 400;
 
@@ -216,6 +234,19 @@ export async function getCatalogPage(
   const term = filters.query?.trim();
   if (term) {
     list = list.filter((product) => matchesRemainingWords(product, term));
+
+    /* შესაბამისობით დალაგება.
+       ერთი და იგივე სიტყვა შეიძლება პროდუქტს სახელით შეხვდეს ან მხოლოდ
+       კატეგორიით. „ბურთი" ჯერ ბურთებს უნდა აჩვენებდეს და მერე დანარჩენ
+       სათამაშოებს, თორემ პირველ რიგში შემთხვევითი ნივთი დგება და ძებნა
+       გატეხილად გამოიყურება.
+
+       მხოლოდ ნაგულისხმევ დალაგებაზე: თუ მომხმარებელმა ფასი აირჩია,
+       ის ფასს ითხოვს და არა შესაბამისობას. */
+    if ((filters.sort ?? "new") === "new") {
+      const rank = relevanceRanker(term);
+      list = [...list].sort((a, b) => rank(a) - rank(b) || b.createdAt - a.createdAt);
+    }
 
     /* ძებნისას ეს სამი ბაზაში ვერ მოხვდა (იხ. `buildQuery`), ამიტომ აქ
        მოწმდება. ფანჯარა უკვე ტექსტითაა შემოსაზღვრული, ანუ იაფია. */

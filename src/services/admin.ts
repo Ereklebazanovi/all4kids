@@ -130,14 +130,23 @@ export async function setVendorStatus(
 
 /** მოდერაციის რიგი */
 export async function getPendingProducts(): Promise<Product[]> {
+  /* რიგი ძველიდან ლაგდება და ეს არჩევანი აქ პრინციპულია. ჭერს რომ
+     ახლებიდან დაედო, სწორედ ის პროდუქტები დაიმალებოდა, რომლებიც ყველაზე
+     დიდხანს ელოდებიან, ანუ ვენდორი, რომელსაც უკვე დაავიწყდა, რომ რაღაც
+     დადო, სამუდამოდ რიგში დარჩებოდა. რიგი ისე უნდა იჭრებოდეს, რომ
+     დაუმუშავებელი ბოლოში დარჩეს და არა თავში.
+
+     ინდექსი (`status`, `createdAt ASC`) ამისთვის ცალკე გამოქვეყნდა:
+     კატალოგის არსებული ინდექსი `createdAt DESC`-ია და ამ მოთხოვნას
+     არ ემსახურება. */
   const q = query(
     collection(db, COLLECTIONS.products),
-    where("status", "==", "pending")
+    where("status", "==", "pending"),
+    orderBy("createdAt", "asc"),
+    limit(PANEL_LIMIT)
   );
   const snap = await getDocs(q);
-  return snap.docs
-    .map((d) => ({ ...d.data(), id: d.id }) as Product)
-    .sort((a, b) => a.createdAt - b.createdAt);
+  return snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Product);
 }
 
 /**

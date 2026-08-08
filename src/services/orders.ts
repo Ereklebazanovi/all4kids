@@ -11,6 +11,7 @@ import {
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import { PANEL_LIMIT } from "@/lib/panel-limits";
 import type { FulfillmentStatus, Order, SubOrder, Vendor } from "@/types";
 
 /** ქვე-შეკვეთა + მყიდველის საკონტაქტო მონაცემები (მიტანისთვის საჭირო) */
@@ -22,15 +23,29 @@ export interface VendorOrder extends SubOrder {
 }
 
 /**
- * ვენდორის შეკვეთები.
+ * ვენდორის შეკვეთები, ახლებით.
+ *
  * ჯერ ვიღებთ შეკვეთებს, სადაც ეს ვენდორი მონაწილეობს, მერე თითოეულიდან
  * მხოლოდ საკუთარ ქვე-შეკვეთას, ასე ვენდორი სხვისი პროდუქტების ხედვას ვერ ახერხებს.
+ *
+ * დალაგებაც და ჭერიც ბაზაშია. ადრე იკითხებოდა ვენდორის **ყველა** შეკვეთა,
+ * ანუ პანელის ღირებულება ისტორიის სიგრძეს მიჰყვებოდა: ვენდორი, რომელიც
+ * კარგად ყიდის, პანელს ყოველ გახსნაზე უფრო ძვირად უხდიდა.
+ *
+ * რაც აქ ჯერ რჩება: გადაუხდელი შეკვეთაც იკითხება და მერე კოდში იფილტრება,
+ * ხოლო ქვე-შეკვეთა თითოეულზე ცალკე იკითხება. სწორი გამოსავალი ქვე-შეკვეთებზე
+ * პირდაპირი collection group მოთხოვნაა, როგორც გადარიცხვებზე გავაკეთეთ,
+ * მაგრამ მას მყიდველის სახელი და ტელეფონი ქვე-შეკვეთაშივე სჭირდება. ეს
+ * ცალკე მიგრაციაა და იმავე ნაბიჯზე AUDIT 13-საც ხურავს (ვენდორს მშობელი
+ * შეკვეთის კითხვა აღარ დასჭირდება).
  */
 export async function getVendorOrders(vendorId: string): Promise<VendorOrder[]> {
   const ordersSnap = await getDocs(
     query(
       collection(db, COLLECTIONS.orders),
-      where("vendorIds", "array-contains", vendorId)
+      where("vendorIds", "array-contains", vendorId),
+      orderBy("createdAt", "desc"),
+      fsLimit(PANEL_LIMIT)
     )
   );
 

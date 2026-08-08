@@ -1,5 +1,6 @@
 import "server-only";
 
+import { unstable_cache } from "next/cache";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import {
@@ -34,25 +35,78 @@ function toProduct(d: FirebaseFirestore.QueryDocumentSnapshot): Product {
   return { ...(d.data() as Omit<Product, "id">), id: d.id };
 }
 
-/* --- მოკლევადიანი ქეში ---
-   კატეგორიები და ვენდორები იშვიათად იცვლება, ფასეტების რიცხვები კი ერთ
-   გვერდზე მრავალჯერ სჭირდება. წუთიანი ქეში ამ განმეორებებს ხსნის.
+/* ==========================================================================
+   ქეში.
+
+   აქამდე ეს იყო `Map` პროცესის მეხსიერებაში, წუთიანი ვადით. ის მუშაობდა
+   მხოლოდ იმ ერთ სერვერზე, რომელმაც ჩაწერა, და მხოლოდ სანამ ის ცოცხალია.
+   Vercel-ზე ყოველი ინსტანცია ცალკე მეხსიერებაა და ცივი გაშვება ხშირია, ანუ
+   პრაქტიკაში ვიზიტორების უმეტესობა მაინც ბაზას მიდიოდა. სწორედ ეს იყო
+   დარჩენილი ყველაზე ხარჯიანი ადგილი.
+
+   `unstable_cache` Next-ის საკუთარ ქეშში წერს, რომელიც Vercel-ზე ყველა
+   ინსტანციისთვის საერთოა და მოთხოვნებს შორის ცოცხლობს. ანუ ერთი წაკითხვა
+   ბაზიდან ახლა ემსახურება ყველა ვიზიტორს ვადის ამოწურვამდე, და არა მხოლოდ
+   იმას, ვინც იმავე სერვერს მოხვდა.
+
+   რატომ `unstable_cache` და არა `use cache`: `use cache` Next 16-ში
+   `cacheComponents: true`-ს მოითხოვს, ეს კი მთელი აპლიკაციის ქცევას ცვლის
+   (PPR ყველგან, ყოველი დინამიური კომპონენტი Suspense-ში, თორემ ბილდი
+   ჩავარდება). ეს ცალკე მიგრაციაა და ახლა რისკია. `unstable_cache` სწორედ
+   იმ პროექტებისთვისაა, რომლებმაც ეს ჯერ არ ჩართეს.
+
    ფასი და მარაგი აქედან არასდროს იკითხება: შეკვეთა მათ ტრანზაქციაში,
-   პირდაპირ ბაზიდან ამოწმებს. */
-const CACHE_TTL_MS = 60_000;
-const store = new Map<string, { at: number; value: unknown }>();
+   პირდაპირ ბაზიდან ამოწმებს.
+   ========================================================================== */
 
-async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
-  const hit = store.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value as T;
-  const value = await load();
-  store.set(key, { at: Date.now(), value });
-  return value;
-}
+/**
+ * სია: რას ხედავს მშობელი ეკრანზე.
+ *
+ * ხუთი წუთი კომპრომისია. ვენდორი ახალ პროდუქტს დებს და უნდა დაინახოს, რომ
+ * კატალოგში გამოჩნდა. საკუთარ პანელში ის მაშინვე ჩანს (იქ ქეში არ არის),
+ * საერთო კატალოგში კი ხუთ წუთამდე.
+ */
+const LIST_SECONDS = 300;
 
-/** ვენდორმა ან ადმინმა კატალოგი შეცვალა, შემდეგი კითხვა ბაზას მიაკითხოს */
-export function invalidateCatalogCache(): void {
-  store.clear();
+/**
+ * ხარაჩო: კატეგორიები, რიცხვები, ბრენდები, ფასის დიაპაზონი.
+ *
+ * ეს მაშინ იცვლება, როცა ადმინი კატეგორიას ამატებს ან პროდუქტების რაოდენობა
+ * მნიშვნელოვნად იზრდება, ანუ არა ხშირად. ნახევარი საათი აქ არაფერს აფუჭებს,
+ * სამაგიეროდ ფასეტების თექვსმეტი აგრეგაცია ექვსჯერ იშვიათად ითვლება.
+ */
+const FACET_SECONDS = 1800;
+
+/**
+ * ქეშის ჭდე.
+ *
+ * ჯერ არავინ იძახებს `revalidateTag("catalog")`-ს და ეს განზრახაა: პროდუქტს
+ * ვენდორი კლიენტიდან წერს პირდაპირ Firestore-ში, ანუ სერვერზე არ არსებობს
+ * წერტილი, სადაც ეს ჩაერთვებოდა. ჭდე იმისთვისაა, რომ როცა ასეთი წერტილი
+ * გაჩნდება (მაგალითად მოდერაციის Route Handler), ერთი სტრიქონი კმაროდეს.
+ */
+const CATALOG_TAG = "catalog";
+
+/**
+ * ქეშირებული წაკითხვა.
+ *
+ * `key` სრულად უნდა აღწერდეს მოთხოვნას: `unstable_cache` ფუნქციის შიგნით
+ * დახურულ ცვლადებს გასაღებში **არ** ითვლის, ანუ ორი სხვადასხვა ფილტრი ერთი
+ * გასაღებით ერთმანეთის პასუხს დააბრუნებდა.
+ *
+ * შედეგი JSON-ად ინახება, ამიტომ `Map` აქ ვერ გაივლის: ის ცარიელ ობიექტად
+ * გადაიქცეოდა. სწორედ ამიტომ ქეშირდება წყვილების მასივი და `Map` მის გარეთ
+ * იწყობა.
+ */
+function cached<T>(
+  key: string,
+  seconds: number,
+  load: () => Promise<T>
+): Promise<T> {
+  return unstable_cache(load, [key], {
+    revalidate: seconds,
+    tags: [CATALOG_TAG],
+  })();
 }
 
 export type ProductSort = "new" | "price-asc" | "price-desc";
@@ -214,7 +268,54 @@ export interface CatalogPage {
   approximate: boolean;
 }
 
-export async function getCatalogPage(
+/**
+ * ფილტრების სრული აღწერა ერთ სტრიქონად.
+ *
+ * ქეშის გასაღები ზუსტად იმას უნდა აღწერდეს, რაც პასუხზე მოქმედებს, არც
+ * მეტს და არც ნაკლებს. ნაკლები ნიშნავს, რომ ორი სხვადასხვა ფილტრი
+ * ერთმანეთის პასუხს დაიბრუნებს, მეტი კი იმას, რომ ერთი და იგივე ეკრანი
+ * ორ ცალკე ჩანაწერად ჩაიწერება და ქეში აზრს კარგავს.
+ *
+ * სიები ლაგდება: „ასაკი 3-6 და 1-3" და „1-3 და 3-6" ერთი და იგივე ეკრანია.
+ */
+function filterKey(filters: CatalogFilters): string {
+  return JSON.stringify({
+    c: filters.category?.id ?? null,
+    a: [...(filters.ageGroups ?? [])].sort(),
+    g: filters.gender ?? null,
+    b: [...(filters.brands ?? [])].sort(),
+    min: filters.minPrice ?? null,
+    max: filters.maxPrice ?? null,
+    s: filters.inStock ?? false,
+    q: filters.query?.trim() ?? "",
+    sort: filters.sort ?? "new",
+  });
+}
+
+/**
+ * კატალოგის გვერდი.
+ *
+ * ძებნა განზრახ არ ქეშირდება. საძიებო ტექსტი უსასრულოდ ბევრია და ყოველი
+ * მათგანი ცალკე ჩანაწერი იქნებოდა: ქეში აივსებოდა ისეთი პასუხებით,
+ * რომლებსაც მეორედ ვერავინ მოითხოვს. ამასთან ძებნა ისედაც ყველაზე იაფი
+ * გზაა (ერთი მიზნობრივი მოთხოვნა, საშუალოდ ექვსი დოკუმენტი), ხოლო ძვირი
+ * სწორედ ის ეკრანებია, რომლებსაც ყველა ერთნაირად ხედავს.
+ */
+export function getCatalogPage(
+  filters: CatalogFilters,
+  page: number,
+  pageSize: number
+): Promise<CatalogPage> {
+  if (filters.query?.trim()) return loadCatalogPage(filters, page, pageSize);
+
+  return cached(
+    `catalog:page:${filterKey(filters)}:${page}:${pageSize}`,
+    LIST_SECONDS,
+    () => loadCatalogPage(filters, page, pageSize)
+  );
+}
+
+async function loadCatalogPage(
   filters: CatalogFilters,
   page: number,
   pageSize: number
@@ -337,64 +438,60 @@ export async function getCatalogFacets(
   ages: AgeGroup[],
   genders: Gender[]
 ): Promise<CatalogFacets> {
-  const key = JSON.stringify({
-    c: filters.category?.id ?? null,
-    a: filters.ageGroups ?? [],
-    g: filters.gender ?? null,
-    b: filters.brands ?? [],
-    min: filters.minPrice ?? null,
-    max: filters.maxPrice ?? null,
-    s: filters.inStock ?? false,
-    q: filters.query ?? "",
-    v: visibleCategories.map((item) => item.id),
-  });
+  const key = `facets:${filterKey(filters)}:${visibleCategories
+    .map((item) => item.id)
+    .join(",")}`;
 
-  return cached(`facets:${key}`, async () => {
+  /* ქეშში წყვილების მასივი ინახება და არა `Map`: შენახვა JSON-ით ხდება და
+     `Map` იქ ცარიელ ობიექტად გადაიქცეოდა. `Map` ქეშის გარეთ იწყობა. */
+  const data = await cached(key, FACET_SECONDS, async () => {
     /* თუ რომელიმე ფილტრი კოდში მუშავდება (ძებნა, ბრენდი, ფასი), ბაზას
        ზუსტი რიცხვის დათვლა არ შეუძლია. ასეთ დროს რიცხვებს საერთოდ არ
        ვაჩვენებთ: ნულების ჩვენება ან მიახლოება ტყუილი იქნებოდა და
        მომხმარებელს არარსებულ ცარიელ კატეგორიებს დაანახებდა. */
     if (buildQuery(filters).needsMemoryPass) {
       return {
-        categories: new Map<string, number>(),
-        ages: new Map<AgeGroup, number>(),
-        genders: new Map<Gender, number>(),
+        categories: [] as [string, number][],
+        ages: [] as [AgeGroup, number][],
+        genders: [] as [Gender, number][],
         available: false,
       };
     }
 
     // თითოეული ღერძი საკუთარი თავის გარეშე ითვლება, რომ სხვა ვარიანტებიც ჩანდეს
-    const [categoryCounts, ageCounts, genderCounts] = await Promise.all([
+    const [categories, ageCounts, genderCounts] = await Promise.all([
       Promise.all(
         visibleCategories.map((category) =>
           countFor({ ...filters, category }).then(
-            (count) => [category.id, count] as const
+            (count) => [category.id, count] as [string, number]
           )
         )
       ),
       Promise.all(
         ages.map((age) =>
           countFor({ ...filters, ageGroups: [age] }).then(
-            (count) => [age, count] as const
+            (count) => [age, count] as [AgeGroup, number]
           )
         )
       ),
       Promise.all(
         genders.map((gender) =>
           countFor({ ...filters, gender }).then(
-            (count) => [gender, count] as const
+            (count) => [gender, count] as [Gender, number]
           )
         )
       ),
     ]);
 
-    return {
-      categories: new Map(categoryCounts),
-      ages: new Map(ageCounts),
-      genders: new Map(genderCounts),
-      available: true,
-    };
+    return { categories, ages: ageCounts, genders: genderCounts, available: true };
   });
+
+  return {
+    categories: new Map(data.categories),
+    ages: new Map(data.ages),
+    genders: new Map(data.genders),
+    available: data.available,
+  };
 }
 
 /**
@@ -438,7 +535,7 @@ export async function getPriceRange(
     filters.inStock ? "1" : "-",
   ].join(":");
 
-  return cached(key, async () => {
+  return cached(key, FACET_SECONDS, async () => {
     // `buildQuery` ფასს ისედაც არ ამატებს მოთხოვნაში, ის კოდის მხარეს იჭრება
     const { q } = buildQuery({ ...filters, query: undefined, brands: undefined });
 
@@ -458,7 +555,7 @@ export async function getPriceRange(
 }
 
 export async function getBrandOptions(parentCategoryId?: string): Promise<string[]> {
-  return cached(`catalog:brands:${parentCategoryId ?? "all"}`, async () => {
+  return cached(`catalog:brands:${parentCategoryId ?? "all"}`, FACET_SECONDS, async () => {
     const snap = await adminDb
       .collection(COLLECTIONS.settings)
       .doc("catalogFacets")
@@ -483,7 +580,7 @@ export async function getBrandOptions(parentCategoryId?: string): Promise<string
 
 /** მთავარი გვერდის ვიტრინა: მხოლოდ ის, რაც ეკრანზე ჩანს */
 export function getLatestProducts(count: number): Promise<Product[]> {
-  return cached(`products:latest:${count}`, async () => {
+  return cached(`products:latest:${count}`, LIST_SECONDS, async () => {
     const snap = await adminDb
       .collection(COLLECTIONS.products)
       .where("status", "==", "approved")
@@ -495,26 +592,31 @@ export function getLatestProducts(count: number): Promise<Product[]> {
 }
 
 /** მთავარი გვერდის ფილებზე რიცხვები, თითო განყოფილებაზე ერთი აგრეგაცია */
-export function getCategoryCounts(
+export async function getCategoryCounts(
   categories: Category[]
 ): Promise<Map<string, number>> {
   const ids = categories.map((item) => item.id).join(",");
-  return cached(`counts:categories:${ids}`, async () => {
-    const entries = await Promise.all(
-      categories.map(async (category) => {
-        const field =
-          category.parentId === null ? "parentCategoryId" : "categoryId";
-        const snap = await adminDb
-          .collection(COLLECTIONS.products)
-          .where("status", "==", "approved")
-          .where(field, "==", category.id)
-          .count()
-          .get();
-        return [category.id, snap.data().count] as const;
-      })
-    );
-    return new Map(entries);
-  });
+
+  const entries = await cached(
+    `counts:categories:${ids}`,
+    FACET_SECONDS,
+    async () =>
+      Promise.all(
+        categories.map(async (category) => {
+          const field =
+            category.parentId === null ? "parentCategoryId" : "categoryId";
+          const snap = await adminDb
+            .collection(COLLECTIONS.products)
+            .where("status", "==", "approved")
+            .where(field, "==", category.id)
+            .count()
+            .get();
+          return [category.id, snap.data().count] as [string, number];
+        })
+      )
+  );
+
+  return new Map(entries);
 }
 
 /**
@@ -526,37 +628,43 @@ export function getCategoryCounts(
  * და ცარიელი მექანიზმი ცარიელ ბარათებს დატოვებდა.
  *
  * ხარჯი: თითო განყოფილებაზე ერთი `limit(1)`, ანუ რვა კითხვა მთელ სექციაზე,
- * და წუთიანი ქეშით. კოლექციის სკანირება არსად არ ხდება. ინდექსი უკვე
- * არსებობს, იგივე, რასაც კატალოგი იყენებს.
+ * ქეშით კი ნახევარ საათში ერთხელ. კოლექციის სკანირება არსად არ ხდება.
+ * ინდექსი უკვე არსებობს, იგივე, რასაც კატალოგი იყენებს.
  */
-export function getCategoryCovers(
+export async function getCategoryCovers(
   categories: Category[]
 ): Promise<Map<string, string>> {
   const ids = categories.map((item) => item.id).join(",");
-  return cached(`covers:${ids}`, async () => {
-    const entries = await Promise.all(
-      categories.map(async (category) => {
-        const field =
-          category.parentId === null ? "parentCategoryId" : "categoryId";
-        const snap = await adminDb
-          .collection(COLLECTIONS.products)
-          .where("status", "==", "approved")
-          .where(field, "==", category.id)
-          .orderBy("createdAt", "desc")
-          .limit(1)
-          .get();
-        const image = (snap.docs[0]?.data() as Product | undefined)?.images?.[0];
-        return [category.id, image] as const;
-      })
-    );
 
-    // ფოტოს გარეშე განყოფილება რუკაში საერთოდ არ ხვდება
-    return new Map(
-      entries.filter((entry): entry is readonly [string, string] =>
+  const entries = await cached(
+    `covers:${ids}`,
+    FACET_SECONDS,
+    async () => {
+      const found = await Promise.all(
+        categories.map(async (category) => {
+          const field =
+            category.parentId === null ? "parentCategoryId" : "categoryId";
+          const snap = await adminDb
+            .collection(COLLECTIONS.products)
+            .where("status", "==", "approved")
+            .where(field, "==", category.id)
+            .orderBy("createdAt", "desc")
+            .limit(1)
+            .get();
+          const image = (snap.docs[0]?.data() as Product | undefined)
+            ?.images?.[0];
+          return [category.id, image] as [string, string | undefined];
+        })
+      );
+
+      // ფოტოს გარეშე განყოფილება რუკაში საერთოდ არ ხვდება
+      return found.filter((entry): entry is [string, string] =>
         Boolean(entry[1])
-      )
-    );
-  });
+      );
+    }
+  );
+
+  return new Map(entries);
 }
 
 export async function getProductBySlug(slug: string): Promise<Product | null> {
@@ -578,7 +686,7 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
 }
 
 export function getProductCategories(): Promise<Category[]> {
-  return cached("categories:product", async () => {
+  return cached("categories:product", FACET_SECONDS, async () => {
     const snap = await adminDb
       .collection(COLLECTIONS.categories)
       .where("kind", "==", "product")
@@ -593,16 +701,18 @@ export function getProductCategories(): Promise<Category[]> {
  * ვენდორის სახელები id-ის მიხედვით.
  * მრავალვენდორიან მარკეტპლეისში მყიდველს უნდა ესმოდეს, ვისგან ყიდულობს.
  */
-export function getVendorNames(): Promise<Map<string, string>> {
-  return cached("vendors:names", async () => {
+export async function getVendorNames(): Promise<Map<string, string>> {
+  const entries = await cached("vendors:names", FACET_SECONDS, async () => {
     const snap = await adminDb
       .collection(COLLECTIONS.vendors)
       .where("status", "==", "approved")
       .get();
-    return new Map(
-      snap.docs.map((d) => [d.id, (d.data() as Vendor).businessName])
+    return snap.docs.map(
+      (d) => [d.id, (d.data() as Vendor).businessName] as [string, string]
     );
   });
+
+  return new Map(entries);
 }
 
 /**

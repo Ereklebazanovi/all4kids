@@ -32,7 +32,14 @@ import { catalogHref, parseList, type CatalogParams } from "@/lib/catalog-url";
 import { MIN_TOKEN as MIN_QUERY_LENGTH } from "@/lib/search-tokens.mjs";
 import type { AgeGroup, Gender } from "@/types";
 
-export const dynamic = "force-dynamic";
+/* კატალოგი წინასწარ ვერ აეწყობა: ფილტრები მისამართშია და ვარიანტების
+   რაოდენობა უსასრულოა. `force-dynamic` აქ ზედმეტი იყო, `searchParams`-ის
+   წაკითხვა გვერდს ისედაც დინამიურად აქცევს, სამაგიეროდ ის ქეშირებას
+   ზოგადად თიშავდა.
+
+   ეკონომია მონაცემების დონეზეა: `src/lib/server/catalog.ts` პასუხს ინახავს
+   ფილტრების მიხედვით, ანუ ერთსა და იმავე განყოფილებაში შემოსული ასი
+   ადამიანი ერთ წაკითხვას იყოფს. */
 
 /** ერთ გვერდზე რამდენი პროდუქტი ჩანს. ბადე 2, 3 და 4 სვეტიანია, ამიტომ 24 იყოფა */
 const PAGE_SIZE = 24;
@@ -279,9 +286,15 @@ export default async function ProductsPage({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <FilterDrawer count={refineCount}>{panel}</FilterDrawer>
+                {/* ჭერს რომ მივაღწიეთ, ზუსტი რიცხვი არ ვიცით: წავიკითხეთ
+                    შემოსაზღვრული ფანჯარა და მის იქით კიდევ არის. ადრე აქ
+                    „300-ზე მეტი" ეწერა, ჭერი კი 400-ია, ანუ ტექსტი კოდს
+                    დაშორდა. ახლა რიცხვი თავად ნაპოვნიდან მოდის და ვეღარ
+                    დაშორდება: „120-ზე მეტი" ნიშნავს, რომ ეს ნამდვილად
+                    ვიპოვეთ და ეს ნამდვილად არ არის ყველა. */}
                 <p className="tnum text-sm text-gray-600">
                   {result.total > 0
-                    ? `${result.approximate ? "300-ზე მეტი" : result.total} პროდუქტი`
+                    ? `${result.total}${result.approximate ? "-ზე მეტი" : ""} პროდუქტი`
                     : "შედეგი არ არის"}
                 </p>
               </div>

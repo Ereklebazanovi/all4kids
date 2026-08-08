@@ -142,6 +142,23 @@ inside the catalog once a parent is selected.
   capped. A single home page once cost 339 document reads and burned the daily
   free quota at 109 products; that mistake is what `src/lib/server/catalog.ts`
   is now shaped to prevent.
+- **A read that every visitor shares must be cached, not repeated.** Everyone
+  sees the same home page and the same unfiltered catalog, so paying Firestore
+  once per visitor for identical data is pure waste. The home page is
+  prerendered with `export const revalidate` (ISR), and catalog reads go
+  through the `cached()` helper in `src/lib/server/catalog.ts`, which wraps
+  `unstable_cache` and is therefore shared across serverless instances rather
+  than living in one process's memory. `use cache` is the newer API but it
+  requires `cacheComponents: true`, which turns on PPR app-wide and makes
+  uncached data outside `<Suspense>` a build error; that migration has not
+  been done. Two lifetimes, both in that file: `LIST_SECONDS` for what the
+  parent sees, `FACET_SECONDS` for the scaffolding around it. Search results
+  are deliberately not cached: the key space is unbounded and search is
+  already the cheapest query. Cache keys must name every input that changes
+  the answer, because `unstable_cache` does not see closed-over variables, and
+  cached values must survive JSON, so a `Map` is cached as entries and rebuilt
+  outside. Nothing calls `revalidateTag("catalog")` yet: products are written
+  straight from the client, so there is no server-side moment to hook into.
 - **Firestore only filters fields that physically exist on the document.**
   Computed values are denormalized on write in `src/services/products.ts`:
   `parentCategoryId` (so filtering a section is one equality, not an `in`),

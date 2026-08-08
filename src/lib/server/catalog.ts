@@ -497,6 +497,9 @@ export async function getCatalogFacets(
 /**
  * ბრენდების სია. ცალკე დოკუმენტიდან იკითხება და არა პროდუქტების სკანირებით,
  * თორემ სწორედ ის მთელი კოლექციის წაკითხვა დაბრუნდებოდა, რაც ავიცილეთ.
+ *
+ * სიას ავსებს `rememberBrand` (`src/services/catalog-facets.ts`) პროდუქტის
+ * დამტკიცებისას.
  */
 export interface PriceRange {
   min: number;
@@ -555,7 +558,10 @@ export async function getPriceRange(
 }
 
 export async function getBrandOptions(parentCategoryId?: string): Promise<string[]> {
-  return cached(`catalog:brands:${parentCategoryId ?? "all"}`, FACET_SECONDS, async () => {
+  /* ხარაჩოს ვადა აქ არ გამოდგება. ბრენდების სია ერთი დოკუმენტია, ანუ ერთი
+     წაკითხვა: ნახევარი საათი აქ თითქმის არაფერს ზოგავს, სამაგიეროდ ახლად
+     დამტკიცებული ბრენდი ფილტრში ნახევარ საათს იგვიანებდა. */
+  return cached(`catalog:brands:${parentCategoryId ?? "all"}`, LIST_SECONDS, async () => {
     const snap = await adminDb
       .collection(COLLECTIONS.settings)
       .doc("catalogFacets")

@@ -10,6 +10,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import { rememberBrand } from "@/services/catalog-facets";
 import type {
   ModerationStatus,
   Product,
@@ -123,11 +124,25 @@ export async function getPendingProducts(): Promise<Product[]> {
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
-export async function approveProduct(productId: string): Promise<void> {
-  await updateDoc(doc(db, COLLECTIONS.products, productId), {
+/**
+ * პროდუქტის დამტკიცება.
+ *
+ * იღებს მთელ პროდუქტს და არა id-ს, რადგან დამტკიცებისას ბრენდიც უნდა
+ * ჩაიწეროს ფილტრის სიაში. ადმინის ეკრანს ეს ობიექტი ისედაც ხელთ აქვს, ანუ
+ * ცალკე წაკითხვა არ სჭირდება.
+ *
+ * რიგი მნიშვნელოვანია: ჯერ სტატუსი, მერე ბრენდი. თუ მეორე ჩავარდა,
+ * პროდუქტი მაინც დამტკიცებულია (ესაა მთავარი შედეგი), ბრენდი კი მომდევნო
+ * დამტკიცებაზე ან სკრიპტით დაბრუნდება. საპირისპირო რიგი პროდუქტს
+ * მოდერაციაში დატოვებდა უცნობი მიზეზით.
+ */
+export async function approveProduct(product: Product): Promise<void> {
+  await updateDoc(doc(db, COLLECTIONS.products, product.id), {
     status: "approved",
     updatedAt: Date.now(),
   });
+
+  await rememberBrand(product.brand, product.parentCategoryId);
 }
 
 export async function rejectProduct(productId: string, reason: string): Promise<void> {

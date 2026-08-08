@@ -45,11 +45,11 @@ export default function AdminModerationPage() {
     })();
   }, []);
 
-  async function handleApprove(id: string) {
-    setBusyId(id);
+  async function handleApprove(product: Row) {
+    setBusyId(product.id);
     try {
-      await approveProduct(id);
-      setRows((previous) => previous.filter((row) => row.id !== id));
+      await approveProduct(product);
+      setRows((previous) => previous.filter((row) => row.id !== product.id));
     } finally {
       setBusyId(null);
     }
@@ -128,7 +128,7 @@ export default function AdminModerationPage() {
                   <Button
                     size="sm"
                     disabled={busy}
-                    onClick={() => handleApprove(product.id)}
+                    onClick={() => handleApprove(product)}
                   >
                     <Check size={14} />
                     გამოქვეყნება

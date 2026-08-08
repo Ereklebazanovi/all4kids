@@ -126,6 +126,19 @@ fields existed do not have them.
 **3. Tags: free text, SEO long tail.** Vendors type whatever they want. Tags feed
 search only, never the main filters, so the mess stays contained.
 
+**Brands are a filter option, so the option list is written, not derived.**
+Building the brand dropdown from the products themselves would mean scanning the
+collection on every catalog load, so the list lives in `settings/catalogFacets`
+and `rememberBrand` (`src/services/catalog-facets.ts`) appends to it with
+`arrayUnion` at the moment a product is approved. Approval, not save: the
+catalog only shows approved products, and offering a brand that returns nothing
+is the exact flaw that made brands parent-scoped in the first place. Two gaps
+are known and deliberate. A vendor who edits the brand of an already approved
+product does not register it, because writing `settings/*` requires admin.
+A brand whose last approved product disappears stays in the list and returns
+nothing. `node seed-catalog.mjs backfill` rebuilds the list from scratch and
+fixes both.
+
 Home page and the header bar show parents only. Children appear as a second row
 inside the catalog once a parent is selected.
 

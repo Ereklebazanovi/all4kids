@@ -145,7 +145,19 @@ export function queryTokens(term) {
 export function primaryToken(term) {
   const tokens = queryTokens(term);
   if (tokens.length === 0) return null;
-  return tokens.reduce((best, token) =>
-    token.length > best.length ? token : best
+
+  const best = tokens.reduce((longest, token) =>
+    token.length > longest.length ? token : longest
   );
+
+  /* სამზე მოკლე მოთხოვნა ვერცერთ პრეფიქსს ვერ დაემთხვევა, ამიტომ `null`.
+     ეს ცალკე შემთხვევაა და არა „ვერაფერი მოიძებნა": ზემოთ მდგარი კოდი მას
+     სხვა ტექსტით ხვდება, თორემ მომხმარებელი იფიქრებდა, რომ კატალოგი ცარიელია,
+     მაშინ როცა ძებნა საერთოდ არ გაშვებულა. */
+  return best.length >= MIN_TOKEN ? best : null;
+}
+
+/** გამოსადეგია თუ არა ეს ტექსტი საძებნელად */
+export function isSearchable(term) {
+  return primaryToken(term) !== null;
 }

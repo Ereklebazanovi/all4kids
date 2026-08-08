@@ -29,6 +29,7 @@ import {
   isGender,
 } from "@/lib/taxonomy";
 import { catalogHref, parseList, type CatalogParams } from "@/lib/catalog-url";
+import { MIN_TOKEN as MIN_QUERY_LENGTH } from "@/lib/search-tokens.mjs";
 import type { AgeGroup, Gender } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -173,6 +174,11 @@ export default async function ProductsPage({
     (minPrice != null || maxPrice != null ? 1 : 0) +
     (inStock ? 1 : 0);
 
+  /** მოთხოვნა დაწერილია, მაგრამ პრეფიქსად გამოსადეგი არაა */
+  const queryTooShort =
+    Boolean(params.q?.trim()) &&
+    (params.q?.trim().length ?? 0) < MIN_QUERY_LENGTH;
+
   /** ძებნისას რიცხვები არ ითვლება: ტექსტს Firestore ვერ აგრეგირებს */
   const categoryCounts = facets.available ? facets.categories : undefined;
   const ageCounts = facets.available ? facets.ages : undefined;
@@ -290,15 +296,26 @@ export default async function ProductsPage({
             />
 
             {result.products.length === 0 ? (
+              /* სამი სხვადასხვა მიზეზი, სამი სხვადასხვა ტექსტი.
+                 ყველაზე მნიშვნელოვანი შუათანაა: ძალიან მოკლე მოთხოვნაზე
+                 ძებნა საერთოდ არ გაშვებულა, და „ვერაფერი მოიძებნა" აქ
+                 ტყუილი იყო: მომხმარებელი ფიქრობდა, რომ კატალოგში ასეთი
+                 ნივთი არ არის, მაშინ როცა უბრალოდ ერთი ასო აკლდა. */
               <EmptyState
                 title={
-                  params.q
-                    ? "ამ ძებნაზე შედეგი არ არის"
-                    : "ამ ფილტრით ჯერ არაფერია"
+                  queryTooShort
+                    ? "ძებნისთვის ცოტა მეტი ასო"
+                    : params.q
+                      ? "ამ ძებნაზე შედეგი არ არის"
+                      : "ამ ფილტრით ჯერ არაფერია"
                 }
-                description="შეამცირეთ ფილტრები ან სცადეთ სხვა ასაკი. ახალი პროდუქცია ყოველდღიურად ემატება."
+                description={
+                  queryTooShort
+                    ? `შეიყვანეთ მინიმუმ ${MIN_QUERY_LENGTH} ასო. ორი ასო ქართულში ძალიან ბევრ სიტყვას ერგება, ამიტომ შედეგი აზრს დაკარგავდა.`
+                    : "შეამცირეთ ფილტრები ან სცადეთ სხვა ასაკი. ახალი პროდუქცია ყოველდღიურად ემატება."
+                }
                 action={
-                  filterCount > 0 || params.q ? (
+                  !queryTooShort && (filterCount > 0 || params.q) ? (
                     <ButtonLink
                       href={catalogHref({ sort: current.sort }, {})}
                       variant="outline"

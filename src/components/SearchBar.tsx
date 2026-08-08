@@ -92,6 +92,11 @@ export default function SearchBar({
     }
   }
 
+  /* აკრეფილია, მაგრამ ჯერ არ გაშვებულა. ამის თქმა აქვე ხდება და არა
+     სერვერზე: ორასოიან მოთხოვნაზე გვერდის ხელახლა აწყობა ზედმეტია, ხოლო
+     დუმილი მომხმარებელს აფიქრებინებდა, რომ ძებნა გაფუჭდა. */
+  const tooShort = value.trim().length > 0 && value.trim().length < MIN_LENGTH;
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -115,6 +120,16 @@ export default function SearchBar({
         aria-label="პროდუქტების ძებნა"
         className="h-10 w-full rounded-full border border-gray-300 bg-white pl-9 pr-4 text-sm text-gray-900 transition-colors placeholder:text-gray-400 hover:border-gray-400 focus:border-secondary-500 focus:outline-none focus:ring-2 focus:ring-secondary-500/20"
       />
+
+      {tooShort && (
+        <p
+          role="status"
+          className="absolute left-0 right-0 top-full z-20 mt-1 rounded-md border border-gray-200 bg-white px-3 py-2 text-xs leading-relaxed text-gray-600 shadow-sm"
+        >
+          ჩაწერეთ კიდევ {MIN_LENGTH - value.trim().length} ასო. ორი ასო
+          ქართულში ძალიან ბევრ სიტყვას ერგება.
+        </p>
+      )}
     </form>
   );
 }

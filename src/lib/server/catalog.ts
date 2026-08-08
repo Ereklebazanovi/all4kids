@@ -4,9 +4,9 @@ import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import {
   normalizeSearchText,
-  primaryToken,
-  queryTokens,
-  searchWords,
+  queryTerms,
+  searchCandidates,
+  termMatches,
 } from "@/lib/search-tokens.mjs";
 import type {
   AgeGroup,
@@ -103,11 +103,18 @@ function buildQuery(filters: CatalogFilters) {
      ვიდრე ეს სამი ერთად, ანუ ფანჯარა მცირე რჩება.
 
      ამავე დროს ეს ინდექსების რაოდენობასაც ზღუდავს: ძებნას სამი დალაგება
-     და კატეგორიის ორი ფორმა სჭირდება და არა ყველა ფილტრის ნამრავლი. */
-  const token = filters.query?.trim() ? primaryToken(filters.query) : null;
+     და კატეგორიის ორი ფორმა სჭირდება და არა ყველა ფილტრის ნამრავლი.
 
-  if (token) {
-    q = q.where("searchTokens", "array-contains", token);
+     ორი მნიშვნელობა და არა ერთი: სიტყვა ღეროდაც იძებნება და ისეც, როგორც
+     აკრიფეს. ღერო ბრუნვას ხიდავს („ბოტასები" პოულობს „ბოტასს"), მთელი
+     სიტყვა კი კატეგორიასა და თეგებს, რომლებიც პრეფიქსებს არ იძლევიან.
+     ინდექსისთვის ეს იგივე მოთხოვნაა: `CONTAINS` ორივეს ემსახურება. */
+  const candidates = filters.query?.trim()
+    ? searchCandidates(filters.query)
+    : null;
+
+  if (candidates) {
+    q = q.where("searchTokens", "array-contains-any", candidates);
   } else {
     if (filters.ageGroups?.length) {
       q = q.where("ageGroups", "array-contains-any", filters.ageGroups);
@@ -124,7 +131,7 @@ function buildQuery(filters: CatalogFilters) {
   }
 
   const needsMemoryPass =
-    Boolean(token) ||
+    Boolean(candidates) ||
     (filters.brands?.length ?? 0) > 0 ||
     filters.minPrice != null ||
     filters.maxPrice != null;
@@ -132,9 +139,9 @@ function buildQuery(filters: CatalogFilters) {
   /* ძებნის ტექსტი მოკლეა ან მხოლოდ სასვენი ნიშნებია: ვერცერთ თეგს ვერ
      დაემთხვევა და შედეგიც ცარიელია. ამას ცალკე ვნიშნავთ, რომ მოთხოვნა
      საერთოდ არ გაიგზავნოს. */
-  const emptyQuery = Boolean(filters.query?.trim()) && !token;
+  const emptyQuery = Boolean(filters.query?.trim()) && !candidates;
 
-  return { q, needsMemoryPass, token, emptyQuery };
+  return { q, needsMemoryPass, candidates, emptyQuery };
 }
 
 function applySort(
@@ -154,15 +161,19 @@ function applySort(
  * ვიდრე მომხმარებელმა ითხოვა. ეს უკვე მცირე ნაკრებზე მოწმდება.
  */
 function matchesRemainingWords(product: Product, term: string): boolean {
+  const terms = queryTerms(term);
   const tokens = product.searchTokens;
+
   // ძველი პროდუქტი თეგების გარეშე: სახელზე ვბრუნდებით, რომ არ დაიკარგოს
   if (!tokens?.length) {
     const text = normalizeSearchText(
       `${product.name} ${product.brand ?? ""} ${(product.tags ?? []).join(" ")}`
     );
-    return searchWords(term).every((word) => text.includes(word));
+    // ღერო თავად სიტყვის დასაწყისია, ანუ ერთი შემოწმება ორივე ფორმას ფარავს
+    return terms.every((item) => text.includes(item.stem));
   }
-  return queryTokens(term).every((token) => tokens.includes(token));
+
+  return terms.every((item) => termMatches(tokens, item));
 }
 
 /**
@@ -170,16 +181,25 @@ function matchesRemainingWords(product: Product, term: string): boolean {
  *
  * 0 სახელი ზუსტად იწყება ამ სიტყვით („ბურთი თამაშისთვის" ← „ბურთი")
  * 1 სიტყვა სახელშია, მაგრამ არა თავში
- * 2 სახელში არ არის: ბრენდით, კატეგორიით ან თეგით დაემთხვა
+ * 2 სახელი ღეროთი იწყება: აკრეფილი ფორმა სხვა ბრუნვაშია („ბოტასები" ← „ბოტასი")
+ * 3 ღერო სახელშია, მაგრამ არა თავში
+ * 4 სახელში საერთოდ არ არის: ბრენდით, კატეგორიით ან თეგით დაემთხვა
+ *
+ * ზუსტი ფორმა ღეროზე მაღლა დგას განზრახ: თუ მშობელმა „ბოტასი" აკრიფა,
+ * ჯერ ბოტასი უნდა დაინახოს და მერე ბოტასები.
  */
 function relevanceRanker(term: string): (product: Product) => number {
-  const words = searchWords(term);
+  const terms = queryTerms(term);
+  const full = terms.map((item) => item.full);
+  const stems = terms.map((item) => item.stem);
 
   return (product: Product) => {
     const name = normalizeSearchText(product.name);
-    if (words.every((word) => name.startsWith(word))) return 0;
-    if (words.every((word) => name.includes(word))) return 1;
-    return 2;
+    if (full.every((word) => name.startsWith(word))) return 0;
+    if (full.every((word) => name.includes(word))) return 1;
+    if (stems.every((word) => name.startsWith(word))) return 2;
+    if (stems.every((word) => name.includes(word))) return 3;
+    return 4;
   };
 }
 
@@ -398,9 +418,14 @@ export interface PriceRange {
  * დალაგება კატალოგში ისედაც არსებული შესაძლებლობაა და იმავე ფორმისაა.
  *
  * საზღვრები თავად ფასის ფილტრის გარეშე ითვლება, თორემ ველი მხოლოდ იმას
- * გაიმეორებდა, რაც მომხმარებელმა უკვე აკრიფა. ბრენდი და ძებნის ტექსტი
- * ბაზაში არ ფილტრავს, ამიტომ ისინიც აქ არ მონაწილეობს: დიაპაზონი აღწერს
- * განყოფილებას და ასაკს, და სწორედ ესაა ის, რაც კითხვამდე უნდა იცოდე.
+ * გაიმეორებდა, რაც მომხმარებელმა უკვე აკრიფა. ბრენდი და ძებნის ტექსტიც არ
+ * მონაწილეობს: დიაპაზონი აღწერს განყოფილებას და ასაკს, და სწორედ ესაა ის,
+ * რაც კითხვამდე უნდა იცოდე.
+ *
+ * ტექსტი პირდაპირ ჩამოიხსნება და არა ქეშის გასაღებზე დაყრდნობით. გასაღები
+ * მას ისედაც არ ითვალისწინებდა, ხოლო `buildQuery` მოთხოვნაში ამატებდა: ერთი
+ * მაძებარი წუთით აფუჭებდა მინიშნებას ყველა დანარჩენისთვის, ვინც იმავე
+ * განყოფილებაში იდგა.
  */
 export async function getPriceRange(
   filters: CatalogFilters
@@ -415,7 +440,7 @@ export async function getPriceRange(
 
   return cached(key, async () => {
     // `buildQuery` ფასს ისედაც არ ამატებს მოთხოვნაში, ის კოდის მხარეს იჭრება
-    const { q } = buildQuery(filters);
+    const { q } = buildQuery({ ...filters, query: undefined, brands: undefined });
 
     const [low, high] = await Promise.all([
       q.orderBy("effectivePrice", "asc").limit(1).get(),

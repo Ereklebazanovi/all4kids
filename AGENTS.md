@@ -155,9 +155,19 @@ inside the catalog once a parent is selected.
   the app and the Node scripts share one implementation. Search reads only the
   documents it matches; the old approach read the newest 400 and compared in
   JavaScript, which cost ~290 reads per keystroke and silently stopped finding
-  older products past that window. `array-contains` cannot be combined with
-  `array-contains-any`, so during a search the age, gender and stock filters
-  move to the capped in-memory pass.
+  older products past that window. Only one `array-contains`/`array-contains-any`
+  clause is allowed per query, so during a search the age, gender and stock
+  filters move to the capped in-memory pass.
+- **Georgian is inflected, and that is handled on the query side only.** A parent
+  types "ბოტასები" while the catalog says "ბოტასი", and a prefix never bridges
+  that. `stemWord` cuts a known case ending off the typed word, and the query
+  asks for both forms at once (`array-contains-any [stem, typed]`): the stem
+  covers inflection, the typed form covers category and tag tokens, which are
+  stored whole rather than as prefixes. A stem is itself a prefix of the word,
+  so it matches tokens that are already written, which is why this needed no
+  backfill and no new index. Do not fix inflection by writing more tokens per
+  product: that inflates every document to solve a problem the query side
+  solves for free. Syncope (ფანქარი → ფანქრები) is knowingly not covered.
 - **A new query needs a new composite index.** Add it to
   `firestore.indexes.json` and deploy with
   `firebase deploy --only firestore:indexes`. Without the index the query throws

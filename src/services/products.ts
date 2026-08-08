@@ -6,6 +6,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   updateDoc,
   where,
@@ -14,6 +16,8 @@ import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { makeSlug } from "@/lib/slug";
 import { buildSearchTokens } from "@/lib/search-tokens.mjs";
+import { canonicalBrand } from "@/services/catalog-facets";
+import { PANEL_LIMIT } from "@/lib/panel-limits";
 import type { AgeGroup, Category, Gender, Product } from "@/types";
 
 /* შენიშვნა მომავლისთვის: თუ ადმინი ქვე-კატეგორიას სხვა მშობელზე გადაიტანს,
@@ -54,7 +58,10 @@ async function normalize(input: ProductInput) {
     : null;
   const parentCategoryId = category?.parentId ?? null;
 
-  const brand = input.brand?.trim() ?? "";
+  /* ბრენდი ცნობილ დაწერილობაზე მოდის: „nike" ჩაიწერება როგორც „Nike", თუ
+     ასეთი უკვე არსებობს. ერთი დოკუმენტის წაკითხვა შენახვისას, სამაგიეროდ
+     ფილტრში ერთი ბრენდი ხუთ ვარიანტად არ იშლება. */
+  const brand = await canonicalBrand(input.brand);
   const tags = input.tags ?? [];
 
   return {
@@ -182,15 +189,24 @@ export async function setStock(
 }
 
 /** ვენდორის ყველა პროდუქტი (ახლები პირველ ადგილას) */
+/**
+ * ვენდორის პროდუქტები, ახლებით.
+ *
+ * დალაგებაც და ჭერიც ბაზის მხარესაა. ადრე იკითხებოდა ყველა და დალაგება
+ * კოდში ხდებოდა: სანამ ვენდორს ოცი ნივთი აქვს, ეს ერთი და იგივეა, ხოლო
+ * ათასზე ეს ათასი წაკითხვაა პანელის ყოველ გახსნაზე.
+ *
+ * ინდექსი უკვე არსებობს (`vendorId`, `createdAt`), ახალი არ სჭირდება.
+ */
 export async function getVendorProducts(vendorId: string): Promise<Product[]> {
   const q = query(
     collection(db, COLLECTIONS.products),
-    where("vendorId", "==", vendorId)
+    where("vendorId", "==", vendorId),
+    orderBy("createdAt", "desc"),
+    limit(PANEL_LIMIT)
   );
   const snap = await getDocs(q);
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() }) as Product)
-    .sort((a, b) => b.createdAt - a.createdAt);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Product);
 }
 
 /** კალათის ერთეულის მიმდინარე მდგომარეობა ბაზაში */

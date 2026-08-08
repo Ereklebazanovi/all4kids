@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { getCategories, type ProductInput } from "@/services/products";
+import { getKnownBrands } from "@/services/catalog-facets";
 import { AGE_GROUPS, GENDERS } from "@/lib/taxonomy";
 import ImageUploader from "@/components/ImageUploader";
 import CategoryPicker from "@/components/vendor/CategoryPicker";
@@ -40,6 +41,7 @@ export default function ProductForm({
   const [ageGroups, setAgeGroups] = useState<AgeGroup[]>(initial?.ageGroups ?? []);
   const [gender, setGender] = useState<Gender | "">(initial?.gender ?? "");
   const [brand, setBrand] = useState(initial?.brand ?? "");
+  const [knownBrands, setKnownBrands] = useState<string[]>([]);
   const [warranty, setWarranty] = useState(
     initial?.warrantyMonths != null ? String(initial.warrantyMonths) : ""
   );
@@ -49,6 +51,9 @@ export default function ProductForm({
 
   useEffect(() => {
     getCategories("product").then(setCategories);
+    /* ბრენდები ცალკე დოკუმენტიდან, ერთი წაკითხვით. ჩავარდნა ფორმას არ
+       აჩერებს: შემოთავაზებების გარეშე ველი ჩვეულებრივ ტექსტად რჩება. */
+    getKnownBrands().then(setKnownBrands).catch(() => setKnownBrands([]));
   }, []);
 
   function toggleAge(value: AgeGroup) {
@@ -239,12 +244,36 @@ export default function ProductForm({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="ბრენდი" hint="არჩევითი">
+          {/* შემოთავაზებები უკვე არსებული ბრენდებიდან.
+              ბრენდი თავისუფალი ტექსტია და სწორედ ეს არღვევს ფილტრს: ერთი
+              და იგივე Nike სამი დაწერილობით სამი ცალკე ვარიანტია, თითოეული
+              პროდუქტების ნაწილით, ანუ მშობელი, რომელიც ერთს აირჩევს,
+              დანარჩენებს ვეღარ ხედავს.
+
+              `datalist` მშობლიური საშუალებაა: მობილურზეც მუშაობს,
+              ბიბლიოთეკას არ ითხოვს და ვენდორს არ აჩერებს. ახალი ბრენდის
+              აკრეფა ისევე თავისუფალია, უბრალოდ არსებული ერთი შეხებით
+              ირჩევა. თუ ვენდორმა მაინც სხვანაირად აკრიფა, შენახვისას
+              `canonicalBrand` ცნობილ დაწერილობას დააბრუნებს. */}
+          <Field
+            label="ბრენდი"
+            hint={
+              knownBrands.length > 0
+                ? "არჩევითი. აკრეფისას არსებული ბრენდები შემოგთავაზდებათ"
+                : "არჩევითი"
+            }
+          >
             <Input
               type="text"
+              list="known-brands"
               value={brand}
               onChange={(event) => setBrand(event.target.value)}
             />
+            <datalist id="known-brands">
+              {knownBrands.map((item) => (
+                <option key={item} value={item} />
+              ))}
+            </datalist>
           </Field>
           {/* გარანტია აქ დგას და არა ფასის ბარათში: ის ნივთის თვისებაა და
               არა ფული. ველი მხოლოდ იმ ნივთებს ეხება, სადაც მართლა არსებობს

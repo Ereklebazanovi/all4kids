@@ -3,6 +3,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   updateDoc,
   where,
@@ -10,6 +12,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import { PANEL_LIMIT } from "@/lib/panel-limits";
 import { rememberBrand } from "@/services/catalog-facets";
 import type {
   ModerationStatus,
@@ -18,9 +21,22 @@ import type {
   VendorStatus,
 } from "@/types";
 
-/** ყველა ვენდორი, pending-ები პირველ ადგილას */
+/**
+ * ვენდორები, pending-ები პირველ ადგილას.
+ *
+ * ბაზა ახლებით ჭრის, სტატუსით დალაგება კი კოდში ხდება უკვე ამ ფანჯარაზე.
+ * რატომ ასე და არა პირიქით: სტატუსზე დალაგება ბაზაში ცალკე ინდექსს
+ * მოითხოვდა, ხოლო ახალი განაცხადი ისედაც ახალია, ანუ „უახლესი ორასი"
+ * სწორედ ის ფანჯარაა, სადაც მოსაგვარებელი ვენდორები სხედან.
+ */
 export async function getAllVendors(): Promise<Vendor[]> {
-  const snap = await getDocs(collection(db, COLLECTIONS.vendors));
+  const snap = await getDocs(
+    query(
+      collection(db, COLLECTIONS.vendors),
+      orderBy("createdAt", "desc"),
+      limit(PANEL_LIMIT)
+    )
+  );
   const order: Record<VendorStatus, number> = {
     pending: 0,
     approved: 1,

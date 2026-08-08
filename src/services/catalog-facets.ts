@@ -1,4 +1,4 @@
-import { arrayUnion, doc, setDoc } from "firebase/firestore";
+import { arrayUnion, doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 
@@ -61,4 +61,50 @@ export async function rememberBrand(
     },
     { merge: true }
   );
+}
+
+/**
+ * უკვე ცნობილი ბრენდები.
+ *
+ * ვენდორის ფორმა მათ შემოთავაზებად აჩვენებს. ეს ერთი დოკუმენტის წაკითხვაა
+ * და არა პროდუქტების სკანირება.
+ */
+export async function getKnownBrands(): Promise<string[]> {
+  const snap = await getDoc(doc(db, COLLECTIONS.settings, CATALOG_FACETS_DOC));
+  if (!snap.exists()) return [];
+
+  const brands = (snap.data().brands as string[] | undefined) ?? [];
+  return [...brands].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * ბრენდის ერთ დაწერილობაზე მოყვანა.
+ *
+ * ეს ის ადგილია, სადაც ფილტრი ან ცოცხლდება, ან ქაოსში იშლება. ბრენდი
+ * თავისუფალი ტექსტია, ანუ ერთი და იგივე Nike ხუთი სახით ჩაიწერება:
+ * „Nike", „nike", „NIKE", „ Nike " და „Nike  Kids". ფილტრში ეს ხუთი ცალკე
+ * ვარიანტია, თითოეული პროდუქტების ნაწილით, და მშობელი, რომელიც ერთს
+ * აირჩევს, დანარჩენებს ვეღარ ხედავს. ანუ გაფანტული ბრენდი პირდაპირ
+ * გაყიდვას აკლებს.
+ *
+ * წესი: ჰარები სუფთავდება, შემდეგ ეძებს უკვე ცნობილ ბრენდს რეგისტრის
+ * გაუთვალისწინებლად და **მის დაწერილობას იღებს**. ანუ პირველი ვენდორი
+ * წყვეტს, როგორ იწერება, დანარჩენები ავტომატურად უერთდებიან.
+ *
+ * რატომ ასე და არა „აკრძალე ახალი ბრენდი": ვენდორი არ უნდა გაჩერდეს.
+ * ახალი ბრენდი ჩვეულებრივ ჩაიწერება და სიაში მოხვდება, როცა ადმინი
+ * პროდუქტს დაამტკიცებს.
+ */
+export async function canonicalBrand(
+  brand: string | undefined
+): Promise<string> {
+  // შიდა ორმაგი ჰარებიც: „Zara  Kids" და „Zara Kids" ერთი და იგივეა
+  const clean = (brand ?? "").trim().replace(/\s+/g, " ");
+  if (!clean) return "";
+
+  const known = await getKnownBrands();
+  const match = known.find(
+    (item) => item.toLowerCase() === clean.toLowerCase()
+  );
+  return match ?? clean;
 }

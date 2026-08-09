@@ -4,8 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Phone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { getCustomerOrders, type CustomerOrder } from "@/services/orders";
-import { ButtonLink } from "@/components/ui/Button";
+import {
+  getCustomerOrders,
+  requestReturn,
+  type CustomerOrder,
+} from "@/services/orders";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import {
   Badge,
   Card,
@@ -14,7 +18,11 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { formatDateTime, gel } from "@/lib/format";
+import { isReturnWindowOpen } from "@/lib/order-status";
 import type { FulfillmentStatus, PaymentStatus } from "@/types";
+
+/** ერთი ნაწილის გასაღები: შეკვეთა და ვენდორი ერთად */
+const partKey = (orderId: string, vendorId: string) => `${orderId}/${vendorId}`;
 
 /* სტატუსები მყიდველის ენაზე და არა სისტემისაზე.
    ვენდორი ხედავს „ახალს", რადგან მისთვის ეს სამუშაოა. მყიდველისთვის იგივე
@@ -51,12 +59,59 @@ export default function CustomerOrdersPage() {
     at: number;
   } | null>(null);
 
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
   useEffect(() => {
     if (loading || !firebaseUser) return;
     getCustomerOrders(firebaseUser.uid)
       .then((orders) => setData({ orders, at: Date.now() }))
       .catch(() => setData({ orders: [], at: Date.now() }));
   }, [firebaseUser, loading]);
+
+  /* მიზეზი სავალდებულოა: ადმინი მას რიგში კითხულობს და ვენდორსაც ის
+     გადაეცემა. მიზეზის გარეშე მოთხოვნა ტელეფონის ზარად იქცევა. */
+  async function askReturn(orderId: string, vendorId: string) {
+    const reason = prompt(
+      "რატომ აბრუნებთ? დაწერეთ მოკლედ, ეს ტექსტი ჩვენთან მოვა:"
+    );
+    if (reason === null) return;
+    if (!reason.trim()) {
+      alert("მიზეზის გარეშე მოთხოვნა ვერ გაიგზავნება.");
+      return;
+    }
+
+    const key = partKey(orderId, vendorId);
+    setBusyKey(key);
+    try {
+      await requestReturn(orderId, vendorId, reason.trim());
+      setData((previous) =>
+        previous === null
+          ? previous
+          : {
+              ...previous,
+              orders: previous.orders.map((order) =>
+                order.id !== orderId
+                  ? order
+                  : {
+                      ...order,
+                      parts: order.parts.map((part) =>
+                        part.sub.vendorId !== vendorId
+                          ? part
+                          : {
+                              ...part,
+                              sub: { ...part.sub, returnRequested: true },
+                            }
+                      ),
+                    }
+              ),
+            }
+      );
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "მოთხოვნა ვერ გაიგზავნა");
+    } finally {
+      setBusyKey(null);
+    }
+  }
 
   if (loading) {
     return (
@@ -178,6 +233,29 @@ export default function CustomerOrdersPage() {
                           <Phone size={14} />
                           {part.vendorPhone}
                         </a>
+                      )}
+
+                      {/* დაბრუნება მხოლოდ ჩაბარებულზე და მხოლოდ ვადაში.
+                          ღილაკის დამალვა თავაზიანობაა, ვადას სერვერი
+                          ამოწმებს. */}
+                      {part.sub.returnRequested ? (
+                        <p className="text-sm text-gray-500">
+                          დაბრუნების მოთხოვნა გაგზავნილია, დაგიკავშირდებით.
+                        </p>
+                      ) : (
+                        isReturnWindowOpen(part.sub.deliveredAt, at) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="w-fit"
+                            disabled={busyKey === partKey(order.id, part.sub.vendorId)}
+                            onClick={() => askReturn(order.id, part.sub.vendorId)}
+                          >
+                            {busyKey === partKey(order.id, part.sub.vendorId)
+                              ? "იგზავნება"
+                              : "დაბრუნების მოთხოვნა"}
+                          </Button>
+                        )
                       )}
                     </li>
                   );

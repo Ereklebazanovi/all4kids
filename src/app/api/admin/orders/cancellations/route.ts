@@ -21,14 +21,37 @@ export interface CancellationRow {
   /** გადახდილია თუ არა: ამაზეა დამოკიდებული, ფული უნდა დაბრუნდეს თუ არა */
   paymentStatus: Order["paymentStatus"];
   createdAt: number;
+  /**
+   * ვინ ითხოვს. გატარება ორივეზე ერთია, ადმინის ნაბიჯი კი არა: გაუქმებაზე
+   * ნივთი ჯერ არ წასულა, დაბრუნებაზე კი ის უკვე მყიდველთანაა და უკან უნდა
+   * მოვიდეს.
+   */
+  kind: "cancel" | "return";
+  /**
+   * რამდენი უნდა დაუბრუნდეს მყიდველს.
+   *
+   * `vendorEarnings` ვენდორის წილია და აქ არასწორი ციფრია: მყიდველმა
+   * გადაიხადა პროდუქტების ჯამი პლუს ამ ვენდორის მიტანა, საკომისიოს
+   * ჩამოჭრამდე. ადმინი ბანკში სწორედ ამ თანხას უშვებს ხელით, ანუ ეს ის
+   * რიცხვია, რომელიც ეკრანზე უნდა ეწეროს.
+   *
+   * მიტანის ტარიფი შიგნითაა, რადგან ეს სრული დაბრუნებაა: პირობების 10.7
+   * ტარიფს სწორედ მაშინ აბრუნებს, როცა ვენდორის შეკვეთა მთლიანად ბრუნდება.
+   */
+  refundAmount: number;
 }
 
 /**
- * ვენდორების გაუქმების მოთხოვნები.
+ * ადმინის რიგი: ვენდორის გაუქმებები და მყიდველის დაბრუნებები ერთად.
  *
- * collection group მოთხოვნა და არა ყველა შეკვეთის გადარჩევა: რიგი ყოველთვის
- * მოკლეა, კოლექცია კი მუდმივად იზრდება. საჭიროებს `subOrders.cancelRequested`
- * ინდექსს COLLECTION_GROUP სკოპით (`firestore.indexes.json`).
+ * ერთი ეკრანი და არა ორი, რადგან ადმინის ნაბიჯი ორივეზე ერთი და იგივეა
+ * (`cancelSubOrder`): მარაგი უკან, ბალანსი უკან, მყიდველს ფული უბრუნდება.
+ * ორი თითქმის იდენტური გვერდი მხოლოდ იმას ნიშნავდა, რომ ერთი მათგანი
+ * ოდესმე დაავიწყდებოდათ.
+ *
+ * ორი collection group მოთხოვნა და არა ყველა შეკვეთის გადარჩევა: რიგი
+ * ყოველთვის მოკლეა, კოლექცია კი მუდმივად იზრდება. ორივე ველს სჭირდება
+ * COLLECTION_GROUP სკოპის ინდექსი (`firestore.indexes.json`).
  */
 export async function GET(request: Request) {
   const uid = await getUidFromRequest(request);
@@ -37,15 +60,55 @@ export async function GET(request: Request) {
   }
 
   try {
-    const snap = await adminDb
-      .collectionGroup(COLLECTIONS.subOrders)
-      .where("cancelRequested", "==", true)
-      .limit(MAX_ROWS)
-      .get();
+    /* `allSettled` და არა `all`: ორი დამოუკიდებელი მოთხოვნაა და ერთის
+       ჩავარდნას მეორე არ უნდა წაიღოს. ეს არ არის თეორიული სიფრთხილე, ეს
+       ზუსტად მოხდა: ახალი ინდექსის შენების რამდენიმე წუთში `returnRequested`
+       მოთხოვნა FAILED_PRECONDITION-ს აგდებდა და ადმინი გაუქმებების რიგსაც
+       ვეღარ ხედავდა. ნახევარი რიგი ცარიელ ეკრანზე ჯობია. */
+    const [cancelResult, returnResult] = await Promise.allSettled([
+      adminDb
+        .collectionGroup(COLLECTIONS.subOrders)
+        .where("cancelRequested", "==", true)
+        .limit(MAX_ROWS)
+        .get(),
+      adminDb
+        .collectionGroup(COLLECTIONS.subOrders)
+        .where("returnRequested", "==", true)
+        .limit(MAX_ROWS)
+        .get(),
+    ]);
 
-    const subs = snap.docs
-      .map((d) => d.data() as SubOrder)
-      .filter((sub) => sub.status !== "cancelled");
+    if (cancelResult.status === "rejected") {
+      console.error("cancel queue failed", cancelResult.reason);
+    }
+    if (returnResult.status === "rejected") {
+      console.error("return queue failed", returnResult.reason);
+    }
+
+    /* ერთი ქვე-შეკვეთა თეორიულად ორივე სიაში მოხვდება (ვენდორმაც სთხოვა
+       გაუქმება და მყიდველმაც დაბრუნება). ასეთი ერთხელ უნდა ჩანდეს, და
+       დაბრუნებად, რადგან იქ ნივთი უკვე მყიდველთანაა. */
+    const byKey = new Map<string, { sub: SubOrder; kind: "cancel" | "return" }>();
+    if (cancelResult.status === "fulfilled") {
+      for (const doc of cancelResult.value.docs) {
+        const sub = doc.data() as SubOrder;
+        byKey.set(`${sub.orderId}/${sub.vendorId}`, { sub, kind: "cancel" });
+      }
+    }
+    if (returnResult.status === "fulfilled") {
+      for (const doc of returnResult.value.docs) {
+        const sub = doc.data() as SubOrder;
+        byKey.set(`${sub.orderId}/${sub.vendorId}`, { sub, kind: "return" });
+      }
+    }
+
+    const pending = [...byKey.values()].filter(
+      (row) => row.sub.status !== "cancelled"
+    );
+    const subs = pending.map((row) => row.sub);
+    const kindOf = new Map(
+      pending.map((row) => [`${row.sub.orderId}/${row.sub.vendorId}`, row.kind])
+    );
 
     if (subs.length === 0) return NextResponse.json({ rows: [] });
 
@@ -75,6 +138,7 @@ export async function GET(request: Request) {
       .map((sub) => {
         const order = orders.get(sub.orderId);
         if (!order) return null;
+        const kind = kindOf.get(`${sub.orderId}/${sub.vendorId}`) ?? "cancel";
         return {
           orderId: sub.orderId,
           vendorId: sub.vendorId,
@@ -83,9 +147,16 @@ export async function GET(request: Request) {
           customerPhone: order.customerPhone,
           items: sub.items,
           vendorEarnings: sub.vendorEarnings,
-          reason: sub.cancelReason ?? "",
+          reason:
+            (kind === "return" ? sub.returnReason : sub.cancelReason) ?? "",
           paymentStatus: order.paymentStatus,
-          createdAt: sub.createdAt,
+          /* რიგი მოთხოვნის დროზე დგება და არა შეკვეთის შექმნაზე: ადმინს
+             ის აინტერესებს, ვინ უფრო დიდხანს ელოდება პასუხს. */
+          createdAt:
+            (kind === "return" ? sub.returnRequestedAt : undefined) ??
+            sub.createdAt,
+          kind,
+          refundAmount: sub.itemsTotal + sub.deliveryFee,
         };
       })
       .filter((row): row is CancellationRow => row !== null)

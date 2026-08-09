@@ -1966,6 +1966,16 @@
     },
     {
       "collectionGroup": "subOrders",
+      "fieldPath": "returnRequested",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "subOrders",
       "fieldPath": "awaitingPayout",
       "indexes": [
         {

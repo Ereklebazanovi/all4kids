@@ -41,3 +41,27 @@ export function isAllowedTransition(
 ): boolean {
   return nextFulfillmentStatus(from) === to;
 }
+
+/**
+ * მყიდველის უპირობო დაბრუნების ვადა, მომსახურების პირობების 10.1.
+ *
+ * იგივე 14 დღეა, რაც `PAYOUT_HOLD_MS`, და ეს დამთხვევა შემთხვევითი არ არის:
+ * ვენდორს თანხა სწორედ მაშინ ერიცხება, როცა მყიდველის ვადა იწურება (10.10).
+ * ორი მუდმივია და არა ერთი, რადგან ისინი ორ სხვადასხვა დაპირებას აღწერს და
+ * ერთის შეცვლა მეორეს არ უნდა შეეხოს.
+ */
+export const RETURN_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * ღიაა თუ არა დაბრუნების ვადა.
+ *
+ * ჩაუბარებელ ნივთზე ვადა ჯერ არ დაწყებულა, ანუ დაბრუნება ჯერ არ ეხება:
+ * იქ მყიდველს გაუქმება სჭირდება და არა დაბრუნება.
+ */
+export function isReturnWindowOpen(
+  deliveredAt: number | null | undefined,
+  now: number = Date.now()
+): boolean {
+  if (!deliveredAt) return false;
+  return now <= deliveredAt + RETURN_WINDOW_MS;
+}

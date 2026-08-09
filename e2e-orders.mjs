@@ -15,6 +15,7 @@
  *   8. გადარიცხვა: მომწიფება, სია, ანგარიშის შემოწმება, გატარება, გამეორება
  *   9. დაბრუნება უკვე გატარებულ შეკვეთაზე: დავალიანება და მისი ჩამოჭრა
  *  10. ეტაპების რიგი: ვენდორი „ახლიდან" პირდაპირ „მიწოდებულზე" ვერ ხტება
+ *  11. მყიდველის დაბრუნება: ვადა ორივე კიდეზე, მოთხოვნა, რიგი, გატარება
  *
  * გაშვება (dev სერვერი უნდა მუშაობდეს):
  *   npm run dev
@@ -877,6 +878,133 @@ async function scenarioPayoutDebt({ customerToken, adminToken }) {
   check("ბალანსი ისევ ნულია", afterAll.data().pendingBalance, 0);
 }
 
+/**
+ * მყიდველის დაბრუნება: ვადა, მოთხოვნა, ადმინის რიგი, გატარება.
+ *
+ * ვადა აქ მთავარია. პირობების მე-10 მუხლი მყიდველს 14 დღეს აძლევს
+ * ჩაბარებიდან, ანუ ჩაუბარებელზე დაბრუნება ჯერ არ ეხება, ვადაგასულზე კი
+ * აღარ. ორივე კიდე სერვერზე მოწმდება და არა ღილაკის დამალვით.
+ */
+async function scenarioReturn({ customerToken, adminToken, vendorId }) {
+  console.log("\n10. მყიდველის დაბრუნება");
+
+  const productId = await makeProduct(vendorId, { stock: 3, price: 100 });
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  await pay(customerToken, data.orderId, true);
+
+  const subRef = db
+    .collection("orders")
+    .doc(data.orderId)
+    .collection("subOrders")
+    .doc(vendorId);
+
+  // ჩაბარებამდე დაბრუნება არ ეხება
+  const early = await api(`/api/orders/${data.orderId}/return`, {
+    token: customerToken,
+    method: "POST",
+    body: { vendorId, reason: `${TAG} ადრეული` },
+  });
+  check("ჩაბარებამდე დაბრუნება არ გადის", early.status, 409);
+
+  const vendorToken = await idTokenFor(vendorId);
+  for (const step of ["confirmed", "shipped", "delivered"]) {
+    await api("/api/vendor/orders/status", {
+      token: vendorToken,
+      method: "POST",
+      body: { orderId: data.orderId, vendorId, status: step },
+    });
+  }
+
+  // მიზეზის გარეშე მოთხოვნა არ იგზავნება
+  const noReason = await api(`/api/orders/${data.orderId}/return`, {
+    token: customerToken,
+    method: "POST",
+    body: { vendorId, reason: "   " },
+  });
+  check("მიზეზის გარეშე არ გადის", noReason.status, 400);
+
+  const asked = await api(`/api/orders/${data.orderId}/return`, {
+    token: customerToken,
+    method: "POST",
+    body: { vendorId, reason: `${TAG} ზომა არ მოერგო` },
+  });
+  check("მყიდველმა დაბრუნება მოითხოვა", asked.status, 200);
+
+  const requested = (await subRef.get()).data();
+  check("მოთხოვნა ჩაიწერა", requested.returnRequested, true);
+  check("მოთხოვნის დრო დაფიქსირდა", typeof requested.returnRequestedAt, "number");
+
+  const repeat = await api(`/api/orders/${data.orderId}/return`, {
+    token: customerToken,
+    method: "POST",
+    body: { vendorId, reason: `${TAG} ისევ` },
+  });
+  check("მეორედ მოთხოვნა აღარ გადის", repeat.status, 409);
+
+  const queue = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+  });
+  const row = (queue.data.rows ?? []).find(
+    (item) => item.orderId === data.orderId && item.vendorId === vendorId
+  );
+  check("დაბრუნება ადმინის რიგში ჩანს", Boolean(row), true);
+  check("რიგში დაბრუნებად არის მონიშნული", row?.kind, "return");
+  // 1 × 100 პლუს მიტანა 5. ვენდორის წილი (85) აქ არასწორი ციფრია.
+  check("მყიდველს დასაბრუნებელი თანხა სწორია", row?.refundAmount, 105);
+
+  const done = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId },
+  });
+  check("ადმინმა დაბრუნება გაატარა", done.status, 200);
+
+  const settled = (await subRef.get()).data();
+  check("გატარებული რიგიდან ქრება", settled.returnRequested, false);
+  check("სტატუსი გაუქმებულია", settled.status, "cancelled");
+  check("მარაგი დაბრუნდა", (await readProduct(productId)).stock, 3);
+  check("ბალანსი ნულია", await readVendorBalance(vendorId), 0);
+
+  /* ვადაგასული: ჩაბარების თარიღი 15 დღით უკან. ეს ერთადერთი ადგილია, სადაც
+     თარიღს ხელით ვწერთ, რადგან 14 დღის ლოდინი ტესტში შეუძლებელია. */
+  const second = await makeProduct(vendorId, { stock: 2, price: 50 });
+  const late = await checkout(customerToken, [
+    { productId: second, quantity: 1 },
+  ]);
+  await pay(customerToken, late.data.orderId, true);
+
+  const lateSubRef = db
+    .collection("orders")
+    .doc(late.data.orderId)
+    .collection("subOrders")
+    .doc(vendorId);
+  for (const step of ["confirmed", "shipped", "delivered"]) {
+    await api("/api/vendor/orders/status", {
+      token: vendorToken,
+      method: "POST",
+      body: { orderId: late.data.orderId, vendorId, status: step },
+    });
+  }
+  await lateSubRef.update({
+    deliveredAt: Date.now() - 15 * 24 * 60 * 60 * 1000,
+  });
+
+  const expired = await api(`/api/orders/${late.data.orderId}/return`, {
+    token: customerToken,
+    method: "POST",
+    body: { vendorId, reason: `${TAG} დაგვიანებული` },
+  });
+  check("ვადის შემდეგ დაბრუნება არ გადის", expired.status, 409);
+
+  // სხვისი შეკვეთის დაბრუნება არ გადის
+  const stranger = await api(`/api/orders/${late.data.orderId}/return`, {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId, reason: `${TAG} სხვისი` },
+  });
+  check("სხვისი შეკვეთის დაბრუნება არ გადის", stranger.status, 409);
+}
+
 /* ---------- გაშვება ---------- */
 
 async function main() {
@@ -905,6 +1033,7 @@ async function main() {
   await scenarioSuspendedVendor(context);
   await scenarioPayout(context);
   await scenarioPayoutDebt(context);
+  await scenarioReturn(context);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

@@ -9,6 +9,7 @@ import { CITIES, zoneFor } from "@/lib/regions";
 import {
   FULFILLMENT_LABEL,
   isAllowedTransition,
+  isReturnWindowOpen,
   nextFulfillmentStatus,
 } from "@/lib/order-status";
 import { TERMS_VERSION } from "@/content/legal/terms";
@@ -258,6 +259,10 @@ function cancelSub(
     awaitingPayout: false,
     // გაუქმებულს მომწიფების თარიღიც ეხსნება, თორემ სიაში ვადის შემდეგ ამოტივტივდება
     payoutEligibleAt: null,
+    /* ორივე მოთხოვნა ერთად ითიშება: რიგი ორ ველზე დგას და გატარებული
+       ჩანაწერი ვერც ერთში აღარ უნდა გამოჩნდეს. */
+    cancelRequested: false,
+    returnRequested: false,
     updatedAt: now,
     ...extra,
   });
@@ -713,6 +718,71 @@ export async function setSubOrderStatus(
     }
 
     tx.update(subRef, update);
+  });
+}
+
+/**
+ * მყიდველის დაბრუნების მოთხოვნა.
+ *
+ * მოთხოვნა და გატარება განზრახ ორი ნაბიჯია. გატარება ფულს ამოძრავებს
+ * (`cancelSubOrder`), თანხის რეალური დაბრუნება კი ბანკში ხელით ხდება, ანუ
+ * ვიღაცამ ის ხელით უნდა გაუშვას. ამიტომ მყიდველი მოთხოვნას ტოვებს და
+ * ადმინის რიგში დგება, ზუსტად ისე, როგორც ვენდორის გაუქმების მოთხოვნა.
+ *
+ * ვადა სერვერზე მოწმდება და არა ინტერფეისში: ღილაკის დამალვა თავაზიანობაა,
+ * ვადის დაცვა კი ვალდებულება. თარიღიც სერვერისაა, თორემ ათვლა მყიდველის
+ * ბრაუზერის საათზე იდგებოდა.
+ */
+export async function requestReturn(
+  orderId: string,
+  vendorId: string,
+  customerUid: string,
+  reason: string
+): Promise<void> {
+  const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
+  const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
+
+  await adminDb.runTransaction(async (tx) => {
+    const orderSnap = await tx.get(orderRef);
+    if (!orderSnap.exists) throw new CancelError("შეკვეთა ვერ მოიძებნა");
+
+    const order = orderSnap.data() as Order;
+    if (order.customerUid !== customerUid) {
+      throw new CancelError("ეს შეკვეთა თქვენი არ არის");
+    }
+    if (order.paymentStatus !== "paid") {
+      throw new CancelError("დაბრუნება მხოლოდ გადახდილ შეკვეთაზეა");
+    }
+
+    const subSnap = await tx.get(subRef);
+    if (!subSnap.exists) throw new CancelError("ეს ნაწილი ვერ მოიძებნა");
+
+    const sub = subSnap.data() as SubOrder;
+    if (sub.status === "cancelled") {
+      throw new CancelError("ეს ნაწილი უკვე გაუქმებულია");
+    }
+    if (sub.returnRequested) {
+      throw new CancelError("მოთხოვნა უკვე გაგზავნილია და განხილვაშია");
+    }
+    if (sub.status !== "delivered") {
+      throw new CancelError(
+        "დაბრუნება ჩაბარების შემდეგ ხდება. ჯერ ვერ ჩაბარებულ შეკვეთაზე დაგვირეკეთ."
+      );
+    }
+
+    const now = Date.now();
+    if (!isReturnWindowOpen(sub.deliveredAt, now)) {
+      throw new CancelError(
+        "14 დღიანი ვადა ამოიწურა. ნაკლის მქონე ნივთზე დაგვირეკეთ, ის ვადით არ იზღუდება."
+      );
+    }
+
+    tx.update(subRef, {
+      returnRequested: true,
+      returnReason: reason,
+      returnRequestedAt: now,
+      updatedAt: now,
+    });
   });
 }
 

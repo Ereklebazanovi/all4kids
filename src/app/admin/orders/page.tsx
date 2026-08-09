@@ -243,13 +243,15 @@ async function fetchCancellations(
 }
 
 /**
- * გაუქმების რიგი.
+ * გაუქმებისა და დაბრუნების რიგი.
  *
- * ვენდორი გაუქმებას ითხოვს, ადმინი ატარებს. მიზეზი მექანიკური არაა:
- * გადახდილ შეკვეთაზე გაუქმება ნიშნავს, რომ მყიდველს ფული უნდა დაუბრუნდეს,
- * ეს კი ჯერ ხელით ხდება. ღილაკი მხოლოდ ბაზას ასწორებს (მარაგი უკან, ბალანსი
- * უკან, სტატუსი გაუქმებული), თანხის რეალურ დაბრუნებას კი ადამიანი აკეთებს,
- * და სწორედ ის ადამიანი უნდა აჭერდეს ღილაკს.
+ * ორი წყარო, ერთი ეკრანი: გაუქმებას ვენდორი ითხოვს, დაბრუნებას მყიდველი,
+ * ბაზაში კი შედეგი ერთია (მარაგი უკან, ბალანსი უკან, სტატუსი გაუქმებული).
+ * ღილაკი მხოლოდ ბაზას ასწორებს, თანხის რეალურ დაბრუნებას კი ადამიანი
+ * აკეთებს ბანკში, და სწორედ ის ადამიანი უნდა აჭერდეს ღილაკს.
+ *
+ * განსხვავება ადმინის ნაბიჯშია და ეკრანზეც ასე წერია: გაუქმებაზე ნივთი ჯერ
+ * არ წასულა, დაბრუნებაზე კი ის მყიდველთანაა და ჯერ უკან უნდა მოვიდეს.
  *
  * რიგი ცარიელი რომ იყოს, სექცია საერთოდ არ ჩანს: ცარიელი ბლოკი პანელის
  * თავში ყოველდღიურ ხედს ტვირთავს.
@@ -309,7 +311,7 @@ function CancellationQueue() {
 
   return (
     <section className="mb-8 flex flex-col gap-4">
-      <SectionHeading title="გაუქმების მოთხოვნები" />
+      <SectionHeading title="გაუქმება და დაბრუნება" />
 
       {error && <Notice>{error}</Notice>}
 
@@ -317,6 +319,7 @@ function CancellationQueue() {
         {rows.map((row) => {
           const key = `${row.orderId}:${row.vendorId}`;
           const paid = row.paymentStatus === "paid";
+          const isReturn = row.kind === "return";
           return (
             <Card as="li" key={key} className="flex flex-col gap-3 p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -332,9 +335,16 @@ function CancellationQueue() {
                     {formatDate(row.createdAt)}
                   </p>
                 </div>
-                <Badge tone={paid ? "success" : "pending"}>
-                  {paymentMeta[row.paymentStatus].label}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* ვინ ითხოვს, პირველ რიგში: ადმინის შემდეგი ნაბიჯი
+                      სწორედ ამაზეა დამოკიდებული. */}
+                  <Badge tone={isReturn ? "info" : "neutral"}>
+                    {isReturn ? "მყიდველის დაბრუნება" : "ვენდორის გაუქმება"}
+                  </Badge>
+                  <Badge tone={paid ? "success" : "pending"}>
+                    {paymentMeta[row.paymentStatus].label}
+                  </Badge>
+                </div>
               </div>
 
               <ul className="flex flex-col gap-0.5">
@@ -360,7 +370,14 @@ function CancellationQueue() {
                       {" "}
                       {gel(row.vendorEarnings)}{" "}
                     </span>
-                    დააკლდება. თანხა მყიდველს ბანკიდან ხელით უნდა დაუბრუნდეს.
+                    დააკლდება. მყიდველს ბანკიდან ხელით უნდა დაუბრუნდეს
+                    <span className="tnum font-semibold text-gray-900">
+                      {" "}
+                      {gel(row.refundAmount)}
+                    </span>
+                    , მიტანის ტარიფის ჩათვლით.
+                    {isReturn &&
+                      " ჯერ დარწმუნდით, რომ ნივთი ვენდორთან დაბრუნდა."}
                   </>
                 ) : (
                   "შეკვეთა გადახდილი არ არის, ამიტომ მხოლოდ მარაგი დაბრუნდება."
@@ -374,7 +391,11 @@ function CancellationQueue() {
                   disabled={busyKey === key}
                   onClick={() => confirm(row)}
                 >
-                  {busyKey === key ? "მუშავდება" : "გაუქმების დადასტურება"}
+                  {busyKey === key
+                    ? "მუშავდება"
+                    : isReturn
+                      ? "დაბრუნების გატარება"
+                      : "გაუქმების დადასტურება"}
                 </Button>
                 <a
                   href={`tel:${row.customerPhone}`}

@@ -112,6 +112,32 @@ export async function requestCancel(
   );
 }
 
+/**
+ * მყიდველის დაბრუნების მოთხოვნა.
+ *
+ * გაუქმების მოთხოვნისგან განსხვავებით API-ზე გადის: ვადის შემოწმებაც და
+ * თარიღიც სერვერისაა.
+ */
+export async function requestReturn(
+  orderId: string,
+  vendorId: string,
+  reason: string
+): Promise<void> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch(`/api/orders/${orderId}/return`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ vendorId, reason }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "მოთხოვნა ვერ გაიგზავნა");
+  }
+}
+
 /** ერთი შეკვეთა მყიდველის თვალით: ვისგან რა მოდის და რა სტადიაზეა */
 export interface CustomerOrder extends Order {
   parts: {

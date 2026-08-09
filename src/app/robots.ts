@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { absoluteUrl } from "@/lib/site";
+import { absoluteUrl, IS_INDEXABLE } from "@/lib/site";
 
 /**
  * robots.txt.
@@ -23,6 +23,22 @@ import { absoluteUrl } from "@/lib/site";
  * დოკუმენტია და პარტნიორმა ის ძებნაშიც უნდა იპოვოს.
  */
 export default function robots(): MetadataRoute.Robots {
+  /* დომენის ჩართვამდე კარი სრულად დაკეტილია.
+
+     საიტი Vercel-ის მისამართზე ისედაც ხელმისაწვდომია, ანუ ღია robots.txt
+     ნიშნავს, რომ Google ახლავე დაიწყებს კითხვას. კატალოგში კი ჯერ სამასამდე
+     გამოგონილი პროდუქტია: ინდექსში მოხვედრილი ტყუილი კატალოგის ამოღება
+     ბევრად უფრო ძნელია, ვიდრე თავიდან არ დაშვება.
+
+     რუკა აქაც წერია განზრახ: ის თავად არაფერს ხსნის და ჩვენთვის მოსახერხებელია
+     ხელით შემოწმებისას. */
+  if (!IS_INDEXABLE) {
+    return {
+      rules: { userAgent: "*", disallow: "/" },
+      sitemap: absoluteUrl("/sitemap.xml"),
+    };
+  }
+
   return {
     rules: {
       userAgent: "*",

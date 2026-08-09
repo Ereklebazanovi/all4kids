@@ -6,7 +6,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ScrollToTop from "@/components/ScrollToTop";
-import { SITE_URL } from "@/lib/site";
+import { IS_INDEXABLE, SITE_URL } from "@/lib/site";
 
 const notoSansGe = Noto_Sans_Georgian({
   variable: "--font-noto-sans-ge",
@@ -56,6 +56,14 @@ export const metadata: Metadata = {
     description:
       "შემოწმებული ქართული მაღაზიები, ერთი კალათა, ერთი გადახდა. მოძებნეთ ზუსტად ბავშვის ასაკის მიხედვით.",
   },
+  /* სანამ ნამდვილი დომენი არ ჩართულა, საიტი ინდექსში არ უნდა მოხვდეს:
+     კატალოგში ჯერ სატესტო პროდუქტებია და ინდექსში მოხვედრილი ტყუილი
+     კატალოგის ამოღება უფრო ძნელია, ვიდრე თავიდან არ დაშვება.
+
+     `robots.txt`-თან ერთად და არა მის ნაცვლად: ის კითხვას კრძალავს, ეს კი
+     ინდექსში მოხვედრას. სხვა საიტიდან მოსული ბმული პირველს გვერდს უვლის,
+     Google-მა შეიძლება გვერდი საერთოდ არ წაიკითხოს და მაინც აჩვენოს. */
+  ...(IS_INDEXABLE ? {} : { robots: { index: false, follow: false } }),
 };
 
 export default function RootLayout({

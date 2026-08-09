@@ -271,6 +271,63 @@ try {
     check("ფილტრის გარეშე მოთხოვნა აიკრძალა", true);
   }
 
+  /* ადმინის პანელი შეკვეთას კლიენტის SDK-ით კითხულობს, ანუ მასაც წესები
+     ეხება. ორივე მოთხოვნა აქ პირველად ჩნდება: ქვე-შეკვეთების ჩამონათვალი
+     (გახსნილი მწკრივი) და ძებნა ნომრით (კომპოზიციური ინდექსი). */
+  console.log("--- ადმინის პანელი ---");
+
+  const adminUser = await auth.createUser({
+    email: `${TAG}-admin-${stamp}@example.com`,
+    password: `pw-${stamp}`,
+  });
+  created.users.push(adminUser.uid);
+  await db.collection("users").doc(adminUser.uid).set({
+    uid: adminUser.uid,
+    role: "superadmin",
+    displayName: `${TAG} ადმინი`,
+    createdAt: stamp,
+  });
+
+  const { collection: clientCollection, doc: clientDoc, getDoc: clientGetDoc } =
+    await import("firebase/firestore");
+
+  await signInWithCustomToken(
+    getClientAuth(clientApp),
+    await auth.createCustomToken(adminUser.uid)
+  );
+
+  try {
+    const subs = await getDocs(
+      clientCollection(clientDb, "orders", orderRef.id, "subOrders")
+    );
+    check(`ადმინი ქვე-შეკვეთებს კითხულობს (${subs.size})`, subs.size === 2);
+  } catch (error) {
+    check(`ადმინი ქვე-შეკვეთებს კითხულობს: ${String(error.message).slice(0, 90)}`, false);
+  }
+
+  try {
+    const vendor = await clientGetDoc(
+      clientDoc(clientDb, "vendors", vendorUser.uid)
+    );
+    check("ადმინი ვენდორის სახელს კითხულობს", vendor.exists());
+  } catch (error) {
+    check(`ვენდორის სახელი: ${String(error.message).slice(0, 90)}`, false);
+  }
+
+  try {
+    const byPhone = await getDocs(
+      query(
+        clientCollection(clientDb, "orders"),
+        where("customerPhone", "==", "555000000"),
+        orderBy("createdAt", "desc"),
+        limit(20)
+      )
+    );
+    check(`ძებნა ნომრით მუშაობს (${byPhone.size})`, byPhone.size >= 1);
+  } catch (error) {
+    check(`ძებნა ნომრით: ${String(error.message).slice(0, 90)}`, false);
+  }
+
   console.log("--- მყიდველი ---");
 
   const customerParent = await readAs(customerToken, `orders/${orderRef.id}`);

@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   collection,
   count,
+  doc,
   getAggregateFromServer,
   getCountFromServer,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -29,9 +32,22 @@ import {
   SectionHeading,
   Skeleton,
 } from "@/components/ui/Surface";
-import { formatDate, gel } from "@/lib/format";
+import { Input } from "@/components/ui/Field";
+import { formatDate, formatDateTime, gel } from "@/lib/format";
+import { FULFILLMENT_LABEL } from "@/lib/order-status";
 import type { CancellationRow } from "@/app/api/admin/orders/cancellations/route";
-import type { Order, PaymentStatus } from "@/types";
+import type { FulfillmentStatus, Order, PaymentStatus, SubOrder, Vendor } from "@/types";
+
+const fulfillmentTone: Record<
+  FulfillmentStatus,
+  "neutral" | "pending" | "success" | "info"
+> = {
+  new: "pending",
+  confirmed: "info",
+  shipped: "info",
+  delivered: "success",
+  cancelled: "neutral",
+};
 
 const paymentMeta: Record<
   PaymentStatus,
@@ -78,6 +94,61 @@ async function loadStats(): Promise<OrderStats> {
   };
 }
 
+/** ერთი შეკვეთის შიგთავსი: ვისგან რა მოდის და რა სტადიაზეა */
+interface OrderDetail {
+  parts: { sub: SubOrder; vendorName: string }[];
+}
+
+/**
+ * ერთი შეკვეთის ქვე-შეკვეთები, ვენდორების სახელებით.
+ *
+ * მხოლოდ გახსნისას იკითხება და არა სიასთან ერთად. სიაში ორმოცდაათი შეკვეთაა,
+ * ანუ წინასწარ კითხვა ორმოცდაათჯერ მეტ წაკითხვას ნიშნავდა იმისთვის, რასაც
+ * ადმინი დღეში ერთხელ თუ გახსნის.
+ */
+async function loadOrderDetail(orderId: string): Promise<OrderDetail> {
+  const snap = await getDocs(
+    collection(db, COLLECTIONS.orders, orderId, COLLECTIONS.subOrders)
+  );
+  const subs = snap.docs.map((d) => d.data() as SubOrder);
+
+  const vendorNames = new Map<string, string>();
+  await Promise.all(
+    [...new Set(subs.map((sub) => sub.vendorId))].map(async (vendorId) => {
+      const vendor = await getDoc(doc(db, COLLECTIONS.vendors, vendorId));
+      if (vendor.exists()) {
+        vendorNames.set(vendorId, (vendor.data() as Vendor).businessName);
+      }
+    })
+  );
+
+  return {
+    parts: subs.map((sub) => ({
+      sub,
+      vendorName: vendorNames.get(sub.vendorId) ?? "წაშლილი ვენდორი",
+    })),
+  };
+}
+
+/**
+ * ძებნა ტელეფონის ნომრით.
+ *
+ * ნომერი და არა შეკვეთის ნომერი, რადგან ეს ის შემთხვევაა, როცა მყიდველი
+ * რეკავს: შეკვეთის ID მას ხელთ არ აქვს, ტელეფონი კი სწორედ ისაა, საიდანაც
+ * გირეკავს. სიაში ID მაინც შემოკლებულია, ანუ მისი აკრეფა ვერც მოხერხდებოდა.
+ */
+async function searchByPhone(phone: string): Promise<Order[]> {
+  const snap = await getDocs(
+    query(
+      collection(db, COLLECTIONS.orders),
+      where("customerPhone", "==", phone),
+      orderBy("createdAt", "desc"),
+      limit(20)
+    )
+  );
+  return snap.docs.map((d) => ({ ...(d.data() as Order), id: d.id }));
+}
+
 /** ბოლო შეკვეთები, კურსორით. `after`-ის გარეშე პირველი გვერდია. */
 async function loadOrders(after?: QueryDocumentSnapshot) {
   const snap = await getDocs(
@@ -103,6 +174,16 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
+  /* გახსნილი შეკვეთა და უკვე წაკითხული შიგთავსი. ქეში იმისთვის, რომ
+     დახურვა-გახსნა ყოველ ჯერზე ხელახლა არ იხდიდეს წაკითხვებს. */
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, OrderDetail>>({});
+  const [detailBusy, setDetailBusy] = useState<string | null>(null);
+
+  const [phone, setPhone] = useState("");
+  const [found, setFound] = useState<Order[] | null>(null);
+  const [searching, setSearching] = useState(false);
+
   useEffect(() => {
     Promise.all([loadOrders(), loadStats()])
       .then(([page, counts]) => {
@@ -127,6 +208,46 @@ export default function AdminOrdersPage() {
       setLoadingMore(false);
     }
   }
+
+  async function toggle(orderId: string) {
+    if (openId === orderId) {
+      setOpenId(null);
+      return;
+    }
+    setOpenId(orderId);
+    if (details[orderId]) return;
+
+    setDetailBusy(orderId);
+    try {
+      const detail = await loadOrderDetail(orderId);
+      setDetails((previous) => ({ ...previous, [orderId]: detail }));
+    } catch {
+      // ვერ ჩაიტვირთა: მწკრივი ღიაა და ცარიელი, სია კი მუშაობს
+      setOpenId(null);
+    } finally {
+      setDetailBusy(null);
+    }
+  }
+
+  async function search(event: React.FormEvent) {
+    event.preventDefault();
+    const value = phone.trim();
+    if (!value) {
+      setFound(null);
+      return;
+    }
+    setSearching(true);
+    try {
+      setFound(await searchByPhone(value));
+    } catch {
+      setFound([]);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  // ძებნის შედეგი სიას ცვლის და არა ემატება, თორემ ორი სია ერთმანეთში ირევა
+  const visible = found ?? orders;
 
   return (
     <>
@@ -157,6 +278,39 @@ export default function AdminOrdersPage() {
             <StatTile label="სულ შეკვეთა" value={String(stats?.total ?? 0)} />
           </div>
 
+          {/* ძებნა ნომრით: მყიდველი რეკავს და შეკვეთის ID მას არ აქვს */}
+          <form onSubmit={search} className="flex flex-wrap items-end gap-2">
+            <Input
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="მყიდველის ნომერი, მაგალითად 555123456"
+              className="max-w-xs"
+              inputMode="tel"
+            />
+            <Button type="submit" variant="outline" size="sm" disabled={searching}>
+              {searching ? "ვეძებ" : "ძებნა"}
+            </Button>
+            {found !== null && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setFound(null);
+                  setPhone("");
+                }}
+              >
+                სრული სია
+              </Button>
+            )}
+          </form>
+
+          {found !== null && (
+            <p className="tnum text-sm text-gray-600">
+              ნაპოვნია {found.length} შეკვეთა ამ ნომერზე.
+            </p>
+          )}
+
           <Card className="overflow-x-auto">
             <table className="w-full min-w-2xl text-sm">
               <thead className="border-b border-gray-200 bg-gray-50 text-left">
@@ -169,37 +323,56 @@ export default function AdminOrdersPage() {
                 </tr>
               </thead>
               <tbody className="tnum">
-                {orders.map((order) => {
+                {visible.map((order) => {
                   const meta = paymentMeta[order.paymentStatus];
+                  const open = openId === order.id;
                   return (
-                    <tr
-                      key={order.id}
-                      className="border-b border-gray-100 last:border-0"
-                    >
-                      <td className="p-3">
-                        <p className="font-mono text-xs text-gray-500">
-                          {order.id.slice(0, 8)}
-                        </p>
-                        <p className="text-xs text-gray-400">
-                          {formatDate(order.createdAt)}
-                        </p>
-                      </td>
-                      <td className="p-3">
-                        <p className="text-gray-900">{order.customerName}</p>
-                        <p className="text-xs text-gray-500">
-                          {order.customerPhone}
-                        </p>
-                      </td>
-                      <td className="p-3 text-center text-gray-600">
-                        {order.vendorIds.length}
-                      </td>
-                      <td className="p-3 text-right font-semibold text-gray-900">
-                        {gel(order.totalAmount)}
-                      </td>
-                      <td className="p-3">
-                        <Badge tone={meta.tone}>{meta.label}</Badge>
-                      </td>
-                    </tr>
+                    <Fragment key={order.id}>
+                      <tr
+                        onClick={() => toggle(order.id)}
+                        className="cursor-pointer border-b border-gray-100 last:border-0 hover:bg-gray-50"
+                      >
+                        <td className="p-3">
+                          <p className="flex items-center gap-1 font-mono text-xs text-gray-500">
+                            {open ? (
+                              <ChevronDown size={14} />
+                            ) : (
+                              <ChevronRight size={14} />
+                            )}
+                            {order.id.slice(0, 8)}
+                          </p>
+                          <p className="text-xs text-gray-400">
+                            {formatDate(order.createdAt)}
+                          </p>
+                        </td>
+                        <td className="p-3">
+                          <p className="text-gray-900">{order.customerName}</p>
+                          <p className="text-xs text-gray-500">
+                            {order.customerPhone}
+                          </p>
+                        </td>
+                        <td className="p-3 text-center text-gray-600">
+                          {order.vendorIds.length}
+                        </td>
+                        <td className="p-3 text-right font-semibold text-gray-900">
+                          {gel(order.totalAmount)}
+                        </td>
+                        <td className="p-3">
+                          <Badge tone={meta.tone}>{meta.label}</Badge>
+                        </td>
+                      </tr>
+                      {open && (
+                        <tr className="border-b border-gray-100 last:border-0">
+                          <td colSpan={5} className="bg-gray-50 p-4">
+                            <OrderDetailPanel
+                              order={order}
+                              detail={details[order.id]}
+                              loading={detailBusy === order.id}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -226,6 +399,126 @@ export default function AdminOrdersPage() {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * გახსნილი შეკვეთის შიგთავსი.
+ *
+ * ეს ის ეკრანია, რომელიც სჭირდება მაშინ, როცა მყიდველი რეკავს და კითხულობს
+ * „ჩემი შეკვეთა სად არის". ამიტომ აქ ერთად წერია ის, რაც სხვაგან სამ ადგილას
+ * იყო მიმოფანტული: ვისგან რა მოდის, რომელი ნაწილი რა სტადიაზეა, სად უნდა
+ * მივიდეს და აქვს თუ არა რომელიმეს გაუქმების ან დაბრუნების მოთხოვნა.
+ */
+function OrderDetailPanel({
+  order,
+  detail,
+  loading,
+}: {
+  order: Order;
+  detail?: OrderDetail;
+  loading: boolean;
+}) {
+  if (loading || !detail) return <Skeleton className="h-24" />;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <p className="label-caps text-gray-500">მისამართი</p>
+          <p className="text-sm text-gray-800">
+            {order.city ? `${order.city}, ` : ""}
+            {order.deliveryAddress}
+          </p>
+          {order.deliveryNote && (
+            <p className="mt-1 text-sm text-gray-600">{order.deliveryNote}</p>
+          )}
+        </div>
+        <div>
+          <p className="label-caps text-gray-500">კონტაქტი</p>
+          <p className="text-sm text-gray-800">{order.customerPhone}</p>
+          <p className="text-sm text-gray-600">{order.customerEmail}</p>
+        </div>
+      </div>
+
+      <ul className="flex flex-col gap-3">
+        {detail.parts.map(({ sub, vendorName }) => (
+          <Card key={sub.vendorId} className="flex flex-col gap-2 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-medium text-gray-900">{vendorName}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {sub.cancelRequested && (
+                  <Badge tone="pending">გაუქმება ითხოვა</Badge>
+                )}
+                {sub.returnRequested && (
+                  <Badge tone="info">დაბრუნება ითხოვა</Badge>
+                )}
+                <Badge tone={fulfillmentTone[sub.status]}>
+                  {FULFILLMENT_LABEL[sub.status]}
+                </Badge>
+              </div>
+            </div>
+
+            <ul className="flex flex-col gap-0.5">
+              {sub.items.map((item) => (
+                <li
+                  key={item.productId}
+                  className="tnum flex justify-between gap-3 text-sm text-gray-700"
+                >
+                  <span className="truncate">
+                    {item.name}
+                    <span className="text-gray-400"> × {item.quantity}</span>
+                  </span>
+                  <span className="shrink-0">
+                    {gel(item.price * item.quantity)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            {/* ფულის სამი რიცხვი ერთად: რა გადაიხადა მყიდველმა, რამდენი
+                აიღო პლატფორმამ და რამდენი რჩება ვენდორს. */}
+            <dl className="tnum grid grid-cols-3 gap-2 border-t border-gray-100 pt-2 text-sm">
+              <div>
+                <dt className="text-xs text-gray-500">მიტანა</dt>
+                <dd className="text-gray-800">{gel(sub.deliveryFee)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-gray-500">
+                  საკომისიო {sub.commissionPercent}%
+                </dt>
+                <dd className="text-gray-800">{gel(sub.commissionAmount)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-gray-500">ვენდორს</dt>
+                <dd className="font-semibold text-gray-900">
+                  {gel(sub.vendorEarnings)}
+                </dd>
+              </div>
+            </dl>
+
+            <p className="text-xs text-gray-500">
+              {sub.deliveredAt
+                ? `ჩაბარდა ${formatDateTime(sub.deliveredAt)}. `
+                : ""}
+              {sub.paidOutAt
+                ? `გადარიცხულია ${formatDate(sub.paidOutAt)}.`
+                : sub.awaitingPayout
+                  ? sub.payoutEligibleAt
+                    ? `გადარიცხვადი ხდება ${formatDate(sub.payoutEligibleAt)}.`
+                    : "გადარიცხვას ელოდება."
+                  : "გადარიცხვას არ ელოდება."}
+            </p>
+
+            {(sub.cancelReason || sub.returnReason) && (
+              <p className="rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700">
+                {sub.returnReason ?? sub.cancelReason}
+              </p>
+            )}
+          </Card>
+        ))}
+      </ul>
+    </div>
   );
 }
 

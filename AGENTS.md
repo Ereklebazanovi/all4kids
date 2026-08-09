@@ -205,6 +205,18 @@ inside the catalog once a parent is selected.
   backfill and no new index. Do not fix inflection by writing more tokens per
   product: that inflates every document to solve a problem the query side
   solves for free. Syncope (ფანქარი → ფანქრები) is knowingly not covered.
+- **Synonyms are query-side too, for the same reason.** A vendor writes "ეტლი"
+  and a parent types "კოლიასკა"; in Georgian the Russian loanword is often the
+  live word. `src/lib/search-synonyms.mjs` holds the groups as plain data, and
+  `search-tokens.mjs` builds the index because the lookup needs `stemWord`
+  (a parent types "კოლიასკები", not "კოლიასკა"), and having the data file call
+  back into the token file would make the two modules circular. Adding a pair
+  needs no backfill, no index and no migration, and it works in both directions,
+  which writing synonyms into `searchTokens` would not: that only finds the
+  product whose tokens were written, never the one named the other way. A word
+  must appear in exactly one group or the second group is silently lost, and
+  groups are single words only, since expansion happens word by word.
+  `search-synonyms-check.mjs` enforces both.
 - **A collection group query needs its own rule at the root.** Firestore only
   applies rules written as `match /{path=**}/subOrders/{id}` to collection group
   queries; a `subOrders` block nested inside `match /orders/{orderId}` is a

@@ -198,6 +198,15 @@ inside the catalog once a parent is selected.
   backfill and no new index. Do not fix inflection by writing more tokens per
   product: that inflates every document to solve a problem the query side
   solves for free. Syncope (ფანქარი → ფანქრები) is knowingly not covered.
+- **A collection group query needs its own rule at the root.** Firestore only
+  applies rules written as `match /{path=**}/subOrders/{id}` to collection group
+  queries; a `subOrders` block nested inside `match /orders/{orderId}` is a
+  different path as far as the query is concerned, and the query is denied even
+  though reading the same document one at a time succeeds. The query must also
+  carry the filter its rule depends on (`where vendorId == uid`), because
+  Firestore has to prove from the query alone that every result belongs to the
+  caller. Both halves are covered by `rules-order-check.mjs`, which found this
+  the only way it can be found: with a real vendor token against the live rules.
 - **A new query needs a new composite index.** Add it to
   `firestore.indexes.json` and deploy with
   `firebase deploy --only firestore:indexes`. Without the index the query throws

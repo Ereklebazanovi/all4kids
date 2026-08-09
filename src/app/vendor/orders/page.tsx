@@ -148,9 +148,16 @@ export default function VendorOrdersPage() {
                       <Phone size={14} />
                       {order.customerPhone}
                     </a>
+                    {/* ქალაქი მისამართთან ერთად. ადრე მხოლოდ მისამართი ჩანდა,
+                        ანუ „ვაჟა-ფშაველას 12, ბინა 4" და ვენდორი ვერ ხვდებოდა,
+                        თბილისშია თუ ბათუმში. ქალაქი ისედაც განსაზღვრავს მიტანის
+                        ტარიფს, ანუ სისტემამ იცოდა და უბრალოდ არ ეუბნებოდა. */}
                     <p className="flex items-start gap-1.5 text-sm leading-relaxed text-gray-600">
                       <MapPin size={14} className="mt-0.5 shrink-0 text-gray-400" />
-                      {order.deliveryAddress}
+                      <span>
+                        {order.city ? `${order.city}, ` : ""}
+                        {order.deliveryAddress}
+                      </span>
                     </p>
                   </div>
 

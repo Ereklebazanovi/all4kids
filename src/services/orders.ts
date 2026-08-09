@@ -1,5 +1,6 @@
 import {
   collection,
+  collectionGroup,
   doc,
   getDoc,
   getDocs,
@@ -14,10 +15,19 @@ import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
 import type { FulfillmentStatus, Order, SubOrder, Vendor } from "@/types";
 
-/** ქვე-შეკვეთა + მყიდველის საკონტაქტო მონაცემები (მიტანისთვის საჭირო) */
+/**
+ * ქვე-შეკვეთა + მყიდველის საკონტაქტო მონაცემები (მიტანისთვის საჭირო).
+ *
+ * `SubOrder`-ში ეს ველები არჩევითია, რადგან ძველ ჩანაწერებს არ ჰქონდათ.
+ * აქ სავალდებულოა: ვენდორის სია მხოლოდ შევსებულ ჩანაწერებს იღებს, ხოლო
+ * შევსება ერთხელ გაიარა (`node backfill-suborders.mjs`). გამოტოვებული
+ * ჩანაწერი მოთხოვნაში ისედაც არ დაბრუნდებოდა: Firestore ტოლობის
+ * მოთხოვნაში არ აბრუნებს დოკუმენტს, რომელსაც ველი ფიზიკურად არ აქვს.
+ */
 export interface VendorOrder extends SubOrder {
   customerName: string;
   customerPhone: string;
+  city: string;
   deliveryAddress: string;
   paymentStatus: Order["paymentStatus"];
 }
@@ -25,54 +35,33 @@ export interface VendorOrder extends SubOrder {
 /**
  * ვენდორის შეკვეთები, ახლებით.
  *
- * ჯერ ვიღებთ შეკვეთებს, სადაც ეს ვენდორი მონაწილეობს, მერე თითოეულიდან
- * მხოლოდ საკუთარ ქვე-შეკვეთას, ასე ვენდორი სხვისი პროდუქტების ხედვას ვერ ახერხებს.
+ * ერთი მოთხოვნა პირდაპირ ქვე-შეკვეთებზე, ისევე როგორც გადარიცხვებზე.
  *
- * დალაგებაც და ჭერიც ბაზაშია. ადრე იკითხებოდა ვენდორის **ყველა** შეკვეთა,
- * ანუ პანელის ღირებულება ისტორიის სიგრძეს მიჰყვებოდა: ვენდორი, რომელიც
- * კარგად ყიდის, პანელს ყოველ გახსნაზე უფრო ძვირად უხდიდა.
+ * ადრე ეს ორ ნაბიჯად ხდებოდა: ჯერ იკითხებოდა მშობელი შეკვეთები, სადაც ეს
+ * ვენდორი მონაწილეობს, მერე თითოეულიდან მისი ქვე-შეკვეთა ცალკე. ორმაგი
+ * ხარჯი, პლუს გადაუხდელი შეკვეთებიც იკითხებოდა და მერე კოდში იშლებოდა.
  *
- * რაც აქ ჯერ რჩება: გადაუხდელი შეკვეთაც იკითხება და მერე კოდში იფილტრება,
- * ხოლო ქვე-შეკვეთა თითოეულზე ცალკე იკითხება. სწორი გამოსავალი ქვე-შეკვეთებზე
- * პირდაპირი collection group მოთხოვნაა, როგორც გადარიცხვებზე გავაკეთეთ,
- * მაგრამ მას მყიდველის სახელი და ტელეფონი ქვე-შეკვეთაშივე სჭირდება. ეს
- * ცალკე მიგრაციაა და იმავე ნაბიჯზე AUDIT 13-საც ხურავს (ვენდორს მშობელი
- * შეკვეთის კითხვა აღარ დასჭირდება).
+ * ახლა გადაუხდელი საერთოდ არ იკითხება: `paymentStatus` ქვე-შეკვეთაშივე
+ * წერია და ფილტრი ბაზის მხარესაა.
+ *
+ * **უსაფრთხოების მხარე უფრო მნიშვნელოვანია, ვიდრე ხარჯი.** მშობელ შეკვეთაში
+ * წერია მყიდველის ელფოსტა, მთელი შეკვეთის თანხა და დანარჩენი გამყიდველების
+ * ვინაობა. მიტანისთვის საჭიროა მხოლოდ სახელი, ტელეფონი, ქალაქი და მისამართი.
+ * ვენდორს ახლა მშობელი შეკვეთის კითხვა აღარ სჭირდება, ანუ ეს კარი წესებში
+ * შეიძლება დაიკეტოს.
  */
 export async function getVendorOrders(vendorId: string): Promise<VendorOrder[]> {
-  const ordersSnap = await getDocs(
+  const snap = await getDocs(
     query(
-      collection(db, COLLECTIONS.orders),
-      where("vendorIds", "array-contains", vendorId),
+      collectionGroup(db, COLLECTIONS.subOrders),
+      where("vendorId", "==", vendorId),
+      where("paymentStatus", "==", "paid"),
       orderBy("createdAt", "desc"),
       fsLimit(PANEL_LIMIT)
     )
   );
 
-  const results = await Promise.all(
-    ordersSnap.docs.map(async (orderDoc): Promise<VendorOrder | null> => {
-      const order = orderDoc.data() as Order;
-      // გადაუხდელი შეკვეთები ვენდორს არ უნდა ვაჩვენოთ
-      if (order.paymentStatus !== "paid") return null;
-
-      const subSnap = await getDoc(
-        doc(db, COLLECTIONS.orders, orderDoc.id, COLLECTIONS.subOrders, vendorId)
-      );
-      if (!subSnap.exists()) return null;
-
-      return {
-        ...(subSnap.data() as SubOrder),
-        customerName: order.customerName,
-        customerPhone: order.customerPhone,
-        deliveryAddress: order.deliveryAddress,
-        paymentStatus: order.paymentStatus,
-      };
-    })
-  );
-
-  return results
-    .filter((r): r is VendorOrder => r !== null)
-    .sort((a, b) => b.createdAt - a.createdAt);
+  return snap.docs.map((d) => d.data() as VendorOrder);
 }
 
 /**

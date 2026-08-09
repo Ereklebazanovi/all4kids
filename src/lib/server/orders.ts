@@ -11,6 +11,7 @@ import type {
   FulfillmentStatus,
   Order,
   OrderItem,
+  PaymentStatus,
   Product,
   SubOrder,
   User,
@@ -191,6 +192,40 @@ function writeStock(
     tx.update(entry.ref, {
       stock: entry.stock,
       inStock: entry.stock > 0,
+      updatedAt: now,
+    });
+  }
+}
+
+/**
+ * გადახდის სტატუსი მშობელსა და ყველა ქვე-შეკვეთაზე ერთად.
+ *
+ * იმავე ჯიშისაა, რაც `writeStock`: ორი ველი, რომელიც ერთსა და იმავეს
+ * ამბობს, ერთი ფუნქციით იწერება, რომ ვერასდროს დაშორდნენ. ერთხელ უკვე
+ * დავიწვით `inStock`-ზე, სადაც წესი დაცული იყო, მაგრამ სერვერულმა
+ * ტრანზაქციამ ველი უბრალოდ დაივიწყა.
+ *
+ * ქვე-შეკვეთას სტატუსი იმიტომ სჭირდება, რომ ვენდორის პანელი ახლა პირდაპირ
+ * მათ ეკითხება და მშობელს აღარ კითხულობს. გადაუხდელი შეკვეთა ვენდორს არ
+ * უნდა ეჩვენოს, ეს ფილტრი კი მშობელში იდგა.
+ *
+ * `vendorIds` და არა ქვე-შეკვეთების სრული ობიექტები: ჩასაწერად მხოლოდ
+ * მისამართია საჭირო, ხოლო გამომძახებელი ხან სრულ ობიექტებს ფლობს და ხან
+ * მხოლოდ სიას.
+ */
+function writePaymentStatus(
+  tx: FirebaseFirestore.Transaction,
+  orderRef: FirebaseFirestore.DocumentReference,
+  vendorIds: string[],
+  status: PaymentStatus,
+  now: number,
+  extra: Record<string, unknown> = {}
+): void {
+  tx.update(orderRef, { paymentStatus: status, updatedAt: now, ...extra });
+
+  for (const vendorId of vendorIds) {
+    tx.update(orderRef.collection(COLLECTIONS.subOrders).doc(vendorId), {
+      paymentStatus: status,
       updatedAt: now,
     });
   }
@@ -387,6 +422,15 @@ export async function createOrder(
         vendorEarnings,
         status: "new",
         paidOutAt: null,
+        /* მიტანისთვის საჭირო მონაცემები აქვე იწერება, რომ ქვე-შეკვეთა
+           თვითკმარი იყოს და ვენდორს მშობელი შეკვეთის კითხვა არ სჭირდებოდეს.
+           იქ მყიდველის ელფოსტაც წერია და სხვა გამყიდველების ვინაობაც. */
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        city,
+        deliveryAddress: input.deliveryAddress,
+        // შემდგომი ცვლილება მხოლოდ `writePaymentStatus`-ით ხდება
+        paymentStatus: "pending",
         // შეკვეთა ჯერ გადაუხდელია, ანუ გადასარიცხი არაფერია
         awaitingPayout: false,
         deliveredAt: null,
@@ -474,11 +518,14 @@ export async function applyPaymentResult(
 
     const now = Date.now();
 
-    tx.update(orderRef, {
-      paymentStatus: success ? "paid" : "failed",
-      updatedAt: now,
-      ...(paymentId ? { paymentId } : {}),
-    });
+    writePaymentStatus(
+      tx,
+      orderRef,
+      subOrders.map((sub) => sub.vendorId),
+      success ? "paid" : "failed",
+      now,
+      paymentId ? { paymentId } : {}
+    );
 
     if (success) {
       for (const sub of subOrders) {
@@ -540,7 +587,13 @@ async function releaseOne(
     const restore = await planStockRestore(tx, subOrders);
 
     const now = Date.now();
-    tx.update(orderRef, { paymentStatus: "expired", updatedAt: now });
+    writePaymentStatus(
+      tx,
+      orderRef,
+      subOrders.map((sub) => sub.vendorId),
+      "expired",
+      now
+    );
     writeStock(tx, restore, now);
     for (const sub of subOrders) {
       cancelSub(
@@ -712,7 +765,13 @@ export async function cancelSubOrder(
       (other) => other.vendorId !== vendorId && other.status !== "cancelled"
     );
     if (order.paymentStatus === "paid" && !stillActive) {
-      tx.update(orderRef, { paymentStatus: "refunded", updatedAt: now });
+      writePaymentStatus(
+        tx,
+        orderRef,
+        allSubs.map((other) => other.vendorId),
+        "refunded",
+        now
+      );
     } else {
       tx.update(orderRef, { updatedAt: now });
     }

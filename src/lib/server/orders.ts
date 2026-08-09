@@ -6,6 +6,11 @@ import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getPlatformSettings } from "@/lib/server/settings";
 import { vendorDeliveryFee } from "@/lib/delivery";
 import { CITIES, zoneFor } from "@/lib/regions";
+import {
+  FULFILLMENT_LABEL,
+  isAllowedTransition,
+  nextFulfillmentStatus,
+} from "@/lib/order-status";
 import { TERMS_VERSION } from "@/content/legal/terms";
 import type {
   FulfillmentStatus,
@@ -649,11 +654,23 @@ export async function releaseExpiredOrders(
  *
  * `cancelled` აქ განზრახ არ ჯდება: გაუქმება ფულს აბრუნებს და მხოლოდ
  * ადმინის ხელშია (`cancelSubOrder`).
+ *
+ * ეტაპების რიგიც აქ მოწმდება და არა მხოლოდ პანელში. ინტერფეისი ერთ ღილაკს
+ * აჩენს, მაგრამ პირდაპირი API მოთხოვნით ვენდორს შეეძლო გადახდისთანავე
+ * „მიწოდებული" დაეწერა: ნივთი არსად გაგზავნილი, თანხა ორი კვირით ადრე
+ * მომწიფებული, ხოლო მყიდველის 14 დღიანი დაბრუნების ვადა, რომელსაც
+ * მომსახურების პირობების 10.10 სწორედ ამ თარიღიდან ითვლის, ამოწურული
+ * მანამ, სანამ ნივთი ხელში მოხვდებოდა.
+ *
+ * ადმინზე რიგი არ ვრცელდება: ის ვენდორის შეცდომას ასწორებს და უკან
+ * დაბრუნებაც სჭირდება. `deliveredAt` ისედაც ერთხელ იწერება, ანუ წინ და უკან
+ * გადაყვანით ათვლა თავიდან არ იწყება.
  */
 export async function setSubOrderStatus(
   orderId: string,
   vendorId: string,
-  status: Exclude<FulfillmentStatus, "cancelled">
+  status: Exclude<FulfillmentStatus, "cancelled">,
+  { asAdmin = false }: { asAdmin?: boolean } = {}
 ): Promise<void> {
   const subRef = adminDb
     .collection(COLLECTIONS.orders)
@@ -670,6 +687,14 @@ export async function setSubOrderStatus(
       throw new CancelError("გაუქმებული შეკვეთის სტატუსი აღარ იცვლება");
     }
     if (sub.status === status) return;
+    if (!asAdmin && !isAllowedTransition(sub.status, status)) {
+      const expected = nextFulfillmentStatus(sub.status);
+      throw new CancelError(
+        expected
+          ? `შეკვეთა ახლა „${FULFILLMENT_LABEL[sub.status]}" ეტაპზეა. შემდეგი ნაბიჯი „${FULFILLMENT_LABEL[expected]}"-ია.`
+          : `შეკვეთა უკვე „${FULFILLMENT_LABEL[sub.status]}" ეტაპზეა და სტატუსი აღარ იცვლება.`
+      );
+    }
 
     const now = Date.now();
     const update: Record<string, unknown> = { status, updatedAt: now };

@@ -19,29 +19,31 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { formatDateTime, gel } from "@/lib/format";
+import {
+  FULFILLMENT_LABEL,
+  nextFulfillmentStatus,
+  type ProgressStatus,
+} from "@/lib/order-status";
 import type { FulfillmentStatus } from "@/types";
 
-const statusMeta: Record<
+const statusTone: Record<
   FulfillmentStatus,
-  { label: string; tone: "neutral" | "pending" | "success" | "info" }
+  "neutral" | "pending" | "success" | "info"
 > = {
-  new: { label: "ახალი", tone: "pending" },
-  confirmed: { label: "დადასტურებული", tone: "info" },
-  shipped: { label: "გზაშია", tone: "info" },
-  delivered: { label: "მიწოდებული", tone: "success" },
-  cancelled: { label: "გაუქმებული", tone: "neutral" },
+  new: "pending",
+  confirmed: "info",
+  shipped: "info",
+  delivered: "success",
+  cancelled: "neutral",
 };
 
-/** შემდეგი ნაბიჯი მიმდინარე სტატუსიდან */
-const nextStep: Partial<
-  Record<
-    FulfillmentStatus,
-    { status: Exclude<FulfillmentStatus, "cancelled">; label: string }
-  >
-> = {
-  new: { status: "confirmed", label: "შეკვეთის დადასტურება" },
-  confirmed: { status: "shipped", label: "გაგზავნილად მონიშვნა" },
-  shipped: { status: "delivered", label: "მიწოდებულად მონიშვნა" },
+/* ღილაკის წარწერა სტატუსის სახელს არ იმეორებს: სტატუსი მდგომარეობაა
+   („გზაშია"), ღილაკი კი მოქმედება („გაგზავნილად მონიშვნა"). */
+const stepLabel: Record<ProgressStatus, string> = {
+  new: "ახლიდან დაბრუნება",
+  confirmed: "შეკვეთის დადასტურება",
+  shipped: "გაგზავნილად მონიშვნა",
+  delivered: "მიწოდებულად მონიშვნა",
 };
 
 export default function VendorOrdersPage() {
@@ -117,8 +119,7 @@ export default function VendorOrdersPage() {
       ) : (
         <ul className="flex flex-col gap-4">
           {orders.map((order) => {
-            const meta = statusMeta[order.status];
-            const step = nextStep[order.status];
+            const step = nextFulfillmentStatus(order.status);
             const busy = busyId === order.orderId;
 
             return (
@@ -132,7 +133,9 @@ export default function VendorOrdersPage() {
                       {formatDateTime(order.createdAt)}
                     </p>
                   </div>
-                  <Badge tone={meta.tone}>{meta.label}</Badge>
+                  <Badge tone={statusTone[order.status]}>
+                    {FULFILLMENT_LABEL[order.status]}
+                  </Badge>
                 </div>
 
                 <div className="grid gap-4 p-4 sm:grid-cols-2">
@@ -221,9 +224,9 @@ export default function VendorOrdersPage() {
                           variant="secondary"
                           size="sm"
                           disabled={busy}
-                          onClick={() => advance(order, step.status)}
+                          onClick={() => advance(order, step)}
                         >
-                          {busy ? "მუშავდება" : step.label}
+                          {busy ? "მუშავდება" : stepLabel[step]}
                         </Button>
                       )}
                       {order.status !== "cancelled" && (

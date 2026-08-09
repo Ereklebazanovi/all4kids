@@ -42,8 +42,12 @@ export async function POST(request: Request) {
 
   /* ვენდორის id მფლობელის uid-ია, ანუ თავისი შეკვეთა მხოლოდ თავად შეუძლია
      გადაიყვანოს. ადმინს ეს უფლება ცალკე აქვს, რომ ვენდორის ნაცვლად
-     შესწორება შესაძლებელი იყოს. */
-  if (uid !== vendorId && !(await isSuperAdmin(uid))) {
+     შესწორება შესაძლებელი იყოს.
+
+     ადმინობა ცალკე ცვლადში იწერება, რადგან ის მხოლოდ წვდომას არ წყვეტს:
+     ეტაპების რიგი ვენდორზე ვრცელდება, შემსწორებელზე კი არა. */
+  const asAdmin = uid !== vendorId && (await isSuperAdmin(uid));
+  if (uid !== vendorId && !asAdmin) {
     return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
   }
 
@@ -51,7 +55,8 @@ export async function POST(request: Request) {
     await setSubOrderStatus(
       orderId,
       vendorId,
-      status as Exclude<FulfillmentStatus, "cancelled">
+      status as Exclude<FulfillmentStatus, "cancelled">,
+      { asAdmin }
     );
     return NextResponse.json({ ok: true });
   } catch (error) {

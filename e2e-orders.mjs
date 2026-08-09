@@ -14,6 +14,7 @@
  *   7. შეჩერებული ვენდორის პროდუქტები კატალოგიდან ქრება
  *   8. გადარიცხვა: მომწიფება, სია, ანგარიშის შემოწმება, გატარება, გამეორება
  *   9. დაბრუნება უკვე გატარებულ შეკვეთაზე: დავალიანება და მისი ჩამოჭრა
+ *  10. ეტაპების რიგი: ვენდორი „ახლიდან" პირდაპირ „მიწოდებულზე" ვერ ხტება
  *
  * გაშვება (dev სერვერი უნდა მუშაობდეს):
  *   npm run dev
@@ -695,12 +696,30 @@ async function scenarioPayout({ customerToken, adminToken }) {
   /* ჩაბარების მონიშვნა ვადას წინ სწევს: ჩაბარებიდან 14 დღე უფრო ადრეა,
      ვიდრე გადახდიდან 30. თარიღს სერვერი წერს, ამიტომ API-ზე გადის. */
   const vendorToken = await idTokenFor(vendorId);
-  const delivered = await api("/api/vendor/orders/status", {
+
+  /* ეტაპების რიგი: „ახლიდან" პირდაპირ „მიწოდებულზე" გადახტომა იმას
+     ნიშნავდა, რომ ვენდორი ნივთს არსად აგზავნის, თანხა ორი კვირით ადრე
+     მწიფდება და მყიდველის დაბრუნების ვადა ჩაბარებამდე იწურება. */
+  const jumped = await api("/api/vendor/orders/status", {
     token: vendorToken,
     method: "POST",
     body: { orderId: data.orderId, vendorId, status: "delivered" },
   });
-  check("ვენდორმა ჩაბარება მონიშნა", delivered.status, 200);
+  check("ეტაპის გადახტომა არ გადის", jumped.status, 409);
+  check(
+    "გადახტომამ ჩაბარების თარიღი არ დაწერა",
+    (await subRef.get()).data().deliveredAt ?? null,
+    null
+  );
+
+  for (const step of ["confirmed", "shipped", "delivered"]) {
+    const moved = await api("/api/vendor/orders/status", {
+      token: vendorToken,
+      method: "POST",
+      body: { orderId: data.orderId, vendorId, status: step },
+    });
+    check(`ეტაპი რიგით გადის: ${step}`, moved.status, 200);
+  }
 
   const afterDelivery = (await subRef.get()).data();
   check("ჩაბარების თარიღი დაფიქსირდა", typeof afterDelivery.deliveredAt, "number");

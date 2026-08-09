@@ -1,0 +1,80 @@
+import type { MetadataRoute } from "next";
+import {
+  getProductCategories,
+  getSitemapProducts,
+  SITEMAP_PRODUCT_CAP,
+} from "@/lib/server/catalog";
+import { absoluteUrl } from "@/lib/site";
+
+/**
+ * საიტის რუკა.
+ *
+ * Google-ს ის ეუბნება, რომელი გვერდები არსებობს და როდის შეიცვალნენ. ამის
+ * გარეშე ის მხოლოდ იმას იპოვის, რაზეც ბმულით მიაღწევს, ანუ ღრმად მდებარე
+ * პროდუქტები დიდხანს დარჩება უხილავი.
+ *
+ * დღეში ერთხელ იწყობა. კრაულერი უფრო ხშირად არ მოდის, ხოლო ბაზიდან წაკითხვა
+ * ფულია: ერთი აწყობა პროდუქტების რაოდენობის ტოლი წაკითხვაა.
+ *
+ * `priority` შედარებითია და არა აბსოლუტური: ის მხოლოდ იმას ამბობს, ჩვენთვის
+ * რომელი გვერდია უფრო მნიშვნელოვანი. კატალოგი მთავარზე ოდნავ დაბლა დგას,
+ * პროდუქტები კიდევ უფრო დაბლა, სამართლებრივი დოკუმენტები კი ბოლოში:
+ * ისინი უნდა არსებობდნენ ინდექსში, მაგრამ ტრაფიკს არ ელოდებიან.
+ */
+export const revalidate = 86400;
+
+/** გვერდები, რომლებიც ბაზას არ ეკითხებიან */
+const STATIC_PAGES: { path: string; priority: number; changeFrequency: "daily" | "weekly" | "monthly" | "yearly" }[] = [
+  { path: "/", priority: 1, changeFrequency: "daily" },
+  { path: "/products", priority: 0.9, changeFrequency: "daily" },
+  { path: "/become-partner", priority: 0.6, changeFrequency: "monthly" },
+  { path: "/terms", priority: 0.2, changeFrequency: "yearly" },
+  { path: "/privacy", priority: 0.2, changeFrequency: "yearly" },
+  { path: "/vendor-terms", priority: 0.2, changeFrequency: "yearly" },
+];
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const [categories, products] = await Promise.all([
+    getProductCategories(),
+    getSitemapProducts(),
+  ]);
+
+  const now = new Date();
+
+  const staticEntries = STATIC_PAGES.map((page) => ({
+    url: absoluteUrl(page.path),
+    lastModified: now,
+    changeFrequency: page.changeFrequency,
+    priority: page.priority,
+  }));
+
+  /* კატეგორიის გვერდი ცალკე მისამართია (`/products?category=slug`) და
+     საკუთარი სათაურითა და აღწერით მოდის, ანუ ინდექსში ცალკე ღირს.
+     მთავარი განყოფილება ქვე-კატეგორიაზე მაღლა დგას: ის უფრო ფართოა და
+     უფრო დიდხანს იცოცხლებს. */
+  const categoryEntries = categories.map((category) => ({
+    url: absoluteUrl(`/products?category=${category.slug}`),
+    lastModified: now,
+    changeFrequency: "weekly" as const,
+    priority: category.parentId === null ? 0.8 : 0.7,
+  }));
+
+  const productEntries = products.map((product) => ({
+    url: absoluteUrl(`/products/${product.slug}`),
+    lastModified: new Date(product.updatedAt),
+    changeFrequency: "weekly" as const,
+    priority: 0.6,
+  }));
+
+  /* ჭერს რომ მივაღწიეთ, ეს ჩუმად არ უნდა გავიდეს: რუკა არასრულია და
+     ძველი პროდუქტები ინდექსში ვეღარ ხვდება. ერთადერთი ადგილი, სადაც ამის
+     დანახვა შეიძლება, ბილდის ჟურნალია. */
+  if (products.length === SITEMAP_PRODUCT_CAP) {
+    console.warn(
+      `sitemap: პროდუქტების ჭერი ამოიწურა (${SITEMAP_PRODUCT_CAP}). ` +
+        "რუკა არასრულია, დროა დაიშალოს ნაწილებად (generateSitemaps)."
+    );
+  }
+
+  return [...staticEntries, ...categoryEntries, ...productEntries];
+}

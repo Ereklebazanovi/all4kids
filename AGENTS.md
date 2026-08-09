@@ -82,6 +82,13 @@ If you introduce a new pair, measure it before shipping it.
 - Add `tnum` to any element with aligned digits (prices, tables, counters).
 - `label-caps` is the small uppercase eyebrow label utility.
 
+The one place a literal color may appear outside `globals.css` is the Open
+Graph image, and even there it is not written by hand: `opengraph-image.tsx`
+is drawn by a separate engine that cannot see the stylesheet at all, so it
+reads the `--color-*` values out of `globals.css` at render time and throws if
+a token is missing. Silently falling back to a default would produce a card
+that only looks wrong once somebody shares a link.
+
 ### Components
 
 Compose from `src/components/ui/` instead of writing new markup:

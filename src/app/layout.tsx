@@ -6,6 +6,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ScrollToTop from "@/components/ScrollToTop";
+import { SITE_URL } from "@/lib/site";
 
 const notoSansGe = Noto_Sans_Georgian({
   variable: "--font-noto-sans-ge",
@@ -28,12 +29,33 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  /* აბსოლუტური მისამართების საყრდენი. მის გარეშე გაზიარების სურათი და
+     კანონიკური ბმული ფარდობითი რჩება, ამ ტექსტს კი Google და Facebook
+     კითხულობენ და არა ბრაუზერი, რომელმაც იცის, სად დგას საიტი. */
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "all4kids.ge | ყველაფერი ბავშვებისთვის",
     template: "%s | all4kids.ge",
   },
   description:
     "საბავშვო პროდუქტებისა და სერვისების ქართული მარკეტპლეისი. შემოწმებული მაღაზიები, ძებნა ბავშვის ასაკის მიხედვით, ერთი კალათა და ერთი გადახდა.",
+  /* გაზიარებისას ეს ტექსტი ჩნდება ბარათზე. სურათი ცალკე ფაილიდან მოდის
+     (`opengraph-image.tsx`) და Next მას თავად აბამს. */
+  openGraph: {
+    type: "website",
+    locale: "ka_GE",
+    siteName: "all4kids.ge",
+    title: "all4kids.ge | ყველაფერი ბავშვებისთვის",
+    description:
+      "შემოწმებული ქართული მაღაზიები, ერთი კალათა, ერთი გადახდა. მოძებნეთ ზუსტად ბავშვის ასაკის მიხედვით.",
+    url: SITE_URL,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "all4kids.ge | ყველაფერი ბავშვებისთვის",
+    description:
+      "შემოწმებული ქართული მაღაზიები, ერთი კალათა, ერთი გადახდა. მოძებნეთ ზუსტად ბავშვის ასაკის მიხედვით.",
+  },
 };
 
 export default function RootLayout({

@@ -673,6 +673,48 @@ export async function getCategoryCovers(
   return new Map(entries);
 }
 
+/** რამდენი პროდუქტი ჩადგება რუკაში */
+export const SITEMAP_PRODUCT_CAP = 2000;
+
+/** ერთი დღე. რუკას მეტი სიახლე არ სჭირდება, კრაულერი ისედაც იშვიათად მოდის */
+const SITEMAP_SECONDS = 86_400;
+
+export interface SitemapProduct {
+  slug: string;
+  updatedAt: number;
+}
+
+/**
+ * პროდუქტები საიტის რუკისთვის.
+ *
+ * მხოლოდ ორი ველი: მისამართი და როდის შეიცვალა. `select()` დანარჩენს არ
+ * ჩამოტვირთავს, თუმცა **წაკითხვა მაინც დოკუმენტებზე ითვლება**: ეს ტრაფიკს
+ * ზოგავს და არა ფულს. სწორედ ამიტომ არის აქ ჭერიც და დღიური ქეშიც.
+ *
+ * ჭერი გულწრფელი შეზღუდვაა და არა გადაწყვეტა: ორ ათასზე მეტი პროდუქტისას
+ * რუკა უნდა დაიშალოს რამდენიმე ფაილად (`generateSitemaps`). იმ დღეს ეს
+ * რიცხვი გაფრთხილებაა და არა მდუმარე დანაკარგი.
+ */
+export function getSitemapProducts(): Promise<SitemapProduct[]> {
+  return cached("sitemap:products", SITEMAP_SECONDS, async () => {
+    const snap = await adminDb
+      .collection(COLLECTIONS.products)
+      .where("status", "==", "approved")
+      .orderBy("createdAt", "desc")
+      .limit(SITEMAP_PRODUCT_CAP)
+      .select("slug", "updatedAt")
+      .get();
+
+    return snap.docs
+      .map((d) => d.data() as Partial<Product>)
+      .filter((data): data is Product => Boolean(data.slug))
+      .map((data) => ({
+        slug: data.slug,
+        updatedAt: data.updatedAt ?? data.createdAt ?? Date.now(),
+      }));
+  });
+}
+
 export async function getProductBySlug(slug: string): Promise<Product | null> {
   // URL-იდან მოსული პარამეტრი შეიძლება კოდირებული იყოს (ძველი ქართული slug-ები)
   let decoded = slug;

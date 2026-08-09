@@ -149,11 +149,25 @@ async function searchByPhone(phone: string): Promise<Order[]> {
   return snap.docs.map((d) => ({ ...(d.data() as Order), id: d.id }));
 }
 
+/**
+ * ჩავარდნილი და ვადაგასული შეკვეთები ნაგულისხმევად არ ჩანს.
+ *
+ * ისინი **არ იშლება.** დაშლილი ჩავარდნა ნიშნავს იმ ციფრის განადგურებას,
+ * რომელიც ბანკის ინტეგრაციისას ყველაზე მეტად დაგვჭირდება: რამდენი გადახდა
+ * ვერ შესრულდა. ამიტომ ეს ხედის ფილტრია და არა გასუფთავება: ჩანაწერი რჩება,
+ * უბრალოდ ყოველდღიურ სიაში არ ერევა.
+ *
+ * ფილტრი ბაზის მხარესაა და არა კოდში, თორემ გვერდი ორმოცდაათს კითხულობდა
+ * და ეკრანზე ხუთს აჩვენებდა.
+ */
+const LIVE_STATUSES: PaymentStatus[] = ["paid", "pending", "refunded"];
+
 /** ბოლო შეკვეთები, კურსორით. `after`-ის გარეშე პირველი გვერდია. */
-async function loadOrders(after?: QueryDocumentSnapshot) {
+async function loadOrders(after?: QueryDocumentSnapshot, all = false) {
   const snap = await getDocs(
     query(
       collection(db, COLLECTIONS.orders),
+      ...(all ? [] : [where("paymentStatus", "in", LIVE_STATUSES)]),
       orderBy("createdAt", "desc"),
       ...(after ? [startAfter(after)] : []),
       limit(PAGE_SIZE)
@@ -184,8 +198,10 @@ export default function AdminOrdersPage() {
   const [found, setFound] = useState<Order[] | null>(null);
   const [searching, setSearching] = useState(false);
 
+  const [showAll, setShowAll] = useState(false);
+
   useEffect(() => {
-    Promise.all([loadOrders(), loadStats()])
+    Promise.all([loadOrders(undefined, showAll), loadStats()])
       .then(([page, counts]) => {
         setOrders(page.orders);
         setCursor(page.cursor);
@@ -194,13 +210,13 @@ export default function AdminOrdersPage() {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [showAll]);
 
   async function showMore() {
     if (!cursor) return;
     setLoadingMore(true);
     try {
-      const page = await loadOrders(cursor);
+      const page = await loadOrders(cursor, showAll);
       setOrders((previous) => [...previous, ...page.orders]);
       setCursor(page.cursor);
       setHasMore(page.hasMore);
@@ -303,6 +319,23 @@ export default function AdminOrdersPage() {
                 სრული სია
               </Button>
             )}
+
+            {/* ძებნისას ჩამრთველი აზრს კარგავს: ნომრით ნაპოვნი ყველა
+                შეკვეთა ისედაც ჩანს, სტატუსის მიუხედავად. */}
+            {found === null && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setLoading(true);
+                  setOpenId(null);
+                  setShowAll((previous) => !previous);
+                }}
+              >
+                {showAll ? "ჩავარდნილების დამალვა" : "ჩავარდნილების ჩვენება"}
+              </Button>
+            )}
           </form>
 
           {found !== null && (
@@ -383,8 +416,12 @@ export default function AdminOrdersPage() {
               ზედა ფილაში დაწერილ ჯამს არ ეწინააღმდეგებოდეს. */}
           {hasMore && (
             <div className="flex flex-col items-center gap-2">
+              {/* ფილტრის დროს ჯამთან შედარება ცრუ სურათს ხატავს: ზედა ფილა
+                  ყველა შეკვეთას ითვლის, სია კი მხოლოდ ცოცხალს აჩვენებს. */}
               <p className="tnum text-sm text-gray-500">
-                ნაჩვენებია {orders.length} შეკვეთა {stats?.total ?? 0}-დან
+                {showAll
+                  ? `ნაჩვენებია ${orders.length} შეკვეთა ${stats?.total ?? 0}-დან`
+                  : `ნაჩვენებია ${orders.length} შეკვეთა, ჩავარდნილების გარეშე`}
               </p>
               <Button
                 variant="outline"

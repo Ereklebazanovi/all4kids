@@ -328,6 +328,25 @@ try {
     check(`ძებნა ნომრით: ${String(error.message).slice(0, 90)}`, false);
   }
 
+  /* ყოველდღიური სია ჩავარდნილებს ფილტრავს ბაზის მხარეს. სატესტო შეკვეთა
+     `paid`-ია, ანუ უნდა ჩანდეს. */
+  try {
+    const live = await getDocs(
+      query(
+        clientCollection(clientDb, "orders"),
+        where("paymentStatus", "in", ["paid", "pending", "refunded"]),
+        orderBy("createdAt", "desc"),
+        limit(50)
+      )
+    );
+    check(
+      "სია ჩავარდნილების ფილტრით მუშაობს",
+      live.docs.some((d) => d.id === orderRef.id)
+    );
+  } catch (error) {
+    check(`სია ფილტრით: ${String(error.message).slice(0, 90)}`, false);
+  }
+
   console.log("--- მყიდველი ---");
 
   const customerParent = await readAs(customerToken, `orders/${orderRef.id}`);

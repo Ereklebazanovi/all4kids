@@ -209,7 +209,24 @@ export default function VendorOrdersPage() {
                 {/* გაუქმების მოთხოვნა ცალკე რიგშია და არა მთავარ ღილაკთან
                     გვერდიგვერდ: ერთი მოქმედება წინ მიდის, მეორე უკან, და
                     შემთხვევითი დაჭერა ძვირი ჯდება. */}
-                {order.cancelRequested ? (
+                {/* დაბრუნება პირველ ადგილას: ის უკვე ჩაბარებულ ნივთს ეხება,
+                    ანუ ვენდორმა ნივთის მიღებას უნდა დაელოდოს, და ბალანსიც
+                    ამის შემდეგ შემცირდება. ახსნის გარეშე ჩამოჭრილი თანხა
+                    ვენდორისთვის უბრალოდ დაკარგული ფულია. */}
+                {order.returnRequested ? (
+                  <div className="flex flex-col gap-2 border-t border-gray-200 p-4">
+                    <Notice tone="info">
+                      მყიდველმა დაბრუნება მოითხოვა 14 დღიანი ვადის ფარგლებში.
+                      დაელოდეთ ნივთის დაბრუნებას. ადმინი გაატარებს და თანხა
+                      თქვენს ბალანსს დააკლდება.
+                    </Notice>
+                    {order.returnReason && (
+                      <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
+                        მიზეზი: {order.returnReason}
+                      </p>
+                    )}
+                  </div>
+                ) : order.cancelRequested ? (
                   <div className="border-t border-gray-200 p-4">
                     <Notice tone="pending">
                       გაუქმების მოთხოვნა გაგზავნილია. ადმინი შეამოწმებს და

@@ -769,10 +769,12 @@ async function scenarioPayout({ customerToken, adminToken }) {
      14 დღე აქვს დასაბრუნებლად. სიაში ჯერ არ უნდა ჩანდეს. */
   const afterPay = (await subRef.get()).data();
   check("გადახდის შემდეგ თანხა ეკუთვნის", afterPay.awaitingPayout, true);
+  /* ჩაბარება ჯერ არ მოუნიშნავთ, ანუ ჩაბარებად ითვლება მიტანის ბოლო ვადა
+     (გადახდიდან 30 დღე) და მასზე ემატება დაბრუნების 14 დღე. */
   check(
-    "მომწიფება სარეზერვო ვადაზეა (30 დღე)",
+    "მონიშვნის გარეშე მომწიფება 44-ე დღეზეა",
     Math.round((afterPay.payoutEligibleAt - Date.now()) / 86400000),
-    30
+    44
   );
   const immature = await previews();
   check(
@@ -815,6 +817,14 @@ async function scenarioPayout({ customerToken, adminToken }) {
     "მომწიფება ჩაბარებიდან 14 დღეზე გადმოვიდა",
     afterDelivery.payoutEligibleAt,
     afterDelivery.deliveredAt + 14 * 24 * 60 * 60 * 1000
+  );
+  /* მთავარი უცვლელი დებულება: გადარიცხვა არასდროს მწიფდება მყიდველის
+     დაბრუნების ვადის დახურვამდე. ადრე `min`-ის გამო გვიან ჩაბარებულ
+     შეკვეთაზე ეს ირღვეოდა. */
+  check(
+    "მონიშვნა გადარიცხვას აჩქარებს, არ აყოვნებს",
+    afterDelivery.payoutEligibleAt < afterPay.payoutEligibleAt,
+    true
   );
 
   // 14 დღის ხელოვნური გაშვება

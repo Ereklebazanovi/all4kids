@@ -12,7 +12,15 @@ import {
 import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
-import type { FulfillmentStatus, Order, SubOrder, Vendor } from "@/types";
+import type {
+  CartItem,
+  FulfillmentStatus,
+  Order,
+  OrderItem,
+  Product,
+  SubOrder,
+  Vendor,
+} from "@/types";
 
 /**
  * ქვე-შეკვეთა + მყიდველის საკონტაქტო მონაცემები (მიტანისთვის საჭირო).
@@ -144,6 +152,67 @@ export async function requestReturn(
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error ?? "მოთხოვნა ვერ გაიგზავნა");
   }
+}
+
+/** რა შეიძლება კალათაში დაბრუნდეს და რა ვერა */
+export interface ReorderResult {
+  items: CartItem[];
+  /** აღარ იყიდება: წაშლილია, მოდერაციაზეა ან მაღაზია შეჩერებულია */
+  unavailable: string[];
+  /** არსებობს, მაგრამ მარაგი გათავდა */
+  outOfStock: string[];
+}
+
+/**
+ * გაუქმებული ნაწილის ხელახლა შეძენა.
+ *
+ * გაუქმებულ შეკვეთაზე მყიდველს აქამდე გამოსავალი არ ჰქონდა: ხედავდა
+ * „გაუქმებულს" და ნივთის თავიდან პოვნა კატალოგში თავად უწევდა.
+ *
+ * ფასი ბაზიდან იკითხება და არა შეკვეთიდან. შეკვეთაში ჩაწერილი ფასი იმ
+ * დღის ფასია: მისით კალათის შევსება ნიშნავდა, რომ მყიდველი ერთ რიცხვს
+ * დაინახავდა, checkout კი სხვას ჩამოჭრიდა, რადგან სერვერი ფასს ყოველთვის
+ * თავიდან კითხულობს.
+ *
+ * მიუწვდომელი ცალკე ბრუნდება და ჩუმად არ გამოტოვდება: „ორიდან ერთი
+ * დაემატა" და „ორივე დაემატა" მყიდველისთვის სხვადასხვა ამბავია.
+ */
+export async function reorderItems(items: OrderItem[]): Promise<ReorderResult> {
+  const snaps = await Promise.all(
+    items.map((item) => getDoc(doc(db, COLLECTIONS.products, item.productId)))
+  );
+
+  const result: ReorderResult = { items: [], unavailable: [], outOfStock: [] };
+
+  items.forEach((item, index) => {
+    const snap = snaps[index];
+    if (!snap.exists()) {
+      result.unavailable.push(item.name);
+      return;
+    }
+
+    const product = snap.data() as Product;
+    if (product.status !== "approved") {
+      result.unavailable.push(product.name);
+      return;
+    }
+    if (product.stock <= 0) {
+      result.outOfStock.push(product.name);
+      return;
+    }
+
+    result.items.push({
+      productId: snap.id,
+      vendorId: product.vendorId,
+      name: product.name,
+      price: product.salePrice ?? product.price,
+      image: product.images[0] ?? "",
+      // მარაგზე მეტს არ ვამატებთ: checkout ისედაც უარს იტყოდა
+      quantity: Math.min(item.quantity, product.stock),
+    });
+  });
+
+  return result;
 }
 
 /** ერთი შეკვეთა მყიდველის თვალით: ვისგან რა მოდის და რა სტადიაზეა */

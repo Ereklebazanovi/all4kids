@@ -6,15 +6,18 @@ import { Phone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
   getCustomerOrders,
+  reorderItems,
   requestReturn,
   type CustomerOrder,
 } from "@/services/orders";
+import { useCart } from "@/lib/cartStore";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import {
   Badge,
   Card,
   Container,
   EmptyState,
+  Notice,
   Skeleton,
 } from "@/components/ui/Surface";
 import { formatDateTime, gel } from "@/lib/format";
@@ -60,6 +63,8 @@ export default function CustomerOrdersPage() {
   } | null>(null);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const addToCart = useCart((state) => state.add);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     if (loading || !firebaseUser) return;
@@ -67,6 +72,46 @@ export default function CustomerOrdersPage() {
       .then((orders) => setData({ orders, at: Date.now() }))
       .catch(() => setData({ orders: [], at: Date.now() }));
   }, [firebaseUser, loading]);
+
+  /**
+   * გაუქმებული ნაწილის ხელახლა შეძენა.
+   *
+   * ფასი ბაზიდან იკითხება, ანუ ის, რაც კალათაში დაემატება, ნამდვილი
+   * მიმდინარე ფასია. რაც ვეღარ დაემატა, ცალკე ითქმის: ჩუმად გამოტოვება
+   * ნიშნავდა, რომ მყიდველი კალათაში ნაკლებს იპოვიდა და ვერ გაიგებდა, რატომ.
+   */
+  async function buyAgain(orderId: string, part: CustomerOrder["parts"][number]) {
+    const key = partKey(orderId, part.sub.vendorId);
+    setBusyKey(key);
+    setNotice("");
+    try {
+      const result = await reorderItems(part.sub.items);
+      for (const item of result.items) {
+        addToCart(item, item.quantity);
+      }
+
+      const problems = [
+        ...result.unavailable.map((name) => `„${name}" აღარ იყიდება`),
+        ...result.outOfStock.map((name) => `„${name}" მარაგში აღარ არის`),
+      ];
+
+      if (result.items.length === 0) {
+        setNotice(
+          problems.join(". ") || "ამ შეკვეთის ნივთები ვეღარ მოიძებნა."
+        );
+      } else if (problems.length > 0) {
+        setNotice(
+          `${result.items.length} ნივთი კალათაშია. ${problems.join(". ")}.`
+        );
+      } else {
+        setNotice(`${result.items.length} ნივთი კალათაში დაემატა.`);
+      }
+    } catch {
+      setNotice("კალათაში დამატება ვერ მოხერხდა. სცადეთ ხელახლა.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
 
   /* მიზეზი სავალდებულოა: ადმინი მას რიგში კითხულობს და ვენდორსაც ის
      გადაეცემა. მიზეზის გარეშე მოთხოვნა ტელეფონის ზარად იქცევა. */
@@ -82,6 +127,7 @@ export default function CustomerOrdersPage() {
 
     const key = partKey(orderId, vendorId);
     setBusyKey(key);
+    setNotice("");
     try {
       await requestReturn(orderId, vendorId, reason.trim());
       setData((previous) =>
@@ -165,6 +211,17 @@ export default function CustomerOrdersPage() {
         ცალკეა. მიწოდების დასაზუსტებლად პირდაპირ მას დაუკავშირდით.
       </p>
 
+      {/* შედეგი სიის თავში და არა მწკრივთან: მყიდველი ღილაკის დაჭერის
+          შემდეგ კალათისკენ იყურება და არა უკან. */}
+      {notice && (
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Notice tone="info">{notice}</Notice>
+          <ButtonLink href="/cart" size="sm" variant="outline">
+            კალათის ნახვა
+          </ButtonLink>
+        </div>
+      )}
+
       <ul className="mt-8 flex flex-col gap-4">
         {orders.map((order) => {
           const payment = paymentMeta[order.paymentStatus];
@@ -233,6 +290,23 @@ export default function CustomerOrdersPage() {
                           <Phone size={14} />
                           {part.vendorPhone}
                         </a>
+                      )}
+
+                      {/* გაუქმებულზე მყიდველს გამოსავალი უნდა ჰქონდეს:
+                          თუ ნივთი ისევ იყიდება, კალათაში ერთი დაჭერით
+                          ბრუნდება, მიმდინარე ფასით. */}
+                      {part.sub.status === "cancelled" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-fit"
+                          disabled={busyKey === partKey(order.id, part.sub.vendorId)}
+                          onClick={() => buyAgain(order.id, part)}
+                        >
+                          {busyKey === partKey(order.id, part.sub.vendorId)
+                            ? "ვამოწმებ"
+                            : "ისევ შეძენა"}
+                        </Button>
                       )}
 
                       {/* დაბრუნება მხოლოდ ჩაბარებულზე და მხოლოდ ვადაში.

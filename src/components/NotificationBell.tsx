@@ -1,0 +1,138 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Bell } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+import {
+  getNotifications,
+  markAllRead,
+} from "@/services/notifications";
+import { formatDateTime } from "@/lib/format";
+import type { AppNotification } from "@/types";
+
+/**
+ * წაუკითხავების ზარი.
+ *
+ * მრიცხველი `profile.unreadNotifications`-იდან მოდის და არა ცალკე
+ * მოთხოვნიდან: პროფილს `AuthContext` ისედაც `onSnapshot`-ით უსმენს, ანუ
+ * ციფრი უკვე ღია არხით ჩამოდის, ცოცხლად ახლდება და გვერდის გახსნას
+ * არაფერს მატებს. თავად სია მხოლოდ ზარის დაჭერისას იკითხება.
+ */
+export default function NotificationBell() {
+  const { firebaseUser, profile, isSignedIn } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [notes, setNotes] = useState<AppNotification[] | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  const unread = profile?.unreadNotifications ?? 0;
+
+  // გარეთ დაჭერა ხურავს. კლავიატურისთვის Escape.
+  useEffect(() => {
+    if (!open) return;
+
+    function onPointer(event: MouseEvent) {
+      if (!boxRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (!isSignedIn || !firebaseUser) return null;
+
+  async function toggle() {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    if (!firebaseUser) return;
+
+    try {
+      const list = await getNotifications(firebaseUser.uid);
+      setNotes(list);
+      // გახსნა ნიშნავს „ვნახე": მრიცხველი ერთი ჩაწერით ნულდება
+      await markAllRead(firebaseUser.uid, list);
+    } catch {
+      setNotes([]);
+    }
+  }
+
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={unread > 0 ? `შეტყობინებები, ${unread} ახალი` : "შეტყობინებები"}
+        aria-expanded={open}
+        className="relative flex size-9 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+      >
+        <Bell size={18} />
+        {unread > 0 && (
+          <span className="tnum absolute -top-0.5 -right-0.5 flex min-w-4.5 items-center justify-center rounded-full bg-sale-600 px-1 text-[10px] font-semibold text-white">
+            {unread > 9 ? "9+" : unread}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg">
+          <p className="label-caps border-b border-gray-200 px-4 py-2.5 text-gray-500">
+            შეტყობინებები
+          </p>
+
+          {notes === null ? (
+            <p className="px-4 py-6 text-center text-sm text-gray-500">
+              იტვირთება
+            </p>
+          ) : notes.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-gray-500">
+              ჯერ არაფერია. აქ გამოჩნდება შეკვეთებისა და სტატუსების ამბები.
+            </p>
+          ) : (
+            <ul className="max-h-96 divide-y divide-gray-100 overflow-y-auto">
+              {notes.map((note) => {
+                const inner = (
+                  <>
+                    <p className="text-sm font-medium text-gray-900">
+                      {note.title}
+                    </p>
+                    <p className="mt-0.5 text-sm leading-relaxed text-gray-600">
+                      {note.body}
+                    </p>
+                    <p className="tnum mt-1 text-xs text-gray-400">
+                      {formatDateTime(note.createdAt)}
+                    </p>
+                  </>
+                );
+                return (
+                  <li key={note.id} className={note.read ? "" : "bg-secondary-50"}>
+                    {note.href ? (
+                      <Link
+                        href={note.href}
+                        onClick={() => setOpen(false)}
+                        className="block px-4 py-3 hover:bg-gray-50"
+                      >
+                        {inner}
+                      </Link>
+                    ) : (
+                      <div className="px-4 py-3">{inner}</div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

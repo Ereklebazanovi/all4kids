@@ -1,0 +1,99 @@
+import "server-only";
+
+import { FieldValue } from "firebase-admin/firestore";
+import { adminDb } from "@/lib/firebase/adminApp";
+import { COLLECTIONS } from "@/lib/firebase/collections";
+import type { NotificationType, User } from "@/types";
+
+export interface NotifyEntry {
+  /** ვის მიდის */
+  uid: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  href?: string;
+}
+
+/**
+ * შეტყობინებების ერთადერთი შესასვლელი.
+ *
+ * **არასდროს ვიძახებთ ფულის ტრანზაქციის შიგნით.** ჯერ commit, მერე
+ * შეტყობინება. მიზეზი მარტივია: შეტყობინების ჩავარდნამ გადახდა უკან არ უნდა
+ * დააბრუნოს. ამიტომ ეს ფუნქცია არასდროს აგდებს შეცდომას, მხოლოდ ჟურნალში
+ * წერს. გამომძახებელს `await`-იც კი არ სჭირდება, თუ პასუხს არ ელოდება.
+ *
+ * ორი ჩანაწერი კეთდება ერთ batch-ში: თავად შეტყობინება ქვეკოლექციაში და
+ * წაუკითხავების მრიცხველი `users/{uid}`-ზე. მრიცხველი დენორმალიზებულია
+ * განზრახ: პროფილს `AuthContext` ისედაც `onSnapshot`-ით უსმენს, ანუ ციფრი
+ * უკვე ღია არხით მოდის და პანელის გახსნა ახალ წაკითხვას არ ამატებს. თუ ის
+ * ცალკე დაითვლებოდა, ყოველი გვერდი ერთ აგრეგაციას მაინც გადაიხდიდა.
+ *
+ * მიმღები ჯერ მოწმდება, არსებობს თუ არა. სტუმრად ყიდვისას `users/{uid}`
+ * დოკუმენტი არ არსებობს, `set(merge)` კი მას შექმნიდა როლის გარეშე და
+ * პროფილი ნახევრად შევსებული გამოჩნდებოდა.
+ */
+export async function notify(entries: NotifyEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+
+  try {
+    const uids = [...new Set(entries.map((entry) => entry.uid))];
+    const snaps = await adminDb.getAll(
+      ...uids.map((uid) => adminDb.collection(COLLECTIONS.users).doc(uid))
+    );
+    const known = new Set(
+      snaps.filter((snap) => snap.exists).map((snap) => snap.id)
+    );
+
+    const batch = adminDb.batch();
+    const now = Date.now();
+    let written = 0;
+
+    for (const entry of entries) {
+      if (!known.has(entry.uid)) continue;
+
+      const userRef = adminDb.collection(COLLECTIONS.users).doc(entry.uid);
+      const noteRef = userRef.collection(COLLECTIONS.notifications).doc();
+
+      batch.set(noteRef, {
+        id: noteRef.id,
+        type: entry.type,
+        title: entry.title,
+        body: entry.body,
+        ...(entry.href ? { href: entry.href } : {}),
+        read: false,
+        createdAt: now,
+      });
+      batch.update(userRef, {
+        unreadNotifications: FieldValue.increment(1),
+        updatedAt: now,
+      });
+      written += 1;
+    }
+
+    if (written > 0) await batch.commit();
+  } catch (error) {
+    console.error("notify failed", error);
+  }
+}
+
+/**
+ * ადმინების uid-ები.
+ *
+ * ცალკე მოთხოვნა და არა დაკეშილი სია: ადმინისთვის განკუთვნილი მოვლენები
+ * იშვიათია (ვენდორის განაცხადი, დაბრუნების მოთხოვნა), ანუ ეს წაკითხვა დღეში
+ * რამდენჯერმე ხდება და არა ყოველ გვერდზე. ჭერი იმისთვისაა, რომ როლის
+ * შემთხვევითი მინიჭება მასობრივ ჩაწერად არ იქცეს.
+ */
+export async function adminUids(max = 5): Promise<string[]> {
+  try {
+    const snap = await adminDb
+      .collection(COLLECTIONS.users)
+      .where("role", "==", "superadmin" satisfies User["role"])
+      .limit(max)
+      .get();
+    return snap.docs.map((doc) => doc.id);
+  } catch (error) {
+    console.error("adminUids failed", error);
+    return [];
+  }
+}

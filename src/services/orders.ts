@@ -7,7 +7,6 @@ import {
   limit as fsLimit,
   orderBy,
   query,
-  updateDoc,
   where,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase/clientApp";
@@ -106,10 +105,19 @@ export async function requestCancel(
   vendorId: string,
   reason: string
 ): Promise<void> {
-  await updateDoc(
-    doc(db, COLLECTIONS.orders, orderId, COLLECTIONS.subOrders, vendorId),
-    { cancelRequested: true, cancelReason: reason, updatedAt: Date.now() }
-  );
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/vendor/orders/cancel-request", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ orderId, vendorId, reason }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "მოთხოვნა ვერ გაიგზავნა");
+  }
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   isReturnWindowOpen,
   nextFulfillmentStatus,
 } from "@/lib/order-status";
+import { adminUids, notify } from "@/lib/server/notify";
 import { TERMS_VERSION } from "@/content/legal/terms";
 import type {
   FulfillmentStatus,
@@ -510,7 +511,14 @@ export async function applyPaymentResult(
 ): Promise<void> {
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
 
+  /* შეტყობინებები ტრანზაქციის შემდეგ იგზავნება, ამიტომ საჭირო მონაცემი აქ
+     გროვდება. `=` და არა `push`: ტრანზაქცია შეიძლება ხელახლა გაეშვას და
+     დაგროვება დუბლიკატებს მოგვცემდა. */
+  let paidVendors: { vendorId: string; earnings: number }[] = [];
+
   await adminDb.runTransaction(async (tx) => {
+    paidVendors = [];
+
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists) throw new CheckoutError("შეკვეთა ვერ მოიძებნა");
 
@@ -559,6 +567,11 @@ export async function applyPaymentResult(
           pendingBalance: FieldValue.increment(sub.vendorEarnings),
           updatedAt: now,
         });
+
+        paidVendors.push({
+          vendorId: sub.vendorId,
+          earnings: sub.vendorEarnings,
+        });
       }
       return;
     }
@@ -572,6 +585,19 @@ export async function applyPaymentResult(
       );
     }
   });
+
+  /* ეს არის ერთადერთი შეტყობინება, რომელზეც ფული დგას: ვენდორმა შეკვეთა
+     წუთებში უნდა დაინახოს, თორემ მყიდველი უპასუხოდ რჩება. სწორედ ამიტომ
+     მიიღებს ის მოგვიანებით SMS-საც, დანარჩენები კი არა. */
+  await notify(
+    paidVendors.map(({ vendorId, earnings }) => ({
+      uid: vendorId,
+      type: "order.paid" as const,
+      title: "ახალი შეკვეთა",
+      body: `გადახდა დადასტურდა, თქვენი წილი ${earnings} ლარი. დაადასტურეთ და გააგზავნეთ.`,
+      href: "/vendor/orders",
+    }))
+  );
 }
 
 /**
@@ -677,13 +703,14 @@ export async function setSubOrderStatus(
   status: Exclude<FulfillmentStatus, "cancelled">,
   { asAdmin = false }: { asAdmin?: boolean } = {}
 ): Promise<void> {
-  const subRef = adminDb
-    .collection(COLLECTIONS.orders)
-    .doc(orderId)
-    .collection(COLLECTIONS.subOrders)
-    .doc(vendorId);
+  const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
+  const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
+
+  let customerUid: string | null = null;
 
   await adminDb.runTransaction(async (tx) => {
+    customerUid = null;
+
     const snap = await tx.get(subRef);
     if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
 
@@ -717,8 +744,37 @@ export async function setSubOrderStatus(
       }
     }
 
+    const orderSnap = await tx.get(orderRef);
+    customerUid = orderSnap.exists
+      ? ((orderSnap.data() as Order).customerUid ?? null)
+      : null;
+
     tx.update(subRef, update);
   });
+
+  /* მყიდველს არ უნდა უწევდეს გვერდის ხელახლა გახსნა იმის გასაგებად, რომ
+     ამანათი გზაშია. ეს შეტყობინება ინფორმაციულია და არა სამოქმედო, ანუ
+     უფასო არხებით მიდის. */
+  if (customerUid) {
+    const said: Record<typeof status, string> = {
+      new: "შეკვეთა მიღებულია",
+      confirmed: "გამყიდველმა შეკვეთა დაადასტურა",
+      shipped: "შეკვეთა გზაშია",
+      delivered: "შეკვეთა ჩაბარებულად მოინიშნა",
+    };
+    await notify([
+      {
+        uid: customerUid,
+        type: "order.status",
+        title: said[status],
+        body:
+          status === "delivered"
+            ? "თუ რამე არ მოგერგოთ, დაბრუნება 14 დღის განმავლობაში შეგიძლიათ."
+            : "დეტალები თქვენს შეკვეთებშია.",
+        href: "/orders",
+      },
+    ]);
+  }
 }
 
 /**
@@ -784,6 +840,83 @@ export async function requestReturn(
       updatedAt: now,
     });
   });
+
+  /* ადმინიც და ვენდორიც. ადმინი ატარებს, ვენდორი კი ნივთს ელოდება: თუ ის
+     ამას ვერ იგებს, ბალანსი მოგვიანებით ახსნის გარეშე შემცირდება. */
+  await notify([
+    ...(await adminUids()).map((uid) => ({
+      uid,
+      type: "order.returnRequested" as const,
+      title: "დაბრუნების მოთხოვნა",
+      body: `მყიდველმა დაბრუნება მოითხოვა: ${reason}`,
+      href: "/admin/orders",
+    })),
+    {
+      uid: vendorId,
+      type: "order.returnRequested" as const,
+      title: "მყიდველი ნივთს აბრუნებს",
+      body: `მიზეზი: ${reason}. დაელოდეთ ნივთის დაბრუნებას.`,
+      href: "/vendor/orders",
+    },
+  ]);
+}
+
+/**
+ * ვენდორის გაუქმების მოთხოვნა.
+ *
+ * ადრე ეს კლიენტიდან პირდაპირ Firestore-ში იწერებოდა და წესები მხოლოდ სამ
+ * ველს უშვებდნენ. ახლა API-ზე გადის იმავე მიზეზით, რის გამოც დაბრუნება:
+ * მოთხოვნა ადმინს უნდა შეატყობინოს, კლიენტს კი სხვისი შეტყობინების ჩაწერის
+ * უფლება არ აქვს და არც უნდა ჰქონდეს.
+ */
+export async function requestCancelBySeller(
+  orderId: string,
+  vendorId: string,
+  reason: string
+): Promise<void> {
+  const subRef = adminDb
+    .collection(COLLECTIONS.orders)
+    .doc(orderId)
+    .collection(COLLECTIONS.subOrders)
+    .doc(vendorId);
+
+  let vendorName = "";
+
+  await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(subRef);
+    if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
+
+    const sub = snap.data() as SubOrder;
+    if (sub.status === "cancelled") {
+      throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
+    }
+    if (sub.cancelRequested) {
+      throw new CancelError("მოთხოვნა უკვე გაგზავნილია და ადმინის რიგში დგას");
+    }
+
+    const vendorSnap = await tx.get(
+      adminDb.collection(COLLECTIONS.vendors).doc(vendorId)
+    );
+    vendorName = vendorSnap.exists
+      ? ((vendorSnap.data() as Vendor).businessName ?? "")
+      : "";
+
+    tx.update(subRef, {
+      cancelRequested: true,
+      cancelReason: reason,
+      updatedAt: Date.now(),
+    });
+  });
+
+  await notify(
+    (await adminUids()).map((uid) => ({
+      uid,
+      type: "order.cancelRequested" as const,
+      title: "გაუქმების მოთხოვნა",
+      body: `${vendorName || "ვენდორი"}: ${reason}`,
+      href: "/admin/orders",
+    }))
+  );
 }
 
 /**
@@ -805,7 +938,11 @@ export async function cancelSubOrder(
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
 
+  let cancelled: { customerUid: string; refund: number } | null = null;
+
   await adminDb.runTransaction(async (tx) => {
+    cancelled = null;
+
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists) throw new CancelError("შეკვეთა ვერ მოიძებნა");
 
@@ -870,5 +1007,35 @@ export async function cancelSubOrder(
     } else {
       tx.update(orderRef, { updatedAt: now });
     }
+
+    cancelled = {
+      customerUid: order.customerUid,
+      refund: sub.itemsTotal + sub.deliveryFee,
+    };
   });
+
+  /* ორივე მხარეს ეუბნება, რაც მოხდა. მყიდველისთვის ეს ფულის ამბავია, ანუ
+     თანხაც წერია: „გაუქმდა" და „დაგიბრუნდებათ 105 ლარი" ერთი და იგივე
+     წინადადება არ არის. */
+  if (cancelled) {
+    const { customerUid, refund } = cancelled;
+    await notify([
+      {
+        uid: customerUid,
+        type: "order.cancelled",
+        title: "შეკვეთის ნაწილი გაუქმდა",
+        body: `${refund} ლარი უკან დაგიბრუნდებათ იმ ბარათზე, საიდანაც გადაიხადეთ.`,
+        href: "/orders",
+      },
+      {
+        uid: vendorId,
+        type: "order.cancelled",
+        title: "შეკვეთა გაუქმდა",
+        body: reason
+          ? `მიზეზი: ${reason}. მარაგი დაბრუნდა, ბალანსი შესწორდა.`
+          : "მარაგი დაბრუნდა, ბალანსი შესწორდა.",
+        href: "/vendor/orders",
+      },
+    ]);
+  }
 }

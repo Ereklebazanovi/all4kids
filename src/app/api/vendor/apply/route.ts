@@ -5,6 +5,7 @@ import {
   VendorApplicationError,
   type VendorApplicationInput,
 } from "@/lib/server/vendors";
+import { adminUids, notify } from "@/lib/server/notify";
 
 /**
  * ვენდორის განაცხადი.
@@ -23,6 +24,20 @@ export async function POST(request: Request) {
 
   try {
     await createVendorApplication(uid, body);
+
+    /* ადმინს განაცხადი პანელის გახსნამდე უნდა დაუდგეს რიგში. დამტკიცების
+       ლოდინი ვენდორისთვის პირველი შთაბეჭდილებაა და ის დღეებით არ უნდა
+       გაიწელოს მხოლოდ იმიტომ, რომ არავინ შეამოწმა. */
+    await notify(
+      (await adminUids()).map((adminUid) => ({
+        uid: adminUid,
+        type: "vendor.applied" as const,
+        title: "ახალი ვენდორის განაცხადი",
+        body: `${body.businessName?.trim() || "სახელის გარეშე"} ელოდება დამტკიცებას.`,
+        href: "/admin/vendors",
+      }))
+    );
+
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (error instanceof VendorApplicationError) {

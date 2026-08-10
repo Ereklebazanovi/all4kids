@@ -17,6 +17,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { logout } from "@/services/auth";
 import CartIndicator from "@/components/CartIndicator";
+import NotificationBell from "@/components/NotificationBell";
 import CatalogMenu from "@/components/CatalogMenu";
 import SearchBar from "@/components/SearchBar";
 import Logo from "@/components/Logo";
@@ -135,6 +136,11 @@ export default function Header() {
               )}
 
               <CartIndicator />
+
+              {/* ზარი კალათის გვერდით: ორივე „რა მოხდა ჩემთან" ტიპისაა.
+                  სტუმარს არ ეჩვენება, რადგან მისთვის ჩაწერილი შეტყობინება
+                  არსად ინახება (`users/{uid}` მას არ აქვს). */}
+              <NotificationBell />
 
               {loading ? (
                 <div className="h-9 w-20 animate-pulse rounded-md bg-gray-200/70" />

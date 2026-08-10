@@ -16,6 +16,7 @@
  *   9. დაბრუნება უკვე გატარებულ შეკვეთაზე: დავალიანება და მისი ჩამოჭრა
  *  10. ეტაპების რიგი: ვენდორი „ახლიდან" პირდაპირ „მიწოდებულზე" ვერ ხტება
  *  11. მყიდველის დაბრუნება: ვადა ორივე კიდეზე, მოთხოვნა, რიგი, გატარება
+ *  12. შეტყობინებები: ვის რა მიდის, მრიცხველი, და რომ ფულს არ აფერხებს
  *
  * გაშვება (dev სერვერი უნდა მუშაობდეს):
  *   npm run dev
@@ -30,7 +31,7 @@
  */
 
 import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
@@ -262,6 +263,10 @@ async function setup() {
     customerToken: await idTokenFor(customer.uid),
     adminToken: await idTokenFor(admin.uid),
     vendorId: vendorUser.uid,
+    /* uid-ები შეტყობინებებისთვის: ისინი `users/{uid}/notifications`-ში
+       იწერება, ანუ ტოკენი აქ არ კმარა. */
+    customerUid: customer.uid,
+    adminUid: admin.uid,
   };
 }
 
@@ -296,6 +301,43 @@ async function deleteSubcollection(ref, name) {
 }
 
 /** ყველა `[e2e]` ჩანაწერის წაშლა, მიუხედავად იმისა, რომელმა გაშვებამ დატოვა */
+/**
+ * სატესტო შეტყობინებები ნამდვილი ადმინის ფოსტიდან.
+ *
+ * ეს არ არის ზედმეტი სიფრთხილე: `adminUids()` ნამდვილ superadmin-ებს პოულობს,
+ * ანუ ტესტის შექმნილი გაუქმებისა და დაბრუნების მოთხოვნები რეალურ ანგარიშს
+ * მიდის. სხვა ნარჩენებისგან განსხვავებით ეს დოკუმენტები ჩვენს სატესტო
+ * მომხმარებლებთან არ წევს და მათთან ერთად არ იშლება.
+ */
+async function sweepAdminNotifications() {
+  const admins = await db
+    .collection("users")
+    .where("role", "==", "superadmin")
+    .limit(5)
+    .get();
+
+  let removed = 0;
+  for (const admin of admins.docs) {
+    const notes = await admin.ref
+      .collection("notifications")
+      .orderBy("createdAt", "desc")
+      .limit(100)
+      .get();
+
+    for (const note of notes.docs) {
+      if (!String(note.data().body ?? "").includes(TAG)) continue;
+      await note.ref.delete();
+      if (note.data().read === false) {
+        await admin.ref.update({
+          unreadNotifications: FieldValue.increment(-1),
+        });
+      }
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
 async function sweep(title) {
   const orders = await taggedDocs("orders", "customerName");
   for (const doc of orders) {
@@ -313,7 +355,11 @@ async function sweep(title) {
   }
 
   const users = await taggedDocs("users", "displayName");
-  for (const doc of users) await doc.ref.delete();
+  for (const doc of users) {
+    // ქვეკოლექცია მშობელთან ერთად არ იშლება: Firestore-ს ეს არ შეუძლია
+    await deleteSubcollection(doc.ref, "notifications");
+    await doc.ref.delete();
+  }
 
   /* Authentication-ის ანგარიშები ცალკე ცხოვრობს: `users` დოკუმენტის წაშლა
      მათ არ ეხება. მიტოვებული ანგარიში პაროლით შესვლის უფლებას ინარჩუნებს,
@@ -332,12 +378,15 @@ async function sweep(title) {
   } while (pageToken);
   for (const uid of staleAccounts) await auth.deleteUser(uid).catch(() => {});
 
+  const notes = await sweepAdminNotifications();
+
   const total =
     orders.length +
     products.length +
     vendors.length +
     users.length +
-    staleAccounts.length;
+    staleAccounts.length +
+    notes;
 
   if (total === 0) {
     console.log(`\n${title}: სუფთაა`);
@@ -346,7 +395,7 @@ async function sweep(title) {
   console.log(
     `\n${title}: ${orders.length} შეკვეთა, ${products.length} პროდუქტი, ` +
       `${vendors.length} ვენდორი, ${users.length} მომხმარებელი, ` +
-      `${staleAccounts.length} ანგარიში`
+      `${staleAccounts.length} ანგარიში, ${notes} შეტყობინება`
   );
 }
 
@@ -457,13 +506,17 @@ async function scenarioCancel({ customerToken, adminToken, vendorId }) {
     true
   );
 
-  // ვენდორი მოთხოვნას ტოვებს
-  await db
-    .collection("orders")
-    .doc(data.orderId)
-    .collection("subOrders")
-    .doc(vendorId)
-    .update({ cancelRequested: true, cancelReason: `${TAG} ნივთი აღარ არის` });
+  // ვენდორი მოთხოვნას ტოვებს. API-ზე გადის, რომ ადმინს შეტყობინება დარჩეს.
+  const vendorAsks = await api("/api/vendor/orders/cancel-request", {
+    token: await idTokenFor(vendorId),
+    method: "POST",
+    body: {
+      orderId: data.orderId,
+      vendorId,
+      reason: `${TAG} ნივთი აღარ არის`,
+    },
+  });
+  check("ვენდორმა გაუქმება მოითხოვა", vendorAsks.status, 200);
 
   const queue = await api("/api/admin/orders/cancellations", {
     token: adminToken,
@@ -1005,6 +1058,99 @@ async function scenarioReturn({ customerToken, adminToken, vendorId }) {
   check("სხვისი შეკვეთის დაბრუნება არ გადის", stranger.status, 409);
 }
 
+/**
+ * შეტყობინებები: ვის რა მიუვიდა და მრიცხველი სწორად იზრდება თუ არა.
+ *
+ * მთავარი, რასაც აქ ვამოწმებ, არის ის, რომ შეტყობინება ფულს არ აფერხებს:
+ * ის ტრანზაქციის შემდეგ იწერება, ანუ გადახდა და გაუქმება ისედაც გადის.
+ * ამიტომ ყოველ ნაბიჯზე ჯერ ფულის შედეგი მოწმდება და მერე შეტყობინება.
+ */
+async function scenarioNotifications({
+  customerToken,
+  adminToken,
+  vendorId,
+  customerUid,
+  adminUid,
+}) {
+  console.log("\n11. შეტყობინებები");
+
+  const inbox = async (uid) => {
+    const snap = await db
+      .collection("users")
+      .doc(uid)
+      .collection("notifications")
+      .orderBy("createdAt", "desc")
+      .limit(20)
+      .get();
+    return snap.docs.map((d) => d.data());
+  };
+  const unread = async (uid) =>
+    (await db.collection("users").doc(uid).get()).data()?.unreadNotifications ?? 0;
+
+  const before = await unread(vendorId);
+
+  const productId = await makeProduct(vendorId, { stock: 2, price: 40 });
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+
+  // გადაუხდელ შეკვეთაზე ვენდორს შეტყობინება არ ეკუთვნის
+  check(
+    "გადახდამდე ვენდორს არაფერი მისვლია",
+    (await unread(vendorId)) - before,
+    0
+  );
+
+  await pay(customerToken, data.orderId, true);
+
+  const vendorNotes = await inbox(vendorId);
+  check("ვენდორს ახალი შეკვეთა შეატყობინა", vendorNotes[0]?.type, "order.paid");
+  check("შეტყობინებას ბმული აქვს", vendorNotes[0]?.href, "/vendor/orders");
+  check("წაუკითხავების მრიცხველი გაიზარდა", (await unread(vendorId)) - before, 1);
+  check("წაუკითხავად იწერება", vendorNotes[0]?.read, false);
+
+  const vendorToken = await idTokenFor(vendorId);
+  await api("/api/vendor/orders/status", {
+    token: vendorToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, status: "confirmed" },
+  });
+
+  const customerNotes = await inbox(customerUid);
+  check("მყიდველს სტატუსი შეატყობინა", customerNotes[0]?.type, "order.status");
+  check(
+    "ტექსტი მზა სახითაა და არა შაბლონად",
+    customerNotes[0]?.title,
+    "გამყიდველმა შეკვეთა დაადასტურა"
+  );
+
+  // ვენდორის გაუქმების მოთხოვნა ადმინს უნდა მისცეს ჩანაწერი
+  const adminBefore = (await inbox(adminUid)).length;
+  await api("/api/vendor/orders/cancel-request", {
+    token: vendorToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, reason: `${TAG} მარაგი გათავდა` },
+  });
+  const adminNotes = await inbox(adminUid);
+  check("ადმინს გაუქმების მოთხოვნა მისვლია", adminNotes.length > adminBefore, true);
+  check("ტიპი სწორია", adminNotes[0]?.type, "order.cancelRequested");
+
+  // გატარებისას ორივე მხარეს ეუბნება
+  const done = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId },
+  });
+  check("გაუქმება გატარდა", done.status, 200);
+  check("მარაგი დაბრუნდა", (await readProduct(productId)).stock, 2);
+
+  const afterCancel = await inbox(customerUid);
+  check("მყიდველს გაუქმება შეატყობინა", afterCancel[0]?.type, "order.cancelled");
+  check(
+    "თანხა ტექსტში წერია",
+    afterCancel[0]?.body.includes("45"),
+    true
+  );
+}
+
 /* ---------- გაშვება ---------- */
 
 async function main() {
@@ -1034,6 +1180,7 @@ async function main() {
   await scenarioPayout(context);
   await scenarioPayoutDebt(context);
   await scenarioReturn(context);
+  await scenarioNotifications(context);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

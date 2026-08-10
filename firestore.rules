@@ -43,6 +43,23 @@ service cloud.firestore {
       allow update: if isAdmin()
         || (isSelf(uid) && request.resource.data.role == resource.data.role);
       allow delete: if isAdmin();
+
+      /* შეტყობინებები.
+
+         ქვეკოლექცია და არა ცალკე კოლექცია `uid` ველით: წესი ერთი სტრიქონია,
+         სიას კომპოზიციური ინდექსი არ სჭირდება და მომხმარებლის წაშლისას
+         შეტყობინებებიც მასთან ერთად მიდის.
+
+         ჩაწერა მხოლოდ სერვერიდან (Admin SDK წესებს გვერდს უვლის). კლიენტს
+         მხოლოდ წაკითხულად მონიშვნა შეუძლია და მხოლოდ თავისაზე: სხვისთვის
+         შეტყობინების შექმნა ნიშნავდა, რომ ნებისმიერ მომხმარებელს ნებისმიერი
+         ტექსტის გაგზავნა შეეძლებოდა ჩვენი სახელით. */
+      match /notifications/{noteId} {
+        allow read: if isSelf(uid);
+        allow update: if isSelf(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+        allow create, delete: if false;
+      }
     }
 
     // ---------- ვენდორები ----------
@@ -198,12 +215,12 @@ service cloud.firestore {
            თანხის მომწიფება (`deliveredAt`, `payoutEligibleAt`). კლიენტს რომ
            ეს ველები დაეწერა, ვენდორი თარიღს უკან გადასწევდა და ფულს ვადაზე
            ადრე მიიღებდა. სტატუსი ახლა `/api/vendor/orders/status`-ზე გადის. */
-        allow update: if isAdmin()
-          || (isSignedIn()
-            && resource.data.vendorId == request.auth.uid
-            && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['updatedAt', 'cancelRequested', 'cancelReason'])
-            && request.resource.data.status == resource.data.status);
+        /* ვენდორის გაუქმების მოთხოვნაც API-ზე გადავიდა
+           (`/api/vendor/orders/cancel-request`), ანუ კლიენტიდან ქვე-შეკვეთაში
+           აღარაფერი იწერება. მიზეზი შეტყობინებაა: მოთხოვნამ ადმინს ჩანაწერი
+           უნდა დაუტოვოს, სხვისი შეტყობინების ჩაწერა კი ბრაუზერს არ შეუძლია
+           და არც უნდა შეეძლოს. */
+        allow update: if isAdmin();
         allow create, delete: if false;
       }
     }

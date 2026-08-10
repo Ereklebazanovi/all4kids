@@ -347,6 +347,73 @@ try {
     check(`სია ფილტრით: ${String(error.message).slice(0, 90)}`, false);
   }
 
+  /* შეტყობინებები: მფლობელი კითხულობს და წაკითხულად ნიშნავს, სხვისას ვერც
+     ხედავს და ვერც ქმნის. ბოლო ორი მნიშვნელოვანია: შექმნის უფლება იმას
+     ნიშნავდა, რომ ნებისმიერს ჩვენი სახელით ნებისმიერი ტექსტის გაგზავნა
+     შეეძლებოდა. */
+  console.log("--- შეტყობინებები ---");
+
+  const noteRef = db
+    .collection("users")
+    .doc(customer.uid)
+    .collection("notifications")
+    .doc();
+  await noteRef.set({
+    id: noteRef.id,
+    type: "order.status",
+    title: `${TAG} სატესტო`,
+    body: "სატესტო შეტყობინება",
+    read: false,
+    createdAt: stamp,
+  });
+
+  await signInWithCustomToken(
+    getClientAuth(clientApp),
+    await auth.createCustomToken(customer.uid)
+  );
+
+  try {
+    const mine = await getDocs(
+      clientCollection(clientDb, "users", customer.uid, "notifications")
+    );
+    check(`თავისი შეტყობინებები იკითხება (${mine.size})`, mine.size === 1);
+  } catch (error) {
+    check(`თავისი შეტყობინებები: ${String(error.message).slice(0, 90)}`, false);
+  }
+
+  const { updateDoc: clientUpdate, setDoc: clientSet } = await import(
+    "firebase/firestore"
+  );
+
+  try {
+    await clientUpdate(
+      clientDoc(clientDb, "users", customer.uid, "notifications", noteRef.id),
+      { read: true }
+    );
+    check("წაკითხულად მონიშვნა გადის", true);
+  } catch (error) {
+    check(`წაკითხულად მონიშვნა: ${String(error.message).slice(0, 90)}`, false);
+  }
+
+  try {
+    await clientSet(
+      clientDoc(clientDb, "users", customer.uid, "notifications", "forged"),
+      { title: "ყალბი", body: "ყალბი", read: false, createdAt: stamp }
+    );
+    check("შეტყობინების შექმნა აიკრძალა", false, "გაიარა, არ უნდა გაევლო");
+  } catch {
+    check("შეტყობინების შექმნა აიკრძალა", true);
+  }
+
+  try {
+    await getDocs(
+      clientCollection(clientDb, "users", vendorUser.uid, "notifications")
+    );
+    check("სხვისი შეტყობინებები დაიკეტა", false, "გაიარა, არ უნდა გაევლო");
+  } catch {
+    check("სხვისი შეტყობინებები დაიკეტა", true);
+  }
+
   console.log("--- მყიდველი ---");
 
   const customerParent = await readAs(customerToken, `orders/${orderRef.id}`);
@@ -376,6 +443,13 @@ try {
     await db.collection("vendors").doc(vendorId).delete();
   }
   for (const uid of created.users) {
+    // ქვეკოლექცია მშობელთან ერთად არ იშლება
+    const notes = await db
+      .collection("users")
+      .doc(uid)
+      .collection("notifications")
+      .get();
+    for (const note of notes.docs) await note.ref.delete();
     await db.collection("users").doc(uid).delete();
     await auth.deleteUser(uid).catch(() => {});
   }

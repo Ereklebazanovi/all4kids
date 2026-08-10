@@ -10,10 +10,9 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase/clientApp";
+import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
-import { rememberBrand } from "@/services/catalog-facets";
 import type {
   ModerationStatus,
   Product,
@@ -161,21 +160,32 @@ export async function getPendingProducts(): Promise<Product[]> {
  * დამტკიცებაზე ან სკრიპტით დაბრუნდება. საპირისპირო რიგი პროდუქტს
  * მოდერაციაში დატოვებდა უცნობი მიზეზით.
  */
-export async function approveProduct(product: Product): Promise<void> {
-  await updateDoc(doc(db, COLLECTIONS.products, product.id), {
-    status: "approved",
-    updatedAt: Date.now(),
+async function moderate(
+  productId: string,
+  action: "approve" | "reject",
+  reason?: string
+): Promise<void> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/admin/products/moderate", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ productId, action, reason }),
   });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
+  }
+}
 
-  await rememberBrand(product.brand, product.parentCategoryId);
+export async function approveProduct(product: Product): Promise<void> {
+  await moderate(product.id, "approve");
 }
 
 export async function rejectProduct(productId: string, reason: string): Promise<void> {
-  await updateDoc(doc(db, COLLECTIONS.products, productId), {
-    status: "rejected",
-    rejectionReason: reason,
-    updatedAt: Date.now(),
-  });
+  await moderate(productId, "reject", reason);
 }
 
 /**

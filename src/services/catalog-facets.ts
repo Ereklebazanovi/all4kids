@@ -1,6 +1,6 @@
-import { arrayUnion, doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
-import { COLLECTIONS } from "@/lib/firebase/collections";
+import { CATALOG_FACETS_DOC, COLLECTIONS } from "@/lib/firebase/collections";
 
 /* ==========================================================================
    კატალოგის ფასეტები: ბრენდების სია.
@@ -25,43 +25,14 @@ import { COLLECTIONS } from "@/lib/firebase/collections";
    რომლის გამოც ბრენდები განყოფილებებზე დავაჯგუფეთ.
    ========================================================================== */
 
-/** `settings/{id}`, საიდანაც კატალოგი ფასეტებს კითხულობს */
-export const CATALOG_FACETS_DOC = "catalogFacets";
-
 /**
- * ბრენდის დამატება ფილტრის სიაში.
+ * ბრენდის ჩაწერა ფილტრის სიაში **სერვერზეა**:
+ * `moderateProduct` (`src/lib/server/products.ts`).
  *
- * `arrayUnion` განზრახაა: ორი ადმინი ერთდროულად რომ ამტკიცებდეს, ჩაწერა
- * ერთმანეთს არ გადააფარებს და დუბლიკატიც არ ჩნდება. მთელი სიის წაკითხვა და
- * უკან ჩაწერა სწორედ ამას გააკეთებდა.
- *
- * `setDoc(merge)` და არა `updateDoc`: სუფთა ბაზაზე ეს დოკუმენტი ჯერ არ
- * არსებობს და `updateDoc` NOT_FOUND-ით ჩავარდებოდა. ერთადერთი დათმობა ისაა,
- * რომ `brandsByParent` ბუდით იწერება და არა წერტილიანი გზით: `setDoc`
- * წერტილს ველის სახელის ნაწილად კითხულობს და არა ჩაშლილ გზად.
- *
- * ცარიელი ბრენდი გამოტოვდება: ვენდორების ნაწილი ბრენდს არ წერს და ცარიელი
- * სტრიქონი ფილტრში უსახელო ვარიანტად გამოჩნდებოდა.
+ * აქ ის აღარ არის, რადგან მოდერაცია API-ზე გადავიდა. ერთი ჩამწერი ჯობია
+ * ორს: ბრაუზერიდან `settings/*`-ის ჩაწერა ისედაც მხოლოდ ადმინს შეეძლო, ანუ
+ * ეს ფუნქცია სხვისთვის ისედაც არასდროს მუშაობდა.
  */
-export async function rememberBrand(
-  brand: string | undefined,
-  parentCategoryId: string | null | undefined
-): Promise<void> {
-  const clean = brand?.trim();
-  if (!clean) return;
-
-  await setDoc(
-    doc(db, COLLECTIONS.settings, CATALOG_FACETS_DOC),
-    {
-      brands: arrayUnion(clean),
-      ...(parentCategoryId
-        ? { brandsByParent: { [parentCategoryId]: arrayUnion(clean) } }
-        : {}),
-      updatedAt: Date.now(),
-    },
-    { merge: true }
-  );
-}
 
 /**
  * უკვე ცნობილი ბრენდები.

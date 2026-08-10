@@ -38,6 +38,15 @@ const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 const API_KEY = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
 const TAG = "[e2e]";
 
+/**
+ * სატესტო ბრენდი.
+ *
+ * ცალკე მუდმივია, რადგან ის ერთადერთი კვალია, რომელიც ნამდვილ
+ * `settings/catalogFacets` დოკუმენტში რჩება: დამტკიცება ბრენდს ფილტრის
+ * სიაში წერს. სასუფთავებელი მას `arrayRemove`-ით შლის.
+ */
+const BRAND_TAG = "[e2e] ბრენდი";
+
 if (!API_KEY) {
   console.error("NEXT_PUBLIC_FIREBASE_API_KEY აკლია. გაუშვი --env-file=.env.local");
   process.exit(1);
@@ -140,7 +149,10 @@ async function makeVendor({
   return user.uid;
 }
 
-async function makeProduct(vendorId, { stock, price = 10 }) {
+async function makeProduct(
+  vendorId,
+  { stock, price = 10, status = "approved", brand = "" }
+) {
   const now = Date.now();
   const ref = await db.collection("products").add({
     vendorId,
@@ -157,9 +169,9 @@ async function makeProduct(vendorId, { stock, price = 10 }) {
     inStock: stock > 0,
     ageGroups: ["3-6"],
     gender: "unisex",
-    brand: "",
+    brand,
     tags: [],
-    status: "approved",
+    status,
     ratingAvg: 0,
     ratingCount: 0,
     createdAt: now,
@@ -338,6 +350,25 @@ async function sweepAdminNotifications() {
   return removed;
 }
 
+/**
+ * სატესტო ბრენდი ფილტრის სიიდან.
+ *
+ * `settings/catalogFacets` ნამდვილი დოკუმენტია და სატესტო მონაცემებთან ერთად
+ * არ იშლება. დამტკიცების შემოწმება მას ბრენდს უწერს, ანუ გასუფთავების
+ * გარეშე ფილტრში „[e2e] ბრენდი" გამოჩნდებოდა და ნულოვან შედეგს დააბრუნებდა.
+ */
+async function sweepTestBrand() {
+  const ref = db.collection("settings").doc("catalogFacets");
+  const snap = await ref.get();
+  if (!snap.exists) return 0;
+
+  const brands = snap.data()?.brands ?? [];
+  if (!brands.includes(BRAND_TAG)) return 0;
+
+  await ref.update({ brands: FieldValue.arrayRemove(BRAND_TAG) });
+  return 1;
+}
+
 async function sweep(title) {
   const orders = await taggedDocs("orders", "customerName");
   for (const doc of orders) {
@@ -379,6 +410,7 @@ async function sweep(title) {
   for (const uid of staleAccounts) await auth.deleteUser(uid).catch(() => {});
 
   const notes = await sweepAdminNotifications();
+  const brands = await sweepTestBrand();
 
   const total =
     orders.length +
@@ -386,7 +418,8 @@ async function sweep(title) {
     vendors.length +
     users.length +
     staleAccounts.length +
-    notes;
+    notes +
+    brands;
 
   if (total === 0) {
     console.log(`\n${title}: სუფთაა`);
@@ -395,7 +428,8 @@ async function sweep(title) {
   console.log(
     `\n${title}: ${orders.length} შეკვეთა, ${products.length} პროდუქტი, ` +
       `${vendors.length} ვენდორი, ${users.length} მომხმარებელი, ` +
-      `${staleAccounts.length} ანგარიში, ${notes} შეტყობინება`
+      `${staleAccounts.length} ანგარიში, ${notes} შეტყობინება, ` +
+      `${brands} ბრენდი`
   );
 }
 
@@ -1147,6 +1181,57 @@ async function scenarioNotifications({
   check(
     "თანხა ტექსტში წერია",
     afterCancel[0]?.body.includes("45"),
+    true
+  );
+
+  /* მოდერაცია. ვენდორი აქამდე ვერ იგებდა, დაუმტკიცდა თუ უარი უთხრეს, და
+     უარის მიზეზი მხოლოდ მაშინ უჩნდებოდა თვალში, თუ პანელში თავისით
+     შევიდოდა. */
+  const pending = await makeProduct(vendorId, {
+    stock: 1,
+    status: "pending",
+    brand: BRAND_TAG,
+  });
+
+  const approved = await api("/api/admin/products/moderate", {
+    token: adminToken,
+    method: "POST",
+    body: { productId: pending, action: "approve" },
+  });
+  check("ადმინმა პროდუქტი დაამტკიცა", approved.status, 200);
+  check("სტატუსი შეიცვალა", (await readProduct(pending)).status, "approved");
+
+  const afterApprove = await inbox(vendorId);
+  check("ვენდორს დამტკიცება შეატყობინა", afterApprove[0]?.type, "product.approved");
+
+  // ბრენდი ფილტრის სიაში სერვერიდან უნდა ჩაიწეროს
+  const facets = (
+    await db.collection("settings").doc("catalogFacets").get()
+  ).data();
+  check(
+    "ბრენდი ფილტრის სიაში ჩაიწერა",
+    (facets?.brands ?? []).includes(BRAND_TAG),
+    true
+  );
+
+  const rejected = await makeProduct(vendorId, { stock: 1, status: "pending" });
+  const noReason = await api("/api/admin/products/moderate", {
+    token: adminToken,
+    method: "POST",
+    body: { productId: rejected, action: "reject" },
+  });
+  check("უარი მიზეზის გარეშე არ გადის", noReason.status, 400);
+
+  await api("/api/admin/products/moderate", {
+    token: adminToken,
+    method: "POST",
+    body: { productId: rejected, action: "reject", reason: `${TAG} ფოტო აკლია` },
+  });
+  const afterReject = await inbox(vendorId);
+  check("ვენდორს უარი შეატყობინა", afterReject[0]?.type, "product.rejected");
+  check(
+    "მიზეზი შეტყობინებაშივე წერია",
+    afterReject[0]?.body.includes("ფოტო აკლია"),
     true
   );
 }

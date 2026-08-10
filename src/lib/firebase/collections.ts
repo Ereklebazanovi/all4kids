@@ -16,3 +16,12 @@ export const COLLECTIONS = {
   blogPosts: "blogPosts",
   settings: "settings",
 } as const;
+
+/**
+ * `settings/{id}`, საიდანაც კატალოგი ფასეტებს კითხულობს.
+ *
+ * აქ წერია და არა `services/catalog-facets.ts`-ში, სადაც თავიდან იყო: ამ
+ * მუდმივს სერვერული მოდერაციაც კითხულობს, ხოლო კლიენტის სერვისის იმპორტი
+ * სერვერზე თან წაიყოლებდა ბრაუზერის Firebase-ს.
+ */
+export const CATALOG_FACETS_DOC = "catalogFacets";

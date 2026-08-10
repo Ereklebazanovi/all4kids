@@ -10,7 +10,9 @@ export type NotificationType =
   | "order.cancelled"
   | "order.cancelRequested"
   | "order.returnRequested"
-  | "vendor.applied";
+  | "vendor.applied"
+  | "product.approved"
+  | "product.rejected";
 
 /**
  * Firestore: users/{uid}/notifications/{id}

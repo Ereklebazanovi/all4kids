@@ -8,13 +8,11 @@ import {
   query,
   updateDoc,
   where,
-  writeBatch,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
 import type {
-  ModerationStatus,
   Product,
   Vendor,
   VendorStatus,
@@ -54,33 +52,25 @@ export async function getAllVendors(): Promise<Vendor[]> {
    ემატებოდა. მყიდველი მშვიდად ავსებდა კალათას და მხოლოდ ბოლო ღილაკზე იღებდა
    „ერთ-ერთი გამყიდველი დროებით მიუწვდომელია", ისე რომ ვერ ხვდებოდა, რომელი.
 
-   Firestore-ის ჩაწერის ჭერი 500-ია, ამიტომ პარტიები ინაწილება. */
-const BATCH_LIMIT = 450;
-
-/** პროდუქტების სტატუსის ჯგუფური შეცვლა, ჭერზე გაყოფით */
-async function moveProducts(
+   ორივე ახლა სერვერზეა (`src/lib/server/vendors.ts`): დამტკიცება ვენდორს
+   შეტყობინებას უტოვებს, ეს კი კლიენტიდან შეუძლებელია. */
+async function callVendorStatus(
   vendorId: string,
-  from: ModerationStatus,
-  to: ModerationStatus
+  status: VendorStatus,
+  reason?: string
 ): Promise<number> {
-  const snap = await getDocs(
-    query(
-      collection(db, COLLECTIONS.products),
-      where("vendorId", "==", vendorId),
-      where("status", "==", from)
-    )
-  );
-  if (snap.empty) return 0;
-
-  const now = Date.now();
-  for (let i = 0; i < snap.docs.length; i += BATCH_LIMIT) {
-    const batch = writeBatch(db);
-    for (const d of snap.docs.slice(i, i + BATCH_LIMIT)) {
-      batch.update(d.ref, { status: to, updatedAt: now });
-    }
-    await batch.commit();
-  }
-  return snap.size;
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/admin/vendors/status", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ vendorId, status, reason }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
+  return data.affected ?? 0;
 }
 
 /**
@@ -91,20 +81,8 @@ async function moveProducts(
  * ავტომატურად დაიმალა: მხოლოდ `suspended` პროდუქტები, ანუ ზუსტად ის, რაც
  * შეჩერებამდე გამოქვეყნებული იყო. მოდერაციაზე მდგარი ან უარყოფილი არ ირევა.
  */
-export async function approveVendor(vendorId: string, ownerUid: string): Promise<void> {
-  const now = Date.now();
-  const batch = writeBatch(db);
-  batch.update(doc(db, COLLECTIONS.vendors, vendorId), {
-    status: "approved",
-    updatedAt: now,
-  });
-  batch.update(doc(db, COLLECTIONS.users, ownerUid), {
-    role: "vendor",
-    updatedAt: now,
-  });
-  await batch.commit();
-
-  await moveProducts(vendorId, "suspended", "approved");
+export async function approveVendor(vendorId: string): Promise<void> {
+  await callVendorStatus(vendorId, "approved");
 }
 
 /**
@@ -118,13 +96,10 @@ export async function approveVendor(vendorId: string, ownerUid: string): Promise
  */
 export async function setVendorStatus(
   vendorId: string,
-  status: Exclude<VendorStatus, "approved">
+  status: Exclude<VendorStatus, "approved">,
+  reason?: string
 ): Promise<number> {
-  await updateDoc(doc(db, COLLECTIONS.vendors, vendorId), {
-    status,
-    updatedAt: Date.now(),
-  });
-  return moveProducts(vendorId, "approved", "suspended");
+  return callVendorStatus(vendorId, status, reason);
 }
 
 /** მოდერაციის რიგი */

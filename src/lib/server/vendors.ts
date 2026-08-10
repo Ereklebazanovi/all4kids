@@ -4,9 +4,17 @@ import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { checkTaxId } from "@/lib/identifiers";
 import { VENDOR_TERMS_VERSION } from "@/content/legal/vendor";
-import type { LegalType, Vendor, VendorContacts } from "@/types";
+import { notify } from "@/lib/server/notify";
+import type {
+  LegalType,
+  ModerationStatus,
+  Vendor,
+  VendorContacts,
+  VendorStatus,
+} from "@/types";
 
 export class VendorApplicationError extends Error {}
+export class VendorStatusError extends Error {}
 
 export interface VendorApplicationInput {
   businessName: string;
@@ -112,4 +120,131 @@ export async function createVendorApplication(
   };
 
   await ref.set(vendor);
+}
+
+/* --- ვენდორის სტატუსი და მისი პროდუქტების ხილვადობა ---
+
+   ეს ორი ერთად უნდა მოძრაობდეს და ორივე სერვერზეა. კლიენტიდან გადმოვიდა
+   ორი მიზეზით.
+
+   პირველი, შეტყობინება: დამტკიცება ვენდორისთვის ყველაზე მნიშვნელოვანი
+   ამბავია და ის მას ვერსად იგებდა. განაცხადს აგზავნიდა და პანელს
+   ყოველდღიურად ხსნიდა იმის სანახავად, შეიცვალა თუ არა რამე. სხვისთვის
+   შეტყობინების ჩაწერა ბრაუზერს არ შეუძლია.
+
+   მეორე, დამტკიცება მფლობელის **როლს** ცვლის. წესები ამას მხოლოდ ადმინს
+   უშვებდნენ, ანუ ხვრელი არ იყო, მაგრამ პრივილეგიის აწევა ისეთი ოპერაციაა,
+   რომელსაც სერვერზე ადგილი უფრო უხდება. */
+
+/** Firestore-ის ჩაწერის ჭერი 500-ია, ამიტომ პარტიები ინაწილება */
+const BATCH_LIMIT = 450;
+
+/** პროდუქტების სტატუსის ჯგუფური შეცვლა, ჭერზე გაყოფით */
+async function moveProducts(
+  vendorId: string,
+  from: ModerationStatus,
+  to: ModerationStatus
+): Promise<number> {
+  const snap = await adminDb
+    .collection(COLLECTIONS.products)
+    .where("vendorId", "==", vendorId)
+    .where("status", "==", from)
+    .get();
+  if (snap.empty) return 0;
+
+  const now = Date.now();
+  for (let i = 0; i < snap.docs.length; i += BATCH_LIMIT) {
+    const batch = adminDb.batch();
+    for (const doc of snap.docs.slice(i, i + BATCH_LIMIT)) {
+      batch.update(doc.ref, { status: to, updatedAt: now });
+    }
+    await batch.commit();
+  }
+  return snap.size;
+}
+
+/**
+ * დამტკიცება ან აღდგენა.
+ *
+ * ვენდორის სტატუსი და მფლობელის როლი ატომურად იცვლება, რომ შუალედური
+ * მდგომარეობა არ დარჩეს. შეჩერების შემდეგ აღდგენისას ისიც ბრუნდება, რაც
+ * ავტომატურად დაიმალა: მხოლოდ `suspended` პროდუქტები, ანუ ზუსტად ის, რაც
+ * შეჩერებამდე გამოქვეყნებული იყო. მოდერაციაზე მდგარი ან უარყოფილი არ ირევა.
+ */
+export async function approveVendor(vendorId: string): Promise<number> {
+  const ref = adminDb.collection(COLLECTIONS.vendors).doc(vendorId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new VendorStatusError("ვენდორი ვერ მოიძებნა");
+
+  const vendor = snap.data() as Vendor;
+  const ownerUid = vendor.ownerUid ?? vendorId;
+  const now = Date.now();
+
+  const batch = adminDb.batch();
+  batch.update(ref, { status: "approved", updatedAt: now });
+  batch.update(adminDb.collection(COLLECTIONS.users).doc(ownerUid), {
+    role: "vendor",
+    updatedAt: now,
+  });
+  await batch.commit();
+
+  const restored = await moveProducts(vendorId, "suspended", "approved");
+
+  await notify([
+    {
+      uid: ownerUid,
+      type: "vendor.approved",
+      title: "მაღაზია დამტკიცდა",
+      body: restored
+        ? `${restored} პროდუქტი ისევ კატალოგშია. ახლის დამატება პანელიდან შეგიძლიათ.`
+        : "ახლა უკვე შეგიძლიათ პროდუქტების დამატება. ისინი მოდერაციის შემდეგ გამოჩნდება.",
+      href: "/vendor/products",
+    },
+  ]);
+
+  return restored;
+}
+
+/**
+ * შეჩერება ან უარყოფა.
+ *
+ * გამოქვეყნებული პროდუქტები კატალოგიდან ქრება. `suspended` ცალკე
+ * მნიშვნელობაა და არა `rejected`: პროდუქტს არაფერი სჭირს და აღდგენისას
+ * ზუსტად ის უნდა დაბრუნდეს, რაც დაიმალა.
+ *
+ * აბრუნებს იმას, რამდენი პროდუქტი დაიმალა, რომ ადმინმა შედეგი დაინახოს.
+ */
+export async function setVendorStatus(
+  vendorId: string,
+  status: Exclude<VendorStatus, "approved">,
+  reason?: string
+): Promise<number> {
+  const ref = adminDb.collection(COLLECTIONS.vendors).doc(vendorId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new VendorStatusError("ვენდორი ვერ მოიძებნა");
+
+  const vendor = snap.data() as Vendor;
+  const ownerUid = vendor.ownerUid ?? vendorId;
+
+  await ref.update({ status, updatedAt: Date.now() });
+  const hidden = await moveProducts(vendorId, "approved", "suspended");
+
+  /* მიზეზი ტექსტში მიდის და არა მხოლოდ პანელში: ვენდორმა უნდა იცოდეს, რა
+     გამოასწოროს, თორემ იგივე განაცხადს ხელახლა გამოგზავნის. */
+  await notify([
+    {
+      uid: ownerUid,
+      type: "vendor.suspended",
+      title:
+        status === "rejected" ? "განაცხადს უარი ეთქვა" : "მაღაზია შეჩერდა",
+      body: reason
+        ? `${reason}${hidden ? ` ${hidden} პროდუქტი კატალოგიდან დროებით მოიხსნა.` : ""}`
+        : hidden
+          ? `${hidden} პროდუქტი კატალოგიდან დროებით მოიხსნა. დაგვიკავშირდით დეტალებისთვის.`
+          : "დაგვიკავშირდით დეტალებისთვის.",
+      href: "/vendor/profile",
+    },
+  ]);
+
+  return hidden;
 }

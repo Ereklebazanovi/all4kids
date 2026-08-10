@@ -11,6 +11,8 @@ export type NotificationType =
   | "order.cancelRequested"
   | "order.returnRequested"
   | "vendor.applied"
+  | "vendor.approved"
+  | "vendor.suspended"
   | "product.approved"
   | "product.rejected";
 

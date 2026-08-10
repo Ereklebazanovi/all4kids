@@ -1244,6 +1244,61 @@ async function scenarioNotifications({
     afterReject[0]?.body.includes("ფოტო აკლია"),
     true
   );
+
+  /* ვენდორის შეჩერება და აღდგენა. დამტკიცება ვენდორისთვის ყველაზე
+     მნიშვნელოვანი ამბავია და ის მას ვერსად იგებდა. */
+  const suspended = await api("/api/admin/vendors/status", {
+    token: adminToken,
+    method: "POST",
+    body: {
+      vendorId,
+      status: "suspended",
+      reason: `${TAG} დოკუმენტები აკლია`,
+    },
+  });
+  check("ადმინმა ვენდორი შეაჩერა", suspended.status, 200);
+  check(
+    "დამტკიცებული პროდუქტები დაიმალა",
+    (await readProduct(pending)).status,
+    "suspended"
+  );
+
+  const afterSuspend = await inbox(vendorId);
+  check("ვენდორს შეჩერება შეატყობინა", afterSuspend[0]?.type, "vendor.suspended");
+  check(
+    "მიზეზი ტექსტში წერია",
+    afterSuspend[0]?.body.includes("დოკუმენტები აკლია"),
+    true
+  );
+
+  const restored = await api("/api/admin/vendors/status", {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId, status: "approved" },
+  });
+  check("ადმინმა ვენდორი აღადგინა", restored.status, 200);
+  /* ზუსტად ის ბრუნდება, რაც დაიმალა. ფიქსირებული რიცხვი აქ არასწორი
+     მტკიცება იქნებოდა: ვენდორს ამ წუთისთვის წინა სცენარების პროდუქტებიც
+     აქვს, და მთავარი სწორედ ისაა, რომ ეს ორი რიცხვი ემთხვევა. */
+  check("დამალული პროდუქტები დაბრუნდა", restored.data.affected, suspended.data.affected);
+  check("დამალული იყო ერთი მაინც", suspended.data.affected > 0, true);
+  check(
+    "პროდუქტი ისევ დამტკიცებულია",
+    (await readProduct(pending)).status,
+    "approved"
+  );
+
+  const afterApproveVendor = await inbox(vendorId);
+  check(
+    "ვენდორს დამტკიცება შეატყობინა",
+    afterApproveVendor[0]?.type,
+    "vendor.approved"
+  );
+  check(
+    "მფლობელის როლი ვენდორია",
+    (await db.collection("users").doc(vendorId).get()).data()?.role,
+    "vendor"
+  );
 }
 
 /* ---------- გაშვება ---------- */

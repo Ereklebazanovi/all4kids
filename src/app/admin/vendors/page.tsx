@@ -57,13 +57,27 @@ export default function AdminVendorsPage() {
     try {
       let status: VendorStatus;
       if (action === "approve") {
-        await approveVendor(vendor.id, vendor.ownerUid);
+        await approveVendor(vendor.id);
         status = "approved";
       } else {
         status = action === "reject" ? "rejected" : "suspended";
+        /* მიზეზი ვენდორს შეტყობინებაში მიდის. არჩევითია, რადგან შეჩერების
+           მიზეზი ყოველთვის სათქმელი არ არის, მაგრამ უარის შემთხვევაში მის
+           გარეშე ვენდორი იმავე განაცხადს ხელახლა გამოგზავნის. */
+        const reason = prompt(
+          action === "reject"
+            ? "რატომ ეთქვა უარი? ვენდორი ამ ტექსტს მიიღებს:"
+            : "რატომ ჩერდება? ვენდორი ამ ტექსტს მიიღებს:"
+        );
+        if (reason === null) return;
+
         /* შეჩერება პროდუქტებსაც მალავს კატალოგიდან. ადმინმა უნდა დაინახოს,
            რამდენი ნივთი გაქრა: ეს არ არის მხოლოდ ერთი სტატუსის შეცვლა. */
-        const hidden = await setVendorStatus(vendor.id, status);
+        const hidden = await setVendorStatus(
+          vendor.id,
+          status,
+          reason.trim() || undefined
+        );
         if (hidden > 0) {
           setNotice(
             `„${vendor.businessName}" შეჩერდა. კატალოგიდან დაიმალა ${hidden} პროდუქტი. აღდგენისას ისინი დაბრუნდება.`

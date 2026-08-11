@@ -30,6 +30,41 @@ export class ReviewError extends Error {}
 /** კომენტარის ჭერი. გრძელი ტექსტი ბარათს ტეხს და ისედაც არავინ კითხულობს */
 const MAX_COMMENT = 1000;
 
+interface RatingFields {
+  ratingAvg?: number;
+  ratingCount?: number;
+  ratingSum?: number;
+}
+
+/**
+ * მიმდინარე ჯამი და რაოდენობა.
+ *
+ * ჯამი ველიდან მოდის, ხოლო თუ ის ჯერ არ არსებობს (ამ ველის დამატებამდე
+ * დაწერილი შეფასებები), საშუალოსა და რაოდენობის ნამრავლიდან აღდგება.
+ * მიახლოებაა, მაგრამ ერთხელ: პირველივე ჩაწერის შემდეგ ველი უკვე ზუსტია.
+ */
+function ratingState(data: RatingFields): { count: number; sum: number } {
+  const count = data.ratingCount ?? 0;
+  const sum = data.ratingSum ?? Math.round((data.ratingAvg ?? 0) * count);
+  return { count, sum };
+}
+
+/**
+ * რეიტინგის ველები ჩასაწერად.
+ *
+ * საშუალო ერთ ათწილადამდე მრგვალდება ჩაწერისას და არა ხატვისას: ასე ყველა
+ * ადგილი ერთსა და იმავე რიცხვს აჩვენებს. ბოლო შეფასების წაშლისას ორივე
+ * ნულდება და არა „0.0 ერთი ხმიდან".
+ */
+function writeRating(sum: number, count: number, now: number) {
+  return {
+    ratingAvg: count > 0 ? Math.round((sum / count) * 10) / 10 : 0,
+    ratingCount: count,
+    ratingSum: count > 0 ? sum : 0,
+    updatedAt: now,
+  };
+}
+
 export interface ReviewInput {
   targetType: "product" | "service";
   targetId: string;
@@ -168,14 +203,15 @@ export async function createReview(
     const targetSnap = await tx.get(targetRef);
     if (!targetSnap.exists) throw new ReviewError("ნივთი ვერ მოიძებნა");
 
-    const data = targetSnap.data() as { ratingAvg?: number; ratingCount?: number };
-    const count = data.ratingCount ?? 0;
-    const sum = (data.ratingAvg ?? 0) * count + rating;
+    const target = targetSnap.data() as RatingFields & { name?: string };
+    const { count, sum } = ratingState(target);
+    const nextSum = sum + rating;
     const nextCount = count + 1;
 
     const review: Omit<Review, "id"> = {
       targetType: input.targetType,
       targetId: input.targetId,
+      targetName: target.name ?? "",
       vendorId,
       sourceId: input.sourceId,
       authorUid: uid,
@@ -186,17 +222,48 @@ export async function createReview(
     };
 
     tx.set(reviewRef, { id: reviewRef.id, ...review });
-    tx.update(targetRef, {
-      /* ერთი ათწილადი: მეტი სიზუსტე ეკრანზე მაინც არ ჩანს, ხოლო მრგვალება
-         ჩაწერისას და არა ხატვისას ნიშნავს, რომ ყველა ადგილი ერთსა და იმავე
-         რიცხვს აჩვენებს. */
-      ratingAvg: Math.round((sum / nextCount) * 10) / 10,
-      ratingCount: nextCount,
-      updatedAt: now,
-    });
+    tx.update(targetRef, writeRating(nextSum, nextCount, now));
   });
 
   return reviewRef.id;
+}
+
+/**
+ * შეფასების წაშლა ადმინის მიერ.
+ *
+ * წაშლა სერვერზეა და არა წესებში, ერთი მიზეზით: შეფასების გაქრობა
+ * საშუალოსაც უნდა შეეხოს. წესებით გატარებული წაშლა დოკუმენტს წაშლიდა და
+ * `ratingCount`-ს ისევ ძველს დატოვებდა, ანუ პროდუქტს ექნებოდა ხუთი ხმა და
+ * ოთხი შეფასება. ეს ჩუმი შეცდომაა და სწორედ ჩუმი შეცდომაა საშიში.
+ */
+export async function deleteReview(reviewId: string): Promise<void> {
+  const reviewRef = adminDb.collection(COLLECTIONS.reviews).doc(reviewId);
+  const snap = await reviewRef.get();
+  if (!snap.exists) throw new ReviewError("შეფასება ვერ მოიძებნა");
+
+  const review = snap.data() as Review;
+  const targetRef = adminDb
+    .collection(
+      review.targetType === "product" ? COLLECTIONS.products : COLLECTIONS.services
+    )
+    .doc(review.targetId);
+  const now = Date.now();
+
+  await adminDb.runTransaction(async (tx) => {
+    const targetSnap = await tx.get(targetRef);
+
+    tx.delete(reviewRef);
+
+    /* ნივთი შეიძლება ამასობაში წაშლილიყო. შეფასების წაშლა მაინც უნდა
+       მოხდეს: ის ისედაც აღარსად ჩანს და ბაზაში მისი დატოვება მხოლოდ
+       ნაგავია. */
+    if (!targetSnap.exists) return;
+
+    const { count, sum } = ratingState(targetSnap.data() as RatingFields);
+    const nextCount = Math.max(0, count - 1);
+    const nextSum = Math.max(0, sum - review.rating);
+    tx.update(targetRef, writeRating(nextSum, nextCount, now));
+  });
 }
 
 /**

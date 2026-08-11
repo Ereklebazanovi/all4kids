@@ -8,6 +8,7 @@ import {
   Package,
   ShoppingBag,
   Sparkles,
+  Star,
   Store,
   Wallet,
 } from "lucide-react";
@@ -25,6 +26,7 @@ const navItems: PanelNavItem[] = [
   { href: "/vendor/services", label: "სერვისები", icon: Sparkles },
   { href: "/vendor/orders", label: "შეკვეთები", icon: ShoppingBag },
   { href: "/vendor/bookings", label: "ჯავშნები", icon: CalendarClock },
+  { href: "/vendor/reviews", label: "შეფასებები", icon: Star },
   { href: "/vendor/finance", label: "ფინანსები", icon: Wallet },
   { href: "/vendor/profile", label: "პროფილი", icon: Store },
 ];

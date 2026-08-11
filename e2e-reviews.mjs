@@ -656,8 +656,107 @@ async function serviceScenario(ctx) {
   check("სხვა სერვისზე იმავე ჯავშნით არ გადის", crossed.status, 400);
 }
 
+async function deleteScenario(ctx) {
+  console.log("\n6. ადმინის წაშლა და საშუალოს გადათვლა");
+
+  const adminUser = await auth.createUser({
+    email: `e2e-admin-${Date.now()}@example.com`,
+    password: "pw-admin",
+  });
+  await db.collection("users").doc(adminUser.uid).set({
+    uid: adminUser.uid,
+    email: adminUser.email,
+    displayName: `${TAG} ადმინი`,
+    role: "superadmin",
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  });
+  const adminToken = await idTokenFor(adminUser.uid);
+
+  const productId = await makeProduct(ctx.vendorId);
+  const first = await makeOrder(ctx.customerUid, ctx.vendorId, productId);
+  const second = await makeOrder(ctx.otherUid, ctx.vendorId, productId);
+
+  const one = await review(ctx.customerToken, {
+    targetType: "product",
+    targetId: productId,
+    sourceId: first,
+    rating: 5,
+  });
+  await review(ctx.otherToken, {
+    targetType: "product",
+    targetId: productId,
+    sourceId: second,
+    rating: 2,
+  });
+
+  const before = await readProduct(productId);
+  check("ორ შეფასებაზე საშუალო 3.5", before.ratingAvg, 3.5);
+  check("ჯამი ჩაიწერა", before.ratingSum, 7);
+  check("სახელი შეფასებაზე წერია", (await db.collection("reviews").doc(one.data.id).get()).data().targetName.startsWith(TAG), true);
+
+  const byVendor = await api("/api/admin/reviews/delete", {
+    token: ctx.customerToken,
+    method: "POST",
+    body: { reviewId: one.data.id },
+  });
+  check("არაადმინი ვერ შლის", byVendor.status, 403);
+
+  const removed = await api("/api/admin/reviews/delete", {
+    token: adminToken,
+    method: "POST",
+    body: { reviewId: one.data.id },
+  });
+  check("ადმინმა წაშალა", removed.status, 200);
+
+  const after = await readProduct(productId);
+  check("რაოდენობა შემცირდა", after.ratingCount, 1);
+  check("საშუალო გადაითვალა", after.ratingAvg, 2);
+  check("ჯამი გადაითვალა", after.ratingSum, 2);
+  check(
+    "დოკუმენტი წაიშალა",
+    (await db.collection("reviews").doc(one.data.id).get()).exists,
+    false
+  );
+
+  /* წაშლის შემდეგ იმავე მყიდველს ხელახლა უნდა შეეძლოს დაწერა: მისი ხმა
+     წაიშალა, ანუ „უკვე შეაფასეთ" აქ ტყუილი იქნებოდა. */
+  const again = await review(ctx.customerToken, {
+    targetType: "product",
+    targetId: productId,
+    sourceId: first,
+    rating: 4,
+  });
+  check("წაშლის შემდეგ ხელახლა შეიძლება", again.status, 200);
+  check("საშუალო ისევ ითვლება", (await readProduct(productId)).ratingAvg, 3);
+
+  /* ბოლო შეფასების წაშლა ორივეს ანულებს: „0.0 ერთი ხმიდან" არ უნდა
+     დარჩეს. */
+  const both = await db
+    .collection("reviews")
+    .where("targetId", "==", productId)
+    .get();
+  for (const doc of both.docs) {
+    await api("/api/admin/reviews/delete", {
+      token: adminToken,
+      method: "POST",
+      body: { reviewId: doc.id },
+    });
+  }
+  const empty = await readProduct(productId);
+  check("ბოლოს რაოდენობა ნულია", empty.ratingCount, 0);
+  check("ბოლოს საშუალო ნულია", empty.ratingAvg, 0);
+
+  const missing = await api("/api/admin/reviews/delete", {
+    token: adminToken,
+    method: "POST",
+    body: { reviewId: "არ-არსებობს" },
+  });
+  check("არარსებულის წაშლა 400-ია", missing.status, 400);
+}
+
 async function rulesScenario(ctx, productId) {
-  console.log("\n6. წესები: ჩაწერა კლიენტიდან დახურულია");
+  console.log("\n7. წესები: ჩაწერა და წაშლა კლიენტიდან დახურულია");
 
   const status = await restCreate(ctx.customerToken, "reviews", {
     targetType: { stringValue: "product" },
@@ -689,6 +788,7 @@ async function main() {
   await ratingRangeScenario(ctx);
   await averageScenario(ctx);
   await serviceScenario(ctx);
+  await deleteScenario(ctx);
   await rulesScenario(ctx, productId);
 
   console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);

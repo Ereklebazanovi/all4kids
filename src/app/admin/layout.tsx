@@ -9,6 +9,7 @@ import {
   PackageCheck,
   Settings,
   ShoppingBag,
+  Star,
   Store,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -24,6 +25,7 @@ const navItems: PanelNavItem[] = [
   { href: "/admin/products", label: "პროდუქტები", icon: PackageCheck },
   { href: "/admin/services", label: "სერვისები", icon: ConciergeBell },
   { href: "/admin/categories", label: "კატეგორიები", icon: FolderTree },
+  { href: "/admin/reviews", label: "შეფასებები", icon: Star },
   { href: "/admin/orders", label: "შეკვეთები", icon: ShoppingBag },
   { href: "/admin/payouts", label: "ანგარიშსწორება", icon: Banknote },
   { href: "/admin/settings", label: "პარამეტრები", icon: Settings },

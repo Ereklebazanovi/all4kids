@@ -4,6 +4,11 @@ import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { checkTaxId } from "@/lib/identifiers";
 import { VENDOR_TERMS_VERSION } from "@/content/legal/vendor";
+import {
+  listingSummary,
+  listingTotal,
+  type ListingCounts,
+} from "@/lib/listing-count";
 import { notify } from "@/lib/server/notify";
 import type {
   LegalType,
@@ -139,14 +144,15 @@ export async function createVendorApplication(
 /** Firestore-ის ჩაწერის ჭერი 500-ია, ამიტომ პარტიები ინაწილება */
 const BATCH_LIMIT = 450;
 
-/** პროდუქტების სტატუსის ჯგუფური შეცვლა, ჭერზე გაყოფით */
-async function moveProducts(
+/** ერთი კოლექციის სტატუსის ჯგუფური შეცვლა, ჭერზე გაყოფით */
+async function moveCollection(
+  collectionName: string,
   vendorId: string,
   from: ModerationStatus,
   to: ModerationStatus
 ): Promise<number> {
   const snap = await adminDb
-    .collection(COLLECTIONS.products)
+    .collection(collectionName)
     .where("vendorId", "==", vendorId)
     .where("status", "==", from)
     .get();
@@ -164,6 +170,25 @@ async function moveProducts(
 }
 
 /**
+ * ვენდორის ყველა განცხადების სტატუსის შეცვლა.
+ *
+ * სერვისებიც ისევე იმალება, როგორც პროდუქტები. ეს არჩევანი არ არის: შეჩერებულ
+ * მაღაზიას საიტზე ვერაფერი უნდა დარჩეს, თორემ მშობელი ჯავშნის მოთხოვნას
+ * გაუგზავნის იმას, ვისაც პლატფორმაზე მუშაობა შეჩერებული აქვს.
+ */
+async function moveListings(
+  vendorId: string,
+  from: ModerationStatus,
+  to: ModerationStatus
+): Promise<ListingCounts> {
+  const [products, services] = await Promise.all([
+    moveCollection(COLLECTIONS.products, vendorId, from, to),
+    moveCollection(COLLECTIONS.services, vendorId, from, to),
+  ]);
+  return { products, services };
+}
+
+/**
  * დამტკიცება ან აღდგენა.
  *
  * ვენდორის სტატუსი და მფლობელის როლი ატომურად იცვლება, რომ შუალედური
@@ -171,7 +196,7 @@ async function moveProducts(
  * ავტომატურად დაიმალა: მხოლოდ `suspended` პროდუქტები, ანუ ზუსტად ის, რაც
  * შეჩერებამდე გამოქვეყნებული იყო. მოდერაციაზე მდგარი ან უარყოფილი არ ირევა.
  */
-export async function approveVendor(vendorId: string): Promise<number> {
+export async function approveVendor(vendorId: string): Promise<ListingCounts> {
   const ref = adminDb.collection(COLLECTIONS.vendors).doc(vendorId);
   const snap = await ref.get();
   if (!snap.exists) throw new VendorStatusError("ვენდორი ვერ მოიძებნა");
@@ -188,16 +213,16 @@ export async function approveVendor(vendorId: string): Promise<number> {
   });
   await batch.commit();
 
-  const restored = await moveProducts(vendorId, "suspended", "approved");
+  const restored = await moveListings(vendorId, "suspended", "approved");
 
   await notify([
     {
       uid: ownerUid,
       type: "vendor.approved",
       title: "მაღაზია დამტკიცდა",
-      body: restored
-        ? `${restored} პროდუქტი ისევ კატალოგშია. ახლის დამატება პანელიდან შეგიძლიათ.`
-        : "ახლა უკვე შეგიძლიათ პროდუქტების დამატება. ისინი მოდერაციის შემდეგ გამოჩნდება.",
+      body: listingTotal(restored)
+        ? `${listingSummary(restored)} ისევ საიტზეა. ახლის დამატება პანელიდან შეგიძლიათ.`
+        : "ახლა უკვე შეგიძლიათ პროდუქტებისა და სერვისების დამატება. ისინი მოდერაციის შემდეგ გამოჩნდება.",
       href: "/vendor/products",
     },
   ]);
@@ -218,7 +243,7 @@ export async function setVendorStatus(
   vendorId: string,
   status: Exclude<VendorStatus, "approved">,
   reason?: string
-): Promise<number> {
+): Promise<ListingCounts> {
   const ref = adminDb.collection(COLLECTIONS.vendors).doc(vendorId);
   const snap = await ref.get();
   if (!snap.exists) throw new VendorStatusError("ვენდორი ვერ მოიძებნა");
@@ -227,7 +252,8 @@ export async function setVendorStatus(
   const ownerUid = vendor.ownerUid ?? vendorId;
 
   await ref.update({ status, updatedAt: Date.now() });
-  const hidden = await moveProducts(vendorId, "approved", "suspended");
+  const hidden = await moveListings(vendorId, "approved", "suspended");
+  const hiddenText = listingSummary(hidden);
 
   /* მიზეზი ტექსტში მიდის და არა მხოლოდ პანელში: ვენდორმა უნდა იცოდეს, რა
      გამოასწოროს, თორემ იგივე განაცხადს ხელახლა გამოგზავნის. */
@@ -238,9 +264,9 @@ export async function setVendorStatus(
       title:
         status === "rejected" ? "განაცხადს უარი ეთქვა" : "მაღაზია შეჩერდა",
       body: reason
-        ? `${reason}${hidden ? ` ${hidden} პროდუქტი კატალოგიდან დროებით მოიხსნა.` : ""}`
-        : hidden
-          ? `${hidden} პროდუქტი კატალოგიდან დროებით მოიხსნა. დაგვიკავშირდით დეტალებისთვის.`
+        ? `${reason}${hiddenText ? ` ${hiddenText} საიტიდან დროებით მოიხსნა.` : ""}`
+        : hiddenText
+          ? `${hiddenText} საიტიდან დროებით მოიხსნა. დაგვიკავშირდით დეტალებისთვის.`
           : "დაგვიკავშირდით დეტალებისთვის.",
       href: "/vendor/profile",
     },

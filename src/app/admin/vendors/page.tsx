@@ -20,6 +20,7 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
+import { listingSummary, listingTotal } from "@/lib/listing-count";
 import type { PlatformSettings, Vendor, VendorStatus } from "@/types";
 
 const statusMeta: Record<
@@ -71,16 +72,16 @@ export default function AdminVendorsPage() {
         );
         if (reason === null) return;
 
-        /* შეჩერება პროდუქტებსაც მალავს კატალოგიდან. ადმინმა უნდა დაინახოს,
-           რამდენი ნივთი გაქრა: ეს არ არის მხოლოდ ერთი სტატუსის შეცვლა. */
+        /* შეჩერება პროდუქტებსაც და სერვისებსაც მალავს საიტიდან. ადმინმა უნდა
+           დაინახოს, რა გაქრა: ეს არ არის მხოლოდ ერთი სტატუსის შეცვლა. */
         const hidden = await setVendorStatus(
           vendor.id,
           status,
           reason.trim() || undefined
         );
-        if (hidden > 0) {
+        if (listingTotal(hidden) > 0) {
           setNotice(
-            `„${vendor.businessName}" შეჩერდა. კატალოგიდან დაიმალა ${hidden} პროდუქტი. აღდგენისას ისინი დაბრუნდება.`
+            `„${vendor.businessName}" შეჩერდა. საიტიდან დაიმალა ${listingSummary(hidden)}. აღდგენისას დაბრუნდება.`
           );
         }
       }

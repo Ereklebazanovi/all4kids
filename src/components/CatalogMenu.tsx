@@ -10,7 +10,7 @@ import {
   ChevronRight,
   LayoutGrid,
 } from "lucide-react";
-import { getCategories } from "@/services/products";
+import { getCategories } from "@/services/categories";
 import { buildCategoryTree, type CategoryNode } from "@/lib/taxonomy";
 import AgePicker from "@/components/AgePicker";
 import GenderPicker from "@/components/GenderPicker";

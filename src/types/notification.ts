@@ -14,7 +14,14 @@ export type NotificationType =
   | "vendor.approved"
   | "vendor.suspended"
   | "product.approved"
-  | "product.rejected";
+  | "product.rejected"
+  | "service.approved"
+  | "service.rejected"
+  /* ჯავშნის მოთხოვნა ვენდორისთვის სწორედ ის მოვლენაა, რომელიც SMS-ს
+     იმსახურებს: მშობელი ტელეფონს ტოვებს და პასუხს დღეს ელოდება, არა მაშინ,
+     როცა ვენდორი პანელს შემთხვევით გახსნის. */
+  | "booking.created"
+  | "booking.status";
 
 /**
  * Firestore: users/{uid}/notifications/{id}

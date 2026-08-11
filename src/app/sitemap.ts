@@ -4,6 +4,10 @@ import {
   getSitemapProducts,
   SITEMAP_PRODUCT_CAP,
 } from "@/lib/server/catalog";
+import {
+  getServiceCategories,
+  getSitemapServices,
+} from "@/lib/server/services-catalog";
 import { absoluteUrl } from "@/lib/site";
 
 /**
@@ -27,6 +31,7 @@ export const revalidate = 86400;
 const STATIC_PAGES: { path: string; priority: number; changeFrequency: "daily" | "weekly" | "monthly" | "yearly" }[] = [
   { path: "/", priority: 1, changeFrequency: "daily" },
   { path: "/products", priority: 0.9, changeFrequency: "daily" },
+  { path: "/services", priority: 0.8, changeFrequency: "weekly" },
   { path: "/become-partner", priority: 0.6, changeFrequency: "monthly" },
   { path: "/terms", priority: 0.2, changeFrequency: "yearly" },
   { path: "/privacy", priority: 0.2, changeFrequency: "yearly" },
@@ -34,9 +39,11 @@ const STATIC_PAGES: { path: string; priority: number; changeFrequency: "daily" |
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [categories, products] = await Promise.all([
+  const [categories, products, serviceCategories, services] = await Promise.all([
     getProductCategories(),
     getSitemapProducts(),
+    getServiceCategories(),
+    getSitemapServices(),
   ]);
 
   const now = new Date();
@@ -66,6 +73,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.6,
   }));
 
+  /* სერვისები ცალკე ხეა, ცალკე მისამართებით. პრიორიტეტი პროდუქტების
+     ტოლია: ორივე ბოლო რგოლია, სადაც მშობელი წყვეტს. */
+  const serviceCategoryEntries = serviceCategories.map((category) => ({
+    url: absoluteUrl(`/services?category=${category.slug}`),
+    lastModified: now,
+    changeFrequency: "weekly" as const,
+    priority: category.parentId === null ? 0.7 : 0.6,
+  }));
+
+  const serviceEntries = services.map((service) => ({
+    url: absoluteUrl(`/services/${service.slug}`),
+    lastModified: new Date(service.updatedAt),
+    changeFrequency: "weekly" as const,
+    priority: 0.6,
+  }));
+
   /* ჭერს რომ მივაღწიეთ, ეს ჩუმად არ უნდა გავიდეს: რუკა არასრულია და
      ძველი პროდუქტები ინდექსში ვეღარ ხვდება. ერთადერთი ადგილი, სადაც ამის
      დანახვა შეიძლება, ბილდის ჟურნალია. */
@@ -76,5 +99,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     );
   }
 
-  return [...staticEntries, ...categoryEntries, ...productEntries];
+  return [
+    ...staticEntries,
+    ...categoryEntries,
+    ...productEntries,
+    ...serviceCategoryEntries,
+    ...serviceEntries,
+  ];
 }

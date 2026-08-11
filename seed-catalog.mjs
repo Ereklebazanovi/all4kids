@@ -4,6 +4,7 @@
  *   node seed-catalog.mjs backfill   → ავსებს ფილტრაციის ველებს ძველ პროდუქტებში
  *   node seed-catalog.mjs photos     → იმახსოვრებს, რომელ კატეგორიას რომელი ფოტო აქვს
  *   node seed-catalog.mjs seed       → ქმნის სატესტო კატალოგს (მაღაზიები + პროდუქტები)
+ *   node seed-catalog.mjs services   → ქმნის სატესტო სერვისებს და მათ მაღაზიებს
  *   node seed-catalog.mjs clean      → შლის მხოლოდ ამ სკრიპტით შექმნილს
  *
  * `photos` იმიტომ არსებობს ცალკე, რომ Cloudinary-ს ფოტოები პროდუქტებზეა
@@ -27,7 +28,13 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { initializeApp, cert } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-import { AGES, CATALOG, VENDORS } from "./seed-data.mjs";
+import {
+  AGES,
+  CATALOG,
+  SERVICES,
+  SERVICE_VENDORS,
+  VENDORS,
+} from "./seed-data.mjs";
 import { buildSearchTokens } from "./src/lib/search-tokens.mjs";
 
 const SEED_TAG = "filter-demo";
@@ -293,6 +300,15 @@ async function clean() {
     .get();
   await deleteAll(products.docs);
 
+  /* სერვისებიც აქვე იშლება და არა ცალკე ბრძანებით: ისინი იმავე `seedTag`-ით
+     იწერება და ცალკე გასუფთავება ნიშნავდა, რომ ერთი დავიწყებული ბრძანება
+     ლაივ საიტზე დემო სერვისებს დატოვებდა. */
+  const services = await db
+    .collection("services")
+    .where("seedTag", "==", SEED_TAG)
+    .get();
+  await deleteAll(services.docs);
+
   const vendors = await db
     .collection("vendors")
     .where("seedTag", "==", SEED_TAG)
@@ -300,9 +316,10 @@ async function clean() {
   await deleteAll(vendors.docs);
 
   console.log(
-    products.empty && vendors.empty
+    products.empty && services.empty && vendors.empty
       ? "წასაშლელი სატესტო ჩანაწერი არ არის."
-      : `წაიშალა ${products.size} პროდუქტი და ${vendors.size} მაღაზია.`
+      : `წაიშალა ${products.size} პროდუქტი, ${services.size} სერვისი და ` +
+          `${vendors.size} მაღაზია.`
   );
 
   await writeBrandOptions();
@@ -489,10 +506,145 @@ async function seed() {
   console.log("წასაშლელად: node seed-catalog.mjs clean");
 }
 
+/* ==========================================================================
+   სერვისები.
+
+   ცალკე ბრძანებაა და არა `seed`-ის ნაწილი: პროდუქტების თესვა 280 ჩანაწერს
+   წერს და მისი ხელახლა გაშვება ძვირია, სერვისების სია კი ხელით იწერება და
+   უფრო ხშირად იცვლება.
+   ========================================================================== */
+
+/**
+ * სერვისების მაღაზიები.
+ *
+ * პროდუქტების მაღაზიებისგან ცალკეა: სალონსა და ფოტოსტუდიას პროდუქტი არ
+ * აქვთ და მათი გამოჩენა პროდუქტების ბარათებზე ცრუ სურათს დახატავდა.
+ */
+async function seedServiceVendors(now) {
+  const byName = new Map();
+
+  for (const [index, vendor] of SERVICE_VENDORS.entries()) {
+    const existing = await db
+      .collection("vendors")
+      .where("businessName", "==", vendor.name)
+      .limit(1)
+      .get();
+
+    if (!existing.empty) {
+      byName.set(vendor.name, existing.docs[0].id);
+      continue;
+    }
+
+    const ref = db.collection("vendors").doc();
+    await ref.set({
+      // სატესტო მაღაზიას მფლობელი ანგარიში არ აქვს: ის მხოლოდ საიტზე ჩანს
+      ownerUid: `seed-${ref.id}`,
+      businessName: vendor.name,
+      description: `${vendor.city}, საბავშვო სერვისი.`,
+      contacts: { phone: `5${between(50, 99)}${between(100000, 999999)}` },
+      status: "approved",
+      deliveryFee: null,
+      commissionPercent: null,
+      pendingBalance: 0,
+      seedTag: SEED_TAG,
+      createdAt: now - (index + 1) * 86400000,
+      updatedAt: now,
+    });
+    byName.set(vendor.name, ref.id);
+  }
+
+  return byName;
+}
+
+async function seedServices() {
+  const now = Date.now();
+
+  const snap = await db
+    .collection("categories")
+    .where("kind", "==", "service")
+    .get();
+  const categories = new Map(snap.docs.map((d) => [d.data().name, { id: d.id, ...d.data() }]));
+
+  if (categories.size === 0) {
+    console.error(
+      "სერვისის კატეგორია ბაზაში არ არის. ჯერ შექმენი /admin/categories-ზე."
+    );
+    return;
+  }
+
+  const existing = await db
+    .collection("services")
+    .where("seedTag", "==", SEED_TAG)
+    .get();
+  if (!existing.empty) {
+    console.log(
+      `სატესტო სერვისები უკვე არსებობს: ${existing.size} ცალი. ` +
+        "ხელახლა დასათესად: node seed-catalog.mjs clean"
+    );
+    return;
+  }
+
+  const vendorIds = await seedServiceVendors(now);
+  const writes = [];
+
+  SERVICES.forEach((service, index) => {
+    const category = categories.get(service.category);
+    /* ხმამაღლა ვჩერდებით და ჩუმად არ ვტოვებთ: კატეგორიის გარეშე ჩაწერილი
+       სერვისი კატალოგის ფილტრში უბრალოდ არ გამოჩნდება და მიზეზი ვერსად
+       გამოჩნდება. */
+    if (!category) {
+      throw new Error(`კატეგორია ვერ მოიძებნა: „${service.category}"`);
+    }
+
+    const vendorId = vendorIds.get(service.vendor);
+    if (!vendorId) {
+      throw new Error(`მაღაზია ვერ მოიძებნა: „${service.vendor}"`);
+    }
+
+    const ref = db.collection("services").doc();
+    writes.push({
+      ref,
+      data: {
+        vendorId,
+        name: service.name,
+        slug: `${makeSlug(service.name)}-${ref.id.slice(0, 6).toLowerCase()}`,
+        description: service.description,
+        priceInfo: service.priceInfo,
+        // ფოტო დემო მონაცემში არ გვაქვს: ბარათი ტონირებულ სლოტს ხატავს
+        images: [],
+        categoryId: category.id,
+        parentCategoryId: category.parentId ?? null,
+        cities: service.cities,
+        ageGroups: AGES.filter((age) => service.ages.includes(age)),
+        tags: service.tags ?? [],
+        // იგივე წესი, რაც `src/services/services.ts`-ში
+        searchTokens: buildSearchTokens({
+          name: service.name,
+          tags: service.tags ?? [],
+          categoryName: category.name,
+        }),
+        status: "approved",
+        ratingAvg: 0,
+        ratingCount: 0,
+        seedTag: SEED_TAG,
+        createdAt: now - index * 3600000,
+        updatedAt: now,
+      },
+    });
+  });
+
+  await commitAll(writes);
+  console.log(
+    `შეიქმნა ${writes.length} სერვისი ${vendorIds.size} მაღაზიაში.\n` +
+      "წასაშლელად: node seed-catalog.mjs clean"
+  );
+}
+
 const mode = process.argv[2] ?? "seed";
 if (mode === "clean") await clean();
 else if (mode === "backfill") await backfill();
 else if (mode === "photos") await capturePhotos();
+else if (mode === "services") await seedServices();
 else await seed();
 
 process.exit(0);

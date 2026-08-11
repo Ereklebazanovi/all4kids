@@ -242,12 +242,3 @@ export async function getProductsStock(
   });
   return result;
 }
-
-/** ორივე დონის კატეგორიები მითითებული ტიპისთვის */
-export async function getCategories(kind: "product" | "service"): Promise<Category[]> {
-  const q = query(collection(db, COLLECTIONS.categories), where("kind", "==", kind));
-  const snap = await getDocs(q);
-  return snap.docs
-    .map((d) => ({ ...d.data(), id: d.id }) as Category)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
-}

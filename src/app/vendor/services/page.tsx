@@ -1,14 +1,151 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { CldImage } from "next-cloudinary";
+import { MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+import { deleteService, getVendorServices } from "@/services/services";
 import { PanelHeading } from "@/components/panel/PanelShell";
-import { EmptyState } from "@/components/ui/Surface";
+import { ButtonLink } from "@/components/ui/Button";
+import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/Surface";
+import { ageRangeLabel } from "@/lib/taxonomy";
+import type { ModerationStatus, Service } from "@/types";
+
+const statusBadge: Record<
+  ModerationStatus,
+  { label: string; tone: "neutral" | "pending" | "success" | "danger" }
+> = {
+  draft: { label: "მონახაზი", tone: "neutral" },
+  pending: { label: "მოდერაციაზეა", tone: "pending" },
+  approved: { label: "გამოქვეყნებულია", tone: "success" },
+  rejected: { label: "უარყოფილია", tone: "danger" },
+  suspended: { label: "დამალულია", tone: "neutral" },
+};
+
+/** რამდენ ქალაქს ვწერთ სრულად, სანამ „და კიდევ N"-ზე გადავალთ */
+const CITIES_SHOWN = 3;
 
 export default function VendorServicesPage() {
+  const { firebaseUser } = useAuth();
+  const [services, setServices] = useState<Service[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    getVendorServices(firebaseUser.uid)
+      .then(setServices)
+      .finally(() => setLoading(false));
+  }, [firebaseUser]);
+
+  async function handleDelete(service: Service) {
+    if (!confirm(`წაიშალოს „${service.name}"?`)) return;
+    await deleteService(service.id);
+    setServices((previous) => previous.filter((item) => item.id !== service.id));
+  }
+
   return (
     <>
-      <PanelHeading title="სერვისები" />
-      <EmptyState
-        title="სერვისების მოდული მზადდება"
-        description="მალე შეძლებთ სერვისების განთავსებას და კლიენტებისგან ჯავშნის მოთხოვნების მიღებას."
+      <PanelHeading
+        title="სერვისები"
+        description="სერვისზე გადახდა საიტზე არ ხდება. მშობელი ჯავშნის მოთხოვნას ტოვებს, თქვენ უკავშირდებით და თანხას ადგილზე იღებთ."
+        action={
+          <ButtonLink href="/vendor/services/new">
+            <Plus size={16} />
+            დამატება
+          </ButtonLink>
+        }
       />
+
+      {loading ? (
+        <Skeleton className="h-48" />
+      ) : services.length === 0 ? (
+        <EmptyState
+          title="სერვისები ჯერ არ გაქვთ"
+          description="დაამატეთ პირველი სერვისი და გაუშვით მოდერაციაზე."
+          action={
+            <ButtonLink href="/vendor/services/new">სერვისის დამატება</ButtonLink>
+          }
+        />
+      ) : (
+        <ul className="flex flex-col gap-2.5">
+          {services.map((service) => {
+            const badge = statusBadge[service.status];
+            const shown = service.cities.slice(0, CITIES_SHOWN);
+            const rest = service.cities.length - shown.length;
+            const ages = ageRangeLabel(service.ageGroups);
+            return (
+              <Card
+                as="li"
+                key={service.id}
+                className="flex flex-wrap items-center gap-4 p-3"
+              >
+                {service.images[0] ? (
+                  <CldImage
+                    src={service.images[0]}
+                    width={120}
+                    height={120}
+                    crop="fill"
+                    alt=""
+                    className="h-14 w-14 shrink-0 rounded-md object-cover"
+                  />
+                ) : (
+                  <div className="h-14 w-14 shrink-0 rounded-md bg-gray-100" />
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-gray-900">
+                    {service.name}
+                  </p>
+                  <p className="text-sm text-gray-500">
+                    <span className="tnum font-medium text-primary-600">
+                      {service.priceInfo}
+                    </span>
+                    {ages && <span className="text-gray-400"> · {ages}</span>}
+                  </p>
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-gray-500">
+                    <MapPin size={12} className="shrink-0" />
+                    <span className="truncate">
+                      {shown.join(", ")}
+                      {rest > 0 && ` და კიდევ ${rest}`}
+                    </span>
+                  </p>
+                  {service.status === "rejected" && service.rejectionReason && (
+                    <p className="mt-0.5 text-xs text-primary-700">
+                      მიზეზი: {service.rejectionReason}
+                    </p>
+                  )}
+                  {service.status === "suspended" && (
+                    <p className="mt-0.5 text-xs text-gray-600">
+                      მაღაზია შეჩერებულია, ამიტომ სერვისი საიტზე არ ჩანს.
+                      აღდგენისთანავე დაბრუნდება.
+                    </p>
+                  )}
+                </div>
+
+                <Badge tone={badge.tone}>{badge.label}</Badge>
+
+                <div className="flex gap-1">
+                  <Link
+                    href={`/vendor/services/${service.id}`}
+                    className="rounded-md p-2 text-gray-500 transition-colors hover:bg-secondary-50 hover:text-secondary-700"
+                    aria-label={`${service.name} რედაქტირება`}
+                  >
+                    <Pencil size={16} />
+                  </Link>
+                  <button
+                    onClick={() => handleDelete(service)}
+                    className="rounded-md p-2 text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600"
+                    aria-label={`${service.name} წაშლა`}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              </Card>
+            );
+          })}
+        </ul>
+      )}
     </>
   );
 }

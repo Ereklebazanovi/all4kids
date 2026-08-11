@@ -19,13 +19,17 @@ export default function CategoryPicker({
   onChange,
   vendorId,
   vendorName,
+  kind = "product",
 }: {
   categories: Category[];
   value: string;
   onChange: (categoryId: string) => void;
   vendorId: string;
   vendorName: string;
+  /** მხოლოდ ტექსტს ცვლის: ვენდორი „პროდუქტს" დებს თუ „სერვისს" */
+  kind?: "product" | "service";
 }) {
+  const noun = kind === "service" ? "სერვისს" : "პროდუქტს";
   const tree = useMemo(() => buildCategoryTree(categories), [categories]);
 
   // არსებული მნიშვნელობიდან მშობელს ვიანგარიშებთ, რომ რედაქტირებისას სწორად აღდგეს
@@ -59,6 +63,7 @@ export default function CategoryPicker({
       await requestCategory({
         vendorId,
         vendorName,
+        kind,
         suggestedName: name,
         parentCategoryId: parentId || null,
         note: requestNote.trim() || undefined,
@@ -137,10 +142,14 @@ export default function CategoryPicker({
               type="text"
               value={requestName}
               onChange={(event) => setRequestName(event.target.value)}
-              placeholder="მაგალითად, ხის განმავითარებელი სათამაშოები"
+              placeholder={
+                kind === "service"
+                  ? "როგორ დაარქმევდით ამ მიმართულებას"
+                  : "მაგალითად, ხის განმავითარებელი სათამაშოები"
+              }
             />
           </Field>
-          <Field label="კომენტარი" hint="რა ტიპის პროდუქტს განათავსებთ აქ">
+          <Field label="კომენტარი" hint={`რა ტიპის ${noun} განათავსებთ აქ`}>
             <Textarea
               rows={2}
               value={requestNote}
@@ -167,8 +176,9 @@ export default function CategoryPicker({
             </Button>
           </div>
           <p className="text-xs text-gray-600">
-            პროდუქტის შენახვა ახლაც შეგიძლიათ ყველაზე ახლო კატეგორიაში. ახლის
-            დამტკიცების შემდეგ გადაიტანთ.
+            {kind === "service" ? "სერვისის" : "პროდუქტის"} შენახვა ახლაც
+            შეგიძლიათ ყველაზე ახლო კატეგორიაში. ახლის დამტკიცების შემდეგ
+            გადაიტანთ.
           </p>
         </div>
       )}

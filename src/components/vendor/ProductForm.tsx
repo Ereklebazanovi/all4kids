@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { getCategories, type ProductInput } from "@/services/products";
+import { type ProductInput } from "@/services/products";
+import { getCategories } from "@/services/categories";
 import { getKnownBrands } from "@/services/catalog-facets";
 import { AGE_GROUPS, GENDERS } from "@/lib/taxonomy";
 import ImageUploader from "@/components/ImageUploader";

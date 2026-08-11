@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import {
   Banknote,
+  ConciergeBell,
   FolderTree,
   LayoutDashboard,
   PackageCheck,
@@ -18,7 +19,10 @@ import { Container, EmptyState, Skeleton } from "@/components/ui/Surface";
 const navItems: PanelNavItem[] = [
   { href: "/admin", label: "მიმოხილვა", icon: LayoutDashboard },
   { href: "/admin/vendors", label: "ვენდორები", icon: Store },
-  { href: "/admin/products", label: "მოდერაცია", icon: PackageCheck },
+  /* ორივე მოდერაციაა, ამიტომ საერთო სახელი „მოდერაცია" აღარ გამოდგება:
+     ადმინმა უნდა იცოდეს, რომელი რიგი გახსნა. */
+  { href: "/admin/products", label: "პროდუქტები", icon: PackageCheck },
+  { href: "/admin/services", label: "სერვისები", icon: ConciergeBell },
   { href: "/admin/categories", label: "კატეგორიები", icon: FolderTree },
   { href: "/admin/orders", label: "შეკვეთები", icon: ShoppingBag },
   { href: "/admin/payouts", label: "ანგარიშსწორება", icon: Banknote },

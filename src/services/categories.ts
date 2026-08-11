@@ -19,6 +19,26 @@ export async function getAllCategories(): Promise<Category[]> {
   return snap.docs.map((d) => ({ ...(d.data() as Omit<Category, "id">), id: d.id }));
 }
 
+/**
+ * ორივე დონის კატეგორიები მითითებული ტიპისთვის.
+ *
+ * `kind` სწორედ ის ზღვარია, რომელიც პროდუქტების და სერვისების ხეებს ერთმანეთში
+ * არ ურევს: ვენდორის ორივე ფორმა აქედან იღებს სიას და თითოეული მხოლოდ თავისას
+ * ხედავს.
+ */
+export async function getCategories(
+  kind: "product" | "service"
+): Promise<Category[]> {
+  const q = query(
+    collection(db, COLLECTIONS.categories),
+    where("kind", "==", kind)
+  );
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => ({ ...d.data(), id: d.id }) as Category)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
 export interface CategoryInput {
   name: string;
   parentId: string | null;
@@ -72,6 +92,8 @@ export async function countProductsInCategories(
 export async function requestCategory(input: {
   vendorId: string;
   vendorName: string;
+  /** რომელი ხისთვის: მშობლის გარეშე ადმინი ამას სხვაგვარად ვერ გაიგებს */
+  kind: "product" | "service";
   suggestedName: string;
   parentCategoryId: string | null;
   note?: string;

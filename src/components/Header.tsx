@@ -100,6 +100,17 @@ export default function Header() {
 
             <CatalogMenu />
 
+            {/* სერვისები ცალკე ბმულია და არა კატალოგის მენიუს პუნქტი: ეს სხვა
+                ტიპის ყიდვაა (გადახდა ადგილზე, ჯავშნის მოთხოვნა) და მისი
+                კატეგორიების ხეც ცალკეა. მენიუში ჩადებული ის კალათის ლოგიკას
+                დაპირდებოდა, რომელიც იქ არ არსებობს. */}
+            <Link
+              href="/services"
+              className="hidden h-10 shrink-0 items-center rounded-md px-3 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-100 sm:flex"
+            >
+              სერვისები
+            </Link>
+
             {/* ძებნას ჭერი აქვს: `flex-1` მარტო მას ჰედერის ნახევარზე მეტს
                 აძლევდა და პირველ ეკრანზე ვიტრინაზე მეტ ყურადღებას იპარავდა.
 
@@ -205,6 +216,15 @@ export default function Header() {
         <div className="border-b border-gray-200 bg-white sm:hidden">
           <Container>
             <nav className="flex flex-col py-2">
+              {/* მობილურზე ჰედერის ბმული დამალულია, ანუ სერვისებამდე მისვლის
+                  ერთადერთი გზა სწორედ ეს მენიუა. */}
+              <Link
+                href="/services"
+                className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
+              >
+                სერვისები
+              </Link>
+
               <Link
                 href={panel ? panel.href : "/become-partner"}
                 className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"

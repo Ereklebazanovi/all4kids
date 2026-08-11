@@ -132,11 +132,13 @@ export default function AdminCategoriesPage() {
     status: "approved" | "rejected"
   ) {
     if (status === "approved") {
+      /* მშობელი ცალსახად ამბობს, რომელ ხეშია. მისი გარეშე ვენდორის მითითებას
+         ვენდობით, და მხოლოდ ბოლოს, ძველ მოთხოვნებზე, რჩება პროდუქტი. */
       const parent = roots.find((item) => item.id === request.parentCategoryId);
       await createCategory({
         name: request.suggestedName,
         parentId: request.parentCategoryId,
-        kind: parent ? parent.kind : "product",
+        kind: parent?.kind ?? request.kind ?? "product",
       });
     }
     await setCategoryRequestStatus(request.id, status);
@@ -185,6 +187,11 @@ export default function AdminCategoriesPage() {
                       </p>
                       <p className="text-xs text-gray-500">
                         {request.vendorName}
+                        {`, ${
+                          (parent?.kind ?? request.kind) === "service"
+                            ? "სერვისები"
+                            : "პროდუქტები"
+                        }`}
                         {parent ? `, სასურველი განყოფილება: ${parent.name}` : ""}
                         {`, ${formatDate(request.createdAt)}`}
                       </p>

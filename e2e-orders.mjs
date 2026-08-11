@@ -1279,9 +1279,12 @@ async function scenarioNotifications({
   check("ადმინმა ვენდორი აღადგინა", restored.status, 200);
   /* ზუსტად ის ბრუნდება, რაც დაიმალა. ფიქსირებული რიცხვი აქ არასწორი
      მტკიცება იქნებოდა: ვენდორს ამ წუთისთვის წინა სცენარების პროდუქტებიც
-     აქვს, და მთავარი სწორედ ისაა, რომ ეს ორი რიცხვი ემთხვევა. */
+     აქვს, და მთავარი სწორედ ისაა, რომ ეს ორი რიცხვი ემთხვევა.
+
+     `affected` სერვისების მოდულის შემდეგ ორ რიცხვს აბრუნებს
+     (`{ products, services }`) და არა ერთს: შეჩერება ორივეს მალავს. */
   check("დამალული პროდუქტები დაბრუნდა", restored.data.affected, suspended.data.affected);
-  check("დამალული იყო ერთი მაინც", suspended.data.affected > 0, true);
+  check("დამალული იყო ერთი პროდუქტი მაინც", suspended.data.affected.products > 0, true);
   check(
     "პროდუქტი ისევ დამტკიცებულია",
     (await readProduct(pending)).status,

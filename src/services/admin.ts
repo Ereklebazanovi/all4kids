@@ -12,8 +12,10 @@ import {
 import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
+import type { ListingCounts } from "@/lib/listing-count";
 import type {
   Product,
+  Service,
   Vendor,
   VendorStatus,
 } from "@/types";
@@ -58,7 +60,7 @@ async function callVendorStatus(
   vendorId: string,
   status: VendorStatus,
   reason?: string
-): Promise<number> {
+): Promise<ListingCounts> {
   const token = await auth.currentUser?.getIdToken();
   const response = await fetch("/api/admin/vendors/status", {
     method: "POST",
@@ -70,7 +72,7 @@ async function callVendorStatus(
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
-  return data.affected ?? 0;
+  return data.affected ?? { products: 0, services: 0 };
 }
 
 /**
@@ -88,17 +90,17 @@ export async function approveVendor(vendorId: string): Promise<void> {
 /**
  * შეჩერება ან უარყოფა.
  *
- * გამოქვეყნებული პროდუქტები კატალოგიდან ქრება. `suspended` ცალკე
- * მნიშვნელობაა და არა `rejected`: პროდუქტს არაფერი სჭირს და აღდგენისას
- * ზუსტად ის უნდა დაბრუნდეს, რაც დაიმალა.
+ * გამოქვეყნებული პროდუქტები და სერვისები საიტიდან ქრება. `suspended` ცალკე
+ * მნიშვნელობაა და არა `rejected`: მათ არაფერი სჭირს და აღდგენისას ზუსტად ის
+ * უნდა დაბრუნდეს, რაც დაიმალა.
  *
- * აბრუნებს იმას, რამდენი პროდუქტი დაიმალა, რომ ადმინმა შედეგი დაინახოს.
+ * აბრუნებს იმას, რამდენი და რა დაიმალა, რომ ადმინმა შედეგი დაინახოს.
  */
 export async function setVendorStatus(
   vendorId: string,
   status: Exclude<VendorStatus, "approved">,
   reason?: string
-): Promise<number> {
+): Promise<ListingCounts> {
   return callVendorStatus(vendorId, status, reason);
 }
 
@@ -161,6 +163,49 @@ export async function approveProduct(product: Product): Promise<void> {
 
 export async function rejectProduct(productId: string, reason: string): Promise<void> {
   await moderate(productId, "reject", reason);
+}
+
+/** მოდერაციაზე მდგარი სერვისები, ძველიდან. რიგის წესი პროდუქტების იგივეა. */
+export async function getPendingServices(): Promise<Service[]> {
+  const q = query(
+    collection(db, COLLECTIONS.services),
+    where("status", "==", "pending"),
+    orderBy("createdAt", "asc"),
+    limit(PANEL_LIMIT)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Service);
+}
+
+async function moderateServiceCall(
+  serviceId: string,
+  action: "approve" | "reject",
+  reason?: string
+): Promise<void> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/admin/services/moderate", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ serviceId, action, reason }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
+  }
+}
+
+export async function approveService(serviceId: string): Promise<void> {
+  await moderateServiceCall(serviceId, "approve");
+}
+
+export async function rejectService(
+  serviceId: string,
+  reason: string
+): Promise<void> {
+  await moderateServiceCall(serviceId, "reject", reason);
 }
 
 /**

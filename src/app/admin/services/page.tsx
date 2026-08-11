@@ -1,0 +1,155 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { CldImage } from "next-cloudinary";
+import { Check, MapPin, X } from "lucide-react";
+import {
+  approveService,
+  getPendingServices,
+  getVendor,
+  rejectService,
+} from "@/services/admin";
+import { PanelHeading } from "@/components/panel/PanelShell";
+import { Button } from "@/components/ui/Button";
+import { Card, EmptyState, Skeleton } from "@/components/ui/Surface";
+import { ageRangeLabel } from "@/lib/taxonomy";
+import type { Service } from "@/types";
+
+interface Row extends Service {
+  vendorName: string;
+}
+
+export default function AdminServiceModerationPage() {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      const services = await getPendingServices();
+      // ვენდორის სახელს თითო ვენდორზე ერთხელ ვკითხულობთ
+      const vendorIds = [...new Set(services.map((item) => item.vendorId))];
+      const vendors = await Promise.all(vendorIds.map(getVendor));
+      const nameById = new Map(
+        vendors
+          .filter((vendor) => vendor !== null)
+          .map((vendor) => [vendor.id, vendor.businessName])
+      );
+      setRows(
+        services.map((service) => ({
+          ...service,
+          vendorName: nameById.get(service.vendorId) ?? "უცნობი",
+        }))
+      );
+      setLoading(false);
+    })();
+  }, []);
+
+  async function handleApprove(id: string) {
+    setBusyId(id);
+    try {
+      await approveService(id);
+      setRows((previous) => previous.filter((row) => row.id !== id));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleReject(id: string) {
+    const reason = prompt("უარყოფის მიზეზი. ვენდორი ამ ტექსტს დაინახავს:");
+    if (reason === null) return;
+    setBusyId(id);
+    try {
+      await rejectService(
+        id,
+        reason.trim() || "არ აკმაყოფილებს პლატფორმის წესებს"
+      );
+      setRows((previous) => previous.filter((row) => row.id !== id));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <>
+      <PanelHeading
+        title="სერვისების მოდერაცია"
+        description="შეამოწმეთ აღწერა, ფოტოს ხარისხი და ის, რომ ფასი გასაგებად წერია. სერვისზე გადახდა საიტზე არ ხდება."
+      />
+
+      {loading ? (
+        <Skeleton className="h-48" />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title="მოდერაციის რიგი ცარიელია"
+          description="ახალი სერვისები ავტომატურად მოხვდება ამ სიაში."
+        />
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {rows.map((service) => {
+            const busy = busyId === service.id;
+            const ages = ageRangeLabel(service.ageGroups);
+            return (
+              <Card as="li" key={service.id} className="flex flex-col gap-4 p-4">
+                <div className="flex flex-wrap items-start gap-4">
+                  <div className="flex gap-2">
+                    {service.images.slice(0, 3).map((image) => (
+                      <CldImage
+                        key={image}
+                        src={image}
+                        width={160}
+                        height={160}
+                        crop="fill"
+                        alt=""
+                        className="h-20 w-20 rounded-md border border-gray-200 object-cover"
+                      />
+                    ))}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-gray-900">{service.name}</p>
+                    <p className="text-sm text-gray-500">
+                      {service.vendorName}
+                      <span className="text-gray-400"> · </span>
+                      <span className="tnum">{service.priceInfo}</span>
+                      {ages && (
+                        <span className="text-gray-400"> · {ages}</span>
+                      )}
+                    </p>
+                    <p className="mt-0.5 flex items-center gap-1 text-xs text-gray-500">
+                      <MapPin size={12} className="shrink-0" />
+                      {service.cities.join(", ")}
+                    </p>
+                    <p className="mt-1.5 line-clamp-3 text-sm leading-relaxed text-gray-600">
+                      {service.description}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex gap-2 border-t border-gray-200 pt-3">
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => handleApprove(service.id)}
+                  >
+                    <Check size={14} />
+                    გამოქვეყნება
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={busy}
+                    onClick={() => handleReject(service.id)}
+                  >
+                    <X size={14} />
+                    უარყოფა
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}

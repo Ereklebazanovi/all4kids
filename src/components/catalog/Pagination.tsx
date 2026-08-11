@@ -33,15 +33,29 @@ export default function Pagination({
   current,
   total,
   params,
+  hrefFor,
 }: {
   current: number;
   total: number;
-  params: CatalogParams;
+  /** პროდუქტების კატალოგისთვის. სერვისები `hrefFor`-ს გადმოსცემენ */
+  params?: CatalogParams;
+  /**
+   * ბმულის აწყობა გვერდის ნომრიდან.
+   *
+   * სერვისების სიას სხვა პარამეტრები აქვს (ქალაქი, ბრენდის გარეშე), ანუ
+   * `CatalogParams`-ში ვერ ჩაჯდება. მარკირება კი ერთი და იგივეა, და მისი
+   * მეორედ დაწერა ნიშნავდა, რომ ერთი გასწორება ორ ადგილას უნდა გაკეთდეს.
+   */
+  hrefFor?: (page: number) => string;
 }) {
   if (total <= 1) return null;
 
   const href = (page: number) =>
-    catalogHref(params, { page: page === 1 ? undefined : String(page) });
+    hrefFor
+      ? hrefFor(page)
+      : catalogHref(params ?? {}, {
+          page: page === 1 ? undefined : String(page),
+        });
 
   return (
     <nav

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Phone } from "lucide-react";
+import { Phone, Star } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
   getCustomerOrders,
@@ -10,6 +10,9 @@ import {
   requestReturn,
   type CustomerOrder,
 } from "@/services/orders";
+import { getMyReviewedIds } from "@/services/reviews";
+import { getCustomerBookings } from "@/services/bookings";
+import ReviewForm from "@/components/reviews/ReviewForm";
 import { useCart } from "@/lib/cartStore";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import {
@@ -20,9 +23,14 @@ import {
   Notice,
   Skeleton,
 } from "@/components/ui/Surface";
-import { formatDateTime, gel } from "@/lib/format";
+import { formatDate, formatDateTime, gel } from "@/lib/format";
 import { isReturnWindowOpen } from "@/lib/order-status";
-import type { FulfillmentStatus, PaymentStatus } from "@/types";
+import type {
+  BookingRequest,
+  BookingStatus,
+  FulfillmentStatus,
+  PaymentStatus,
+} from "@/types";
 
 /** ერთი ნაწილის გასაღები: შეკვეთა და ვენდორი ერთად */
 const partKey = (orderId: string, vendorId: string) => `${orderId}/${vendorId}`;
@@ -39,6 +47,18 @@ const partMeta: Record<
   shipped: { label: "გზაშია", tone: "pending" },
   delivered: { label: "მიწოდებული", tone: "success" },
   cancelled: { label: "გაუქმებული", tone: "neutral" },
+};
+
+/* ჯავშნის სტატუსი მყიდველის ენაზე. ვენდორი ხედავს „დაკავშირებულს", რადგან
+   ეს მისი მოქმედებაა, მყიდველისთვის კი იგივე „დაგიკავშირდნენ"-ია. */
+const bookingMeta: Record<
+  BookingStatus,
+  { label: string; tone: "neutral" | "pending" | "success" | "danger" }
+> = {
+  new: { label: "გაგზავნილია", tone: "pending" },
+  contacted: { label: "დაგიკავშირდნენ", tone: "neutral" },
+  completed: { label: "შესრულებულია", tone: "success" },
+  cancelled: { label: "გაუქმებულია", tone: "danger" },
 };
 
 const paymentMeta: Record<
@@ -66,11 +86,29 @@ export default function CustomerOrdersPage() {
   const addToCart = useCart((state) => state.add);
   const [notice, setNotice] = useState("");
 
+  /* რომელ ნივთს აქვს უკვე შეფასება და რომელს წერს ახლა.
+     ერთი მოთხოვნა მთელ გვერდზე და არა თითო ნივთზე თითო: ჩავარდნისას
+     უბრალოდ ცარიელი სიმრავლე რჩება და ღილაკი ჩანს, რაც უსაფრთხოა.
+     მეორედ დაწერას სერვერი ისედაც არ გაატარებს. */
+  const [reviewed, setReviewed] = useState<Set<string>>(new Set());
+  const [writing, setWriting] = useState<string | null>(null);
+
+  /* ჯავშნები იმავე გვერდზეა და არა ცალკე: მყიდველისთვის „რა ვიყიდე"
+     ერთი კითხვაა და არა ორი. თანაც სერვისის შეფასების ერთადერთი
+     შესასვლელი სწორედ ესაა, რადგან „შესრულდა" ჯავშანზე წერია. */
+  const [bookings, setBookings] = useState<BookingRequest[]>([]);
+
   useEffect(() => {
     if (loading || !firebaseUser) return;
     getCustomerOrders(firebaseUser.uid)
       .then((orders) => setData({ orders, at: Date.now() }))
       .catch(() => setData({ orders: [], at: Date.now() }));
+    getMyReviewedIds(firebaseUser.uid)
+      .then(setReviewed)
+      .catch(() => setReviewed(new Set()));
+    getCustomerBookings(firebaseUser.uid)
+      .then(setBookings)
+      .catch(() => setBookings([]));
   }, [firebaseUser, loading]);
 
   /**
@@ -189,7 +227,10 @@ export default function CustomerOrdersPage() {
 
   const { orders, at } = data;
 
-  if (orders.length === 0) {
+  /* ცარიელი მდგომარეობა ორივეს ითვლის: ჯავშანი შეკვეთის გარეშეც შეიძლება
+     არსებობდეს, ხოლო „შეკვეთები ჯერ არ არის" იმ მშობელს, ვისაც ჯავშანი
+     დატოვებული აქვს, პირდაპირ ატყუებდა. */
+  if (orders.length === 0 && bookings.length === 0) {
     return (
       <Container size="narrow" className="py-16">
         <EmptyState
@@ -206,10 +247,12 @@ export default function CustomerOrdersPage() {
       <h1 className="font-display text-3xl font-bold text-gray-900">
         ჩემი შეკვეთები
       </h1>
-      <p className="mt-2 leading-relaxed text-gray-600">
-        თითოეული გამყიდველი თავის ნაწილს ცალკე გზავნის, ამიტომ სტატუსიც
-        ცალკეა. მიწოდების დასაზუსტებლად პირდაპირ მას დაუკავშირდით.
-      </p>
+      {orders.length > 0 && (
+        <p className="mt-2 leading-relaxed text-gray-600">
+          თითოეული გამყიდველი თავის ნაწილს ცალკე გზავნის, ამიტომ სტატუსიც
+          ცალკეა. მიწოდების დასაზუსტებლად პირდაპირ მას დაუკავშირდით.
+        </p>
+      )}
 
       {/* შედეგი სიის თავში და არა მწკრივთან: მყიდველი ღილაკის დაჭერის
           შემდეგ კალათისკენ იყურება და არა უკან. */}
@@ -261,23 +304,60 @@ export default function CustomerOrdersPage() {
                       </div>
 
                       <ul className="flex flex-col gap-1">
-                        {part.sub.items.map((item) => (
-                          <li
-                            key={item.productId}
-                            className="tnum flex justify-between gap-3 text-sm text-gray-700"
-                          >
-                            <span className="truncate">
-                              {item.name}
-                              <span className="text-gray-400">
-                                {" "}
-                                × {item.quantity}
-                              </span>
-                            </span>
-                            <span className="shrink-0">
-                              {gel(item.price * item.quantity)}
-                            </span>
-                          </li>
-                        ))}
+                        {part.sub.items.map((item) => {
+                          /* შეფასება მხოლოდ ჩაბარებულზე. ღილაკის დამალვა
+                             სხვა სტატუსზე თავაზიანობაა: მშობელს ჯერ არ
+                             უნახავს ის, რასაც შეაფასებდა. ნამდვილი ბარიერი
+                             სერვერზეა და შეკვეთასაც და სტატუსსაც ამოწმებს. */
+                          const canReview = part.sub.status === "delivered";
+                          const key = `${order.id}/${item.productId}`;
+                          const done = reviewed.has(item.productId);
+                          return (
+                            <li key={item.productId} className="flex flex-col gap-1.5">
+                              <div className="tnum flex justify-between gap-3 text-sm text-gray-700">
+                                <span className="truncate">
+                                  {item.name}
+                                  <span className="text-gray-400">
+                                    {" "}
+                                    × {item.quantity}
+                                  </span>
+                                </span>
+                                <span className="shrink-0">
+                                  {gel(item.price * item.quantity)}
+                                </span>
+                              </div>
+
+                              {canReview &&
+                                (done ? (
+                                  <p className="flex items-center gap-1 text-xs text-gray-500">
+                                    <Star size={12} className="fill-accent-400 text-accent-400" />
+                                    შეფასებულია
+                                  </p>
+                                ) : writing === key ? (
+                                  <ReviewForm
+                                    targetType="product"
+                                    targetId={item.productId}
+                                    sourceId={order.id}
+                                    targetName={item.name}
+                                    onDone={() => {
+                                      setWriting(null);
+                                      setReviewed((previous) =>
+                                        new Set(previous).add(item.productId)
+                                      );
+                                    }}
+                                  />
+                                ) : (
+                                  <button
+                                    onClick={() => setWriting(key)}
+                                    className="flex w-fit items-center gap-1 text-xs text-secondary-700 transition-colors hover:text-secondary-800"
+                                  >
+                                    <Star size={12} />
+                                    შეფასების დატოვება
+                                  </button>
+                                ))}
+                            </li>
+                          );
+                        })}
                       </ul>
 
                       {/* ნომერი მხოლოდ მაშინ, როცა შეკვეთა ცოცხალია.
@@ -357,8 +437,77 @@ export default function CustomerOrdersPage() {
         })}
       </ul>
 
+      {bookings.length > 0 && (
+        <section className="mt-10">
+          <h2 className="font-display text-2xl font-bold text-gray-900">
+            ჩემი ჯავშნები
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-gray-600">
+            სერვისზე გადახდა საიტზე არ ხდება. ვენდორი დაგიკავშირდებათ და
+            თანხას ადგილზე გადაიხდით.
+          </p>
+
+          <ul className="mt-5 flex flex-col gap-3">
+            {bookings.map((booking) => {
+              const meta = bookingMeta[booking.status];
+              const done = reviewed.has(booking.serviceId);
+              const key = `booking/${booking.id}`;
+              return (
+                <Card key={booking.id} as="li" className="flex flex-col gap-2 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-medium text-gray-900">
+                      {booking.serviceName}
+                    </p>
+                    <Badge tone={meta.tone}>{meta.label}</Badge>
+                  </div>
+                  <p className="tnum text-sm text-gray-500">
+                    {formatDate(booking.createdAt)}
+                  </p>
+                  {booking.note && (
+                    <p className="text-sm leading-relaxed text-gray-700">
+                      {booking.note}
+                    </p>
+                  )}
+
+                  {/* შეფასება მხოლოდ შესრულებულზე, იგივე წესით, რაც
+                      ჩაბარებულ ნივთზე. */}
+                  {booking.status === "completed" &&
+                    (done ? (
+                      <p className="flex items-center gap-1 text-xs text-gray-500">
+                        <Star size={12} className="fill-accent-400 text-accent-400" />
+                        შეფასებულია
+                      </p>
+                    ) : writing === key ? (
+                      <ReviewForm
+                        targetType="service"
+                        targetId={booking.serviceId}
+                        sourceId={booking.id}
+                        targetName={booking.serviceName}
+                        onDone={() => {
+                          setWriting(null);
+                          setReviewed((previous) =>
+                            new Set(previous).add(booking.serviceId)
+                          );
+                        }}
+                      />
+                    ) : (
+                      <button
+                        onClick={() => setWriting(key)}
+                        className="flex w-fit items-center gap-1 text-xs text-secondary-700 transition-colors hover:text-secondary-800"
+                      >
+                        <Star size={12} />
+                        შეფასების დატოვება
+                      </button>
+                    ))}
+                </Card>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       <p className="mt-8 text-sm text-gray-500">
-        ბოლო {orders.length} შეკვეთა.{" "}
+        {orders.length > 0 && `ბოლო ${orders.length} შეკვეთა. `}
         <Link href="/products" className="text-secondary-700 hover:underline">
           შოპინგის გაგრძელება
         </Link>

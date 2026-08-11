@@ -5,8 +5,11 @@ import { notFound } from "next/navigation";
 import { ChevronRight, ImageOff, MapPin, Phone, Store, Users } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
 import BookingForm from "@/components/services/BookingForm";
+import ReviewList from "@/components/reviews/ReviewList";
+import Stars from "@/components/reviews/Stars";
 import { getServiceBySlug } from "@/lib/server/services-catalog";
 import { getVendorPublic } from "@/lib/server/catalog";
+import { getReviews } from "@/lib/server/reviews";
 import { Container } from "@/components/ui/Surface";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import { photoTintFor } from "@/lib/photo-tint";
@@ -43,7 +46,10 @@ export default async function ServicePage({ params }: Props) {
   const service = await getServiceBySlug(slug);
   if (!service) notFound();
 
-  const vendor = await getVendorPublic(service.vendorId);
+  const [vendor, reviews] = await Promise.all([
+    getVendorPublic(service.vendorId),
+    getReviews(service.id),
+  ]);
   const ages = ageRangeLabel(service.ageGroups);
 
   /* შემსრულებლის რეკვიზიტები. სერვისი მშობელსა და ვენდორს შორის ხდება,
@@ -117,6 +123,21 @@ export default async function ServicePage({ params }: Props) {
             <h1 className="font-display text-3xl leading-tight font-bold text-gray-900">
               {service.name}
             </h1>
+
+            {service.ratingCount > 0 && (
+              <a
+                href="#shefasebebi"
+                className="flex w-fit items-center gap-2 text-sm text-gray-600 transition-colors hover:text-gray-900"
+              >
+                <Stars value={service.ratingAvg} />
+                <span className="tnum font-medium text-gray-900">
+                  {service.ratingAvg}
+                </span>
+                <span className="tnum text-gray-500">
+                  ({service.ratingCount})
+                </span>
+              </a>
+            )}
 
             {/* ფასი ტექსტია, ამიტომ მის გვერდით ღიად წერია, რომ ეს
                 საორიენტაციოა: რიცხვის სახით ჩვენება დაპირებას შექმნიდა,
@@ -194,6 +215,15 @@ export default async function ServicePage({ params }: Props) {
               )}
             </div>
           )}
+
+          <div id="shefasebebi" className="scroll-mt-24">
+            <ReviewList
+              reviews={reviews}
+              ratingAvg={service.ratingAvg}
+              ratingCount={service.ratingCount}
+              targetType="service"
+            />
+          </div>
         </div>
       </div>
     </Container>

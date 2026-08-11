@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ImageOff, MapPin } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
+import Stars from "@/components/reviews/Stars";
 import { cn } from "@/lib/cn";
 import { photoTintFor } from "@/lib/photo-tint";
 import { ageRangeLabel } from "@/lib/taxonomy";
@@ -63,6 +64,15 @@ export default function ServiceCard({
             {rest > 0 && ` +${rest}`}
           </span>
         </p>
+
+        {service.ratingCount > 0 && (
+          <p className="flex items-center gap-1">
+            <Stars value={service.ratingAvg} size={12} />
+            <span className="tnum text-xs text-gray-500">
+              ({service.ratingCount})
+            </span>
+          </p>
+        )}
 
         {age && (
           <p className="tnum w-fit rounded-sm bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">

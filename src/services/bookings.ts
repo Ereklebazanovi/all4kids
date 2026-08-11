@@ -56,6 +56,27 @@ export async function setBookingStatus(
 }
 
 /**
+ * მყიდველის ჯავშნები, ახლებით.
+ *
+ * მოთხოვნა ატარებს იმ ფილტრს, რომელზეც წესი დგას (`customerUid == uid`).
+ * ეს გვერდი მხოლოდ ინფორმაციისთვის არ არსებობს: სერვისის შეფასების
+ * ერთადერთი შესასვლელი სწორედ აქ არის, რადგან „შესრულდა" ჯავშანზე წერია
+ * და არა სერვისზე.
+ */
+export async function getCustomerBookings(
+  customerUid: string
+): Promise<BookingRequest[]> {
+  const q = query(
+    collection(db, COLLECTIONS.bookingRequests),
+    where("customerUid", "==", customerUid),
+    orderBy("createdAt", "desc"),
+    limit(PANEL_LIMIT)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ ...d.data(), id: d.id }) as BookingRequest);
+}
+
+/**
  * ვენდორის ჯავშნები, ახლებით.
  *
  * მოთხოვნა თავად ატარებს იმ ფილტრს, რომელზეც წესი დგას (`vendorId == uid`):

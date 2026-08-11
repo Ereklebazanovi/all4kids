@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ImageOff } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
+import Stars from "@/components/reviews/Stars";
 import { cn } from "@/lib/cn";
 import { gel } from "@/lib/format";
 import { photoTintFor } from "@/lib/photo-tint";
@@ -79,6 +80,18 @@ export default function ProductCard({
         <p className="line-clamp-2 text-sm leading-snug text-gray-800 group-hover:text-primary-700">
           {product.name}
         </p>
+
+        {/* რეიტინგი მხოლოდ მაშინ, როცა მართლა არსებობს. ცარიელი ვარსკვლავები
+            ყველა ბარათზე იმას ეუბნება მშობელს, რომ არაფერი მოსწონთ, მაშინ
+            როცა უბრალოდ ჯერ არავის უწერია. */}
+        {product.ratingCount > 0 && (
+          <p className="flex items-center gap-1">
+            <Stars value={product.ratingAvg} size={12} />
+            <span className="tnum text-xs text-gray-500">
+              ({product.ratingCount})
+            </span>
+          </p>
+        )}
 
         {age && (
           <p className="tnum mt-0.5 w-fit rounded-sm bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">

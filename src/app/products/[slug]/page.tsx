@@ -13,7 +13,10 @@ import {
 } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
 import AddToCartButton from "@/components/AddToCartButton";
+import ReviewList from "@/components/reviews/ReviewList";
+import Stars from "@/components/reviews/Stars";
 import { getProductBySlug, getVendorPublic } from "@/lib/server/catalog";
+import { getReviews } from "@/lib/server/reviews";
 import { Container } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
 import { photoTintFor } from "@/lib/photo-tint";
@@ -50,7 +53,10 @@ export default async function ProductPage({ params }: Props) {
   const product = await getProductBySlug(slug);
   if (!product) notFound();
 
-  const vendor = await getVendorPublic(product.vendorId);
+  const [vendor, reviews] = await Promise.all([
+    getVendorPublic(product.vendorId),
+    getReviews(product.id),
+  ]);
   const hasSale = product.salePrice != null;
   const inStock = product.stock > 0;
 
@@ -132,6 +138,24 @@ export default async function ProductPage({ params }: Props) {
             <h1 className="font-display text-3xl leading-tight font-bold text-gray-900">
               {product.name}
             </h1>
+
+            {/* რეიტინგი სათაურის ქვეშ და არა ბოლოში: ის ყიდვის
+                გადაწყვეტილებას ეხება და არა აღწერას. ღილაკი შეფასებების
+                სიაზე გადაჰყავს, სადაც ისინი ისედაც ამ გვერდზეა. */}
+            {product.ratingCount > 0 && (
+              <a
+                href="#shefasebebi"
+                className="flex w-fit items-center gap-2 text-sm text-gray-600 transition-colors hover:text-gray-900"
+              >
+                <Stars value={product.ratingAvg} />
+                <span className="tnum font-medium text-gray-900">
+                  {product.ratingAvg}
+                </span>
+                <span className="tnum text-gray-500">
+                  ({product.ratingCount})
+                </span>
+              </a>
+            )}
 
             <div className="tnum flex items-baseline gap-3">
               <span className="text-3xl font-bold text-gray-900">
@@ -228,6 +252,14 @@ export default async function ProductPage({ params }: Props) {
               )}
             </div>
           )}
+
+          <div id="shefasebebi" className="scroll-mt-24">
+            <ReviewList
+              reviews={reviews}
+              ratingAvg={product.ratingAvg}
+              ratingCount={product.ratingCount}
+            />
+          </div>
         </div>
       </div>
     </Container>

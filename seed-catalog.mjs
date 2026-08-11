@@ -556,6 +556,41 @@ async function seedServiceVendors(now) {
   return byName;
 }
 
+/** კატეგორიის სახელი → ფოტო. ჩამოსატვირთად: node demo-photos.mjs services */
+function loadServicePhotos() {
+  return existsSync(PHOTO_FILE)
+    ? JSON.parse(readFileSync(PHOTO_FILE, "utf8"))
+    : {};
+}
+
+/**
+ * უკვე დათესილ სერვისებზე ფოტოს განახლება.
+ *
+ * ცალკე გზაა, რადგან ფოტოები სერვისებზე გვიან დაემატა და მათი დადება არ
+ * უნდა ნიშნავდეს მთელი კატალოგის ხელახლა თესვას.
+ */
+async function refreshServicePhotos(docs) {
+  const photos = loadServicePhotos();
+  const cats = await db.collection("categories").get();
+  const nameById = new Map(cats.docs.map((d) => [d.id, d.data().name]));
+
+  let updated = 0;
+  for (const doc of docs) {
+    const photo = photos[nameById.get(doc.data().categoryId)];
+    if (!photo || doc.data().images?.[0] === photo) continue;
+    await doc.ref.update({ images: [photo], updatedAt: Date.now() });
+    updated += 1;
+  }
+
+  console.log(
+    updated > 0
+      ? `სატესტო სერვისები უკვე არსებობს: ${docs.length} ცალი. ` +
+          `ფოტო განუახლდა ${updated}-ს.`
+      : `სატესტო სერვისები უკვე არსებობს: ${docs.length} ცალი, ფოტოები ახალია. ` +
+          "ტექსტის შესაცვლელად: node seed-catalog.mjs clean"
+  );
+}
+
 async function seedServices() {
   const now = Date.now();
 
@@ -577,14 +612,23 @@ async function seedServices() {
     .where("seedTag", "==", SEED_TAG)
     .get();
   if (!existing.empty) {
-    console.log(
-      `სატესტო სერვისები უკვე არსებობს: ${existing.size} ცალი. ` +
-        "ხელახლა დასათესად: node seed-catalog.mjs clean"
-    );
+    /* უკვე დათესილზე მხოლოდ ფოტოებს ვანახლებთ და ხელახლა არ ვთესავთ.
+
+       ალტერნატივა `clean` იქნებოდა, ის კი პროდუქტების კატალოგსაც წაშლიდა:
+       280 პროდუქტის ხელახლა შექმნა ხუთი ფოტოს გამო აშკარად არათანაბარი
+       გაცვლაა. ტექსტის შესაცვლელად `clean` კვლავ საჭიროა. */
+    await refreshServicePhotos(existing.docs);
     return;
   }
 
   const vendorIds = await seedServiceVendors(now);
+
+  /* ფოტო კატეგორიიდან მოსდევს და არა თითოეულ სერვისს ცალკე: დემო მონაცემზე
+     უნიკალური კადრი ვიზუალურად არაფერს მატებს, ხოლო რუკა `clean`-ს
+     გადაურჩება, ანუ ხელახალი თესვა ფოტოებს არ კარგავს. */
+  const photos = loadServicePhotos();
+  let withoutPhoto = 0;
+
   const writes = [];
 
   SERVICES.forEach((service, index) => {
@@ -601,6 +645,9 @@ async function seedServices() {
       throw new Error(`მაღაზია ვერ მოიძებნა: „${service.vendor}"`);
     }
 
+    const photo = photos[category.name];
+    if (!photo) withoutPhoto += 1;
+
     const ref = db.collection("services").doc();
     writes.push({
       ref,
@@ -610,8 +657,8 @@ async function seedServices() {
         slug: `${makeSlug(service.name)}-${ref.id.slice(0, 6).toLowerCase()}`,
         description: service.description,
         priceInfo: service.priceInfo,
-        // ფოტო დემო მონაცემში არ გვაქვს: ბარათი ტონირებულ სლოტს ხატავს
-        images: [],
+        // ფოტოს გარეშე ბარათი ტონირებულ სლოტს ხატავს და გატეხილი არ ჩანს
+        images: photo ? [photo] : [],
         categoryId: category.id,
         parentCategoryId: category.parentId ?? null,
         cities: service.cities,
@@ -634,10 +681,14 @@ async function seedServices() {
   });
 
   await commitAll(writes);
-  console.log(
-    `შეიქმნა ${writes.length} სერვისი ${vendorIds.size} მაღაზიაში.\n` +
-      "წასაშლელად: node seed-catalog.mjs clean"
-  );
+  console.log(`შეიქმნა ${writes.length} სერვისი ${vendorIds.size} მაღაზიაში.`);
+  if (withoutPhoto > 0) {
+    console.log(
+      `  ${withoutPhoto} სერვისი ფოტოს გარეშე. ჩამოსატვირთად: ` +
+        "node demo-photos.mjs services"
+    );
+  }
+  console.log("წასაშლელად: node seed-catalog.mjs clean");
 }
 
 const mode = process.argv[2] ?? "seed";

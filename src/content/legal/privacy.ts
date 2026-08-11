@@ -9,8 +9,8 @@ export const PRIVACY_VERSION = "1.3";
 export const privacy: LegalDoc = {
   title: "კონფიდენციალურობის პოლიტიკა",
   version: PRIVACY_VERSION,
-  effectiveFrom: "{{ თარიღი }}",
-  updatedAt: "{{ თარიღი }}",
+  effectiveFrom: "15 აგვისტო, 2026",
+  updatedAt: "15 აგვისტო, 2026",
   intro: [
     "წინამდებარე დოკუმენტი განმარტავს, თუ რა პერსონალურ მონაცემებს ვაგროვებთ all4kids.ge-ზე, რა მიზნით ვამუშავებთ, ვის გადავცემთ მათ და რა უფლებები გაქვთ თქვენ. პოლიტიკა წარმოადგენს [წესებისა და პირობების](/terms) განუყოფელ ნაწილს.",
   ],

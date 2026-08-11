@@ -5,9 +5,13 @@
  * ითხოვს. ფოტოები ყალბ პროდუქტებზე ჯდება და მხოლოდ დემონსტრაციისთვისაა.
  * ნამდვილ გაშვებამდე: node seed-catalog.mjs clean
  *
- * ორი ბრძანება:
+ * ბრძანებები:
  *   node demo-photos.mjs fetch <საქაღალდე>   ჩამოტვირთვა და საკონტროლო ფურცელი
  *   node demo-photos.mjs apply <საქაღალდე>   Cloudinary-ში ატვირთვა და ბაზაში ჩაწერა
+ *   node demo-photos.mjs services            სერვისების კატეგორიების ფოტოები
+ *
+ * `services` სამივე ნაბიჯს ერთად აკეთებს და შედეგს `seed-photos.json`-ში
+ * წერს: სერვისს ფოტო კატეგორიიდან მოსდევს და არა ცალკე თითოეულს.
  */
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -72,6 +76,26 @@ const QUERIES = [
   ["წიგნები და რვეულები", "stack of children books"],
   ["თოჯინები და ფიგურები", "plush toy bear"],
 ];
+
+/* სერვისების კატეგორიები.
+
+   ცალკე სიაა და პროდუქტების `QUERIES`-ში არ ერევა, ორი მიზეზით. პირველი:
+   შედეგი სხვაგან ინახება, პროდუქტის ფოტო კონკრეტულ პროდუქტზე იწერება,
+   სერვისის ფოტო კი კატეგორიის რუკაში. მეორე: საძიებო სიტყვა აქ საგანს
+   კი არა, მოქმედებას ეძებს, ანუ პორტრეტი აქ სწორი შედეგია და არა შეცდომა.
+
+   თითო კატეგორიაზე თითო ფოტოა და არა თითო სერვისზე: ჩვენი სერვისები
+   დემო მონაცემია და უნიკალური კადრის ძებნა ვიზუალურად არაფერს მატებს. */
+const SERVICE_QUERIES = [
+  ["საბავშვო თმის შეჭრა", "child getting haircut salon"],
+  ["ფოტოსესია", "baby photo session studio"],
+  ["რეპეტიტორი", "child studying with teacher"],
+  ["მუსიკა და ცეკვა", "children dance class"],
+  ["სათამაშო ცენტრები", "indoor playground kids"],
+];
+
+/** კატეგორიის სახელი → Cloudinary-ს public ID. იგივე ფაილს კითხულობს seed-catalog. */
+const SEED_PHOTO_FILE = "seed-photos.json";
 
 const PEXELS_KEY = process.env.PEXELS_API_KEY;
 
@@ -350,6 +374,97 @@ async function applyAll() {
   process.exit(0);
 }
 
+/* ---------------------------------------------------------------- services */
+
+/**
+ * სერვისების კატეგორიების ფოტოები.
+ *
+ * ერთი ბრძანება აკეთებს სამივე ნაბიჯს: ჩამოტვირთვას, Cloudinary-ში ატვირთვას
+ * და `seed-photos.json`-ში ჩაწერას. პროდუქტების გზისგან განსხვავებით აქ
+ * შუალედური ნაბიჯი არ არის საჭირო: ფოტო კონკრეტულ დოკუმენტზე კი არ იწერება,
+ * არამედ რუკაში, საიდანაც `seed-catalog.mjs services` მას თავად აიღებს.
+ *
+ * რუკა `clean`-ს გადაურჩება, ანუ სერვისების ხელახლა თესვა ფოტოებს არ კარგავს
+ * და Pexels-ს მეორედ არ ვაწუხებთ.
+ */
+async function fetchServicePhotos() {
+  if (!PEXELS_KEY) throw new Error("PEXELS_API_KEY არ არის .env.local-ში");
+  await mkdir(dir, { recursive: true });
+
+  const previous = await loadSeedPhotos();
+  const map = { ...previous };
+  let done = 0;
+
+  for (const [category, query] of SERVICE_QUERIES) {
+    if (!matchesOnly(category)) continue;
+
+    const res = await fetch(
+      `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}` +
+        "&per_page=1&size=medium",
+      { headers: { Authorization: PEXELS_KEY } }
+    );
+    const json = await res.json();
+    const photo = (json.photos ?? [])[0];
+    if (!photo) {
+      console.log(`ვერ მოიძებნა: ${category}`);
+      continue;
+    }
+
+    const img = await fetch(photo.src.large2x);
+    const buf = Buffer.from(await img.arrayBuffer());
+    const file = path.join(dir, `service-${makeFileName(category)}.jpg`);
+
+    /* კვადრატში აქვე ვჭრით, პროდუქტების გზის ანალოგიით: ბარათი კვადრატია
+       და სრული კადრის ნახევარი მაინც მოიჭრებოდა. */
+    await sharp(buf)
+      .resize(1200, 1200, { fit: "cover", position: "attention" })
+      .jpeg({ quality: 86 })
+      .toFile(file);
+
+    const publicId = await uploadToCloudinary(
+      file,
+      `service-${makeFileName(category)}-${Date.now().toString(36)}`
+    );
+
+    /* ძველი ასლი აღარავის სჭირდება. მხოლოდ მაშინ იშლება, თუ ის ჩვენი დემო
+       საქაღალდიდანაა: `destroyOnCloudinary` ამას თავად ამოწმებს. */
+    if (previous[category] && previous[category] !== publicId) {
+      await destroyOnCloudinary(previous[category]);
+    }
+
+    map[category] = publicId;
+    done += 1;
+    console.log(`${category}  ->  ${publicId}  (${(photo.alt ?? "").slice(0, 40)})`);
+  }
+
+  await writeFile(
+    path.join(process.cwd(), SEED_PHOTO_FILE),
+    `${JSON.stringify(map, null, 2)}\n`
+  );
+  console.log(
+    `\nდამუშავდა ${done} კატეგორია. ` +
+      "სერვისებზე დასადებად: node seed-catalog.mjs services"
+  );
+  process.exit(0);
+}
+
+async function loadSeedPhotos() {
+  try {
+    const raw = await readFile(
+      path.join(process.cwd(), SEED_PHOTO_FILE),
+      "utf8"
+    );
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+/** ქართული სახელი ლათინურ ფაილის სახელად. მხოლოდ ფაილისა და public ID-სთვის */
+function makeFileName(name) {
+  return createHash("sha1").update(name).digest("hex").slice(0, 10);
+}
+
 /** ჩანაწერის შენახვა demo-photos.json-ში, კატეგორიების რიგის შენარჩუნებით */
 async function saveChoice(category, value) {
   const file = path.join(process.cwd(), "demo-photos.json");
@@ -373,6 +488,7 @@ if (isSet) {
   await applyAll();
 } else if (command === "fetch") await fetchAll();
 else if (command === "apply") await applyAll();
+else if (command === "services") await fetchServicePhotos();
 else {
   console.error("უცნობი ბრძანება");
   process.exit(1);

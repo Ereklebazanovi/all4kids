@@ -13,8 +13,8 @@ export const TERMS_VERSION = "1.2";
 export const terms: LegalDoc = {
   title: "წესები და პირობები",
   version: TERMS_VERSION,
-  effectiveFrom: "{{ თარიღი }}",
-  updatedAt: "{{ თარიღი }}",
+  effectiveFrom: "15 აგვისტო, 2026",
+  updatedAt: "15 აგვისტო, 2026",
   intro: [
     "გთხოვთ, ყურადღებით გაეცნოთ წინამდებარე წესებსა და პირობებს. ვებგვერდით all4kids.ge სარგებლობა და შეკვეთის გაფორმება ნიშნავს, რომ თქვენ სრულად ეთანხმებით ამ დოკუმენტში მოცემულ პირობებს.",
   ],

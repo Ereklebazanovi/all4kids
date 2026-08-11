@@ -6,6 +6,8 @@
  *   node seed-catalog.mjs seed       → ქმნის სატესტო კატალოგს (მაღაზიები + პროდუქტები)
  *   node seed-catalog.mjs services   → ქმნის სატესტო სერვისებს და მათ მაღაზიებს
  *   node seed-catalog.mjs clean      → შლის მხოლოდ ამ სკრიპტით შექმნილს
+ *   node seed-catalog.mjs reset      → გაშვების წინა გასუფთავება, ხელით
+ *                                      შექმნილი სატესტო მონაცემის ჩათვლით
  *
  * `photos` იმიტომ არსებობს ცალკე, რომ Cloudinary-ს ფოტოები პროდუქტებზეა
  * მიბმული და `clean` მათ პროდუქტებთან ერთად წაშლიდა. რუკა `seed-photos.json`-ში
@@ -323,6 +325,183 @@ async function clean() {
   );
 
   await writeBrandOptions();
+}
+
+/* ==========================================================================
+   გაშვების წინა გასუფთავება.
+
+   `clean` სვამს კითხვას „რა დავთესე" და მხოლოდ `seedTag`-იან ჩანაწერებს
+   შლის. ხელით შექმნილ სატესტო მონაცემს ის ვერ ხედავს, ანუ „გავასუფთავე და
+   ინდექსაცია გავხსენი" ცოცხალ საიტზე ტოვებდა ხელით შექმნილ პროდუქტს,
+   სატესტო შეკვეთას და ვენდორის ბალანსზე გამოგონილ ლარებს. სამივე ნახულია
+   ბაზაში და არა ნავარაუდევი.
+
+   `reset` სხვა კითხვას სვამს: „რა უნდა დარჩეს გაშვების დღეს". რჩება
+   მხოლოდ ის, რაც პლატფორმისაა და ხელით არის აწყობილი: კატეგორიები,
+   `settings/platform` და ცოცხალი ანგარიშები. დანარჩენი ტესტირების ნარჩენია.
+
+   ორი დამცავი მექანიზმი:
+
+   პირველი, ნაგულისხმევად არაფერს შლის. ჯერ ჩამონათვალს ბეჭდავს, რომ
+   არა-seed ჩანაწერები თვალით შემოწმდეს, რადგან სწორედ ისინი შეიძლება
+   აღმოჩნდეს ნამდვილი. წაშლა ცალკე დროშას ითხოვს.
+
+   მეორე, `NEXT_PUBLIC_SITE_URL`-ის შევსების შემდეგ ბრძანება ითიშება. ეს
+   ის ერთი ცვლადია, რომელიც ინდექსაციას ხსნის (`src/lib/site.ts`), ანუ
+   მისი არსებობა ნიშნავს, რომ საიტი გაშვებულია და კოლექციებში ნამდვილი
+   შეკვეთები დგას. ჩავარდნილი გადახდის ჩანაწერი მაშინ უკვე ერთადერთი
+   წყაროა იმისა, რამდენი გადახდა ვერ სრულდება (იხ. AUDIT-ის მე-15 პუნქტი),
+   და მისი წაშლა ინფორმაციის დაკარგვაა და არა გასუფთავება.
+   ========================================================================== */
+
+/** ერთი გვერდი ჩამონათვალში, რომ ასეული სახელი ეკრანს არ წაშალოს */
+const PREVIEW = 15;
+
+function listNames(docs, field = "name") {
+  const names = docs.slice(0, PREVIEW).map((d) => d.get(field) ?? d.id);
+  const rest = docs.length - names.length;
+  return names.map((n) => `      ${n}`).join("\n") + (rest > 0 ? `\n      ... და კიდევ ${rest}` : "");
+}
+
+async function reset(confirmed) {
+  if (env.NEXT_PUBLIC_SITE_URL) {
+    console.log(
+      "reset გაშვების წინა ხელსაწყოა და დაბლოკილია.\n" +
+        "`.env.local`-ში `NEXT_PUBLIC_SITE_URL` შევსებულია, ანუ ინდექსაცია ღიაა\n" +
+        "და კოლექციებში ნამდვილი შეკვეთები უნდა იდგეს. თუ მართლა გჭირდება,\n" +
+        "ჯერ ეს ცვლადი მოხსენი."
+    );
+    return;
+  }
+
+  const [
+    products,
+    services,
+    vendors,
+    orders,
+    subOrders,
+    reviews,
+    bookings,
+    categoryRequests,
+    notifications,
+    payouts,
+    users,
+    categories,
+  ] = await Promise.all([
+    db.collection("products").get(),
+    db.collection("services").get(),
+    db.collection("vendors").get(),
+    db.collection("orders").get(),
+    db.collectionGroup("subOrders").get(),
+    db.collection("reviews").get(),
+    db.collection("bookingRequests").get(),
+    db.collection("categoryRequests").get(),
+    db.collectionGroup("notifications").get(),
+    db.collectionGroup("payouts").get(),
+    db.collection("users").get(),
+    db.collection("categories").get(),
+  ]);
+
+  const seeded = (snap) => snap.docs.filter((d) => d.get("seedTag") === SEED_TAG);
+  const manual = (snap) => snap.docs.filter((d) => d.get("seedTag") !== SEED_TAG);
+
+  /* მაღაზია ერთადერთია, რაც ხელით შექმნილს გადაურჩება: ვენდორის დოკუმენტი
+     ნამდვილ ანგარიშზეა მიბმული, ანუ მისი წაშლა ადამიანს პანელს ტეხს და არა
+     კატალოგს ასუფთავებს. ბალანსი კი ნულდება, რადგან ის სატესტო შეკვეთიდან
+     დაგროვდა და გაშვების დღეს გამოგონილ ვალდებულებას ნიშნავს. */
+  const vendorsToDelete = seeded(vendors);
+  const vendorsToKeep = manual(vendors);
+
+  const manualProducts = manual(products);
+  const manualServices = manual(services);
+
+  console.log("წაიშლება:\n");
+  console.log(`  პროდუქტი                 ${products.size}`);
+  if (manualProducts.length > 0) {
+    console.log(`    მათგან ხელით შექმნილი  ${manualProducts.length}`);
+    console.log(listNames(manualProducts));
+  }
+  console.log(`  სერვისი                  ${services.size}`);
+  if (manualServices.length > 0) {
+    console.log(`    მათგან ხელით შექმნილი  ${manualServices.length}`);
+    console.log(listNames(manualServices));
+  }
+  console.log(`  სატესტო მაღაზია          ${vendorsToDelete.length}`);
+  console.log(`  შეკვეთა                  ${orders.size} (${subOrders.size} ქვე-შეკვეთა)`);
+  console.log(`  შეფასება                 ${reviews.size}`);
+  console.log(`  ჯავშნის მოთხოვნა         ${bookings.size}`);
+  console.log(`  კატეგორიის მოთხოვნა      ${categoryRequests.size}`);
+  console.log(`  შეტყობინება              ${notifications.size}`);
+  console.log(`  გადარიცხვის ჩანაწერი     ${payouts.size}`);
+
+  console.log("\nრჩება:\n");
+  console.log(`  კატეგორია                ${categories.size}`);
+  console.log(`  მომხმარებელი             ${users.size}`);
+  console.log(`  settings/platform        ხელუხლებელი`);
+  if (vendorsToKeep.length > 0) {
+    console.log(`  ნამდვილი მაღაზია         ${vendorsToKeep.length}, ბალანსი ნულდება`);
+    for (const vendor of vendorsToKeep) {
+      const balance = vendor.get("pendingBalance") ?? 0;
+      const debt = vendor.get("payoutDebt") ?? 0;
+      console.log(
+        `      ${vendor.get("businessName") ?? vendor.id}` +
+          ` (ბალანსი ${balance}, ვალი ${debt})`
+      );
+    }
+    console.log("\n  ამ მაღაზიების ტექსტი ხელით შეამოწმე: სატესტო აღწერა საჯარო გვერდზე რჩება.");
+  }
+
+  if (!confirmed) {
+    console.log("\nარაფერი წაშლილა. დასადასტურებლად:\n  node seed-catalog.mjs reset --yes");
+    return;
+  }
+
+  await deleteAll(products.docs);
+  await deleteAll(services.docs);
+  await deleteAll(vendorsToDelete);
+  await deleteAll(subOrders.docs);
+  await deleteAll(orders.docs);
+  await deleteAll(reviews.docs);
+  await deleteAll(bookings.docs);
+  await deleteAll(categoryRequests.docs);
+  await deleteAll(notifications.docs);
+  await deleteAll(payouts.docs);
+
+  /* ბალანსი ნულდება და არა კლებულობს წაშლილი შეკვეთების ჯამით: სრული
+     გასუფთავების შემდეგ სწორი მნიშვნელობა ცნობილია და დელტების დათვლა
+     მხოლოდ შეცდომის ადგილს ამატებდა. */
+  const now = Date.now();
+  const zeroed = [];
+  for (const vendor of vendorsToKeep) {
+    if ((vendor.get("pendingBalance") ?? 0) === 0 && (vendor.get("payoutDebt") ?? 0) === 0) {
+      continue;
+    }
+    zeroed.push({
+      ref: vendor.ref,
+      data: { pendingBalance: 0, payoutDebt: 0, updatedAt: now },
+    });
+  }
+  for (const user of users.docs) {
+    if ((user.get("unreadNotifications") ?? 0) === 0) continue;
+    zeroed.push({
+      ref: user.ref,
+      data: { unreadNotifications: 0, updatedAt: now },
+    });
+  }
+  for (let index = 0; index < zeroed.length; index += 400) {
+    const batch = db.batch();
+    for (const write of zeroed.slice(index, index + 400)) {
+      batch.update(write.ref, write.data);
+    }
+    await batch.commit();
+  }
+
+  console.log(`\nგასუფთავდა. ნულზე დაბრუნდა ${zeroed.length} დოკუმენტის მრიცხველი.`);
+  await writeBrandOptions();
+  console.log(
+    "\nშემდეგი ნაბიჯი: `NEXT_PUBLIC_SITE_URL=https://www.all4kids.ge` Vercel-ზეც\n" +
+      "და `.env.local`-შიც. ამის შემდეგ robots.txt იხსნება და ეს ბრძანება ითიშება."
+  );
 }
 
 /**
@@ -692,7 +871,8 @@ async function seedServices() {
 }
 
 const mode = process.argv[2] ?? "seed";
-if (mode === "clean") await clean();
+if (mode === "reset") await reset(process.argv.includes("--yes"));
+else if (mode === "clean") await clean();
 else if (mode === "backfill") await backfill();
 else if (mode === "photos") await capturePhotos();
 else if (mode === "services") await seedServices();

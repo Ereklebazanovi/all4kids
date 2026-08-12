@@ -421,7 +421,7 @@ export async function createOrder(
       );
       if (deliveryFee === null) {
         throw new CheckoutError(
-          `„${vendor.businessName}" ${input.city}-ში მიტანას არ ასრულებს. მოხსენით მისი ნივთები ან შეცვალეთ ქალაქი.`
+          `„${vendor.businessName}" არჩეულ ქალაქში (${input.city}) მიწოდებას არ უზრუნველყოფს. ამოიღეთ მისი ნივთები კალათიდან.`
         );
       }
 

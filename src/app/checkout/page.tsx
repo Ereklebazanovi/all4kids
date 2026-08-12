@@ -215,10 +215,15 @@ export default function CheckoutPage() {
             />
           </Field>
 
+          {/* `danger` და არა `pending`: ეს გაფრთხილება შეკვეთას აჩერებს.
+              ქალაქი ფრჩხილებში სახელობით ფორმაშია, რადგან ქართული ბრუნვა
+              სუფიქსის მიბმით არ კეთდება. */}
           {blocked && (
-            <Notice tone="pending">
-              {quote!.unavailable.join(", ")} {city}-ში მიტანას არ ასრულებს.
-              აირჩიეთ სხვა ქალაქი ან მოხსენით ამ გამყიდველის ნივთები კალათიდან.
+            <Notice tone="danger">
+              <span className="font-semibold">მიწოდება შეზღუდულია: {city}</span>
+              <br />
+              {quote!.unavailable.join(", ")} არჩეულ ქალაქში ({city}) მიწოდებას
+              არ უზრუნველყოფს. დაბრუნდით კალათაში და ამოიღეთ მისი ნივთები.
             </Notice>
           )}
 

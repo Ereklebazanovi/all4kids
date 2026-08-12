@@ -26,10 +26,17 @@ import {
 import { gel } from "@/lib/format";
 import type { CartItem } from "@/types";
 
-/** მიტანის სტრიქონი მაღაზიის სათაურში */
-function deliveryLabel(line: DeliveryLine | null, city: string): string {
+/**
+ * მიტანის სტრიქონი მაღაზიის სათაურში.
+ *
+ * ქალაქის სახელი აქ განზრახ არ წერია. ქართული ბრუნვა სუფიქსის მიბმით არ
+ * კეთდება („გორი" პლუს „ში" არ არის „გორში"), ბრუნების ალგორითმი კი ერთ
+ * წარწერას არ ღირს. ქალაქს ქვემოთ, თავად გაფრთხილება ასახელებს, სახელობით
+ * ფორმაში.
+ */
+function deliveryLabel(line: DeliveryLine | null): string {
   if (!line) return "მიტანა იანგარიშება";
-  if (line.fee === null) return `${city}-ში არ ზიდავს`;
+  if (line.fee === null) return "მიწოდება შეზღუდულია";
   if (line.fee === 0) return "მიტანა უფასოდ";
   return `მიტანა ${gel(line.fee)}`;
 }
@@ -168,10 +175,10 @@ export default function CartPage() {
                   </p>
                   <span
                     className={`tnum text-sm ${
-                      unavailable ? "font-medium text-accent-800" : "text-gray-500"
+                      unavailable ? "font-semibold text-sale-700" : "text-gray-500"
                     }`}
                   >
-                    {deliveryLabel(group.line, city)}
+                    {deliveryLabel(group.line)}
                   </span>
                 </div>
 
@@ -268,12 +275,26 @@ export default function CartPage() {
 
                 {/* გამოსავალი იქვეა, სადაც ჩიხია. ადრე ჩივილი ერთ საერთო
                     სტრიქონად იდგა კალათის ბოლოში და მყიდველს რჩებოდა
-                    კითხვა „რომელი ნივთი მოვხსნა". */}
+                    კითხვა „რომელი ნივთი მოვხსნა".
+
+                    ფერი `sale`-ია და არა `accent`: ეს გაფრთხილება არ არის
+                    „მიაქციე ყურადღება", ის შეკვეთას აჩერებს. ყვითელი ბლოკი
+                    გვერდზე სხვა ყვითელ ბლოკებს ჰგავდა და გვერდის ავლა
+                    ადვილი იყო. */}
                 {unavailable && (
-                  <div className="flex flex-col items-start gap-2.5 border-t border-gray-200 bg-accent-50 p-4">
-                    <p className="text-sm leading-relaxed text-accent-800">
-                      ეს მაღაზია {city}-ში მიტანას არ ასრულებს. აირჩიეთ სხვა
-                      ქალაქი ან მოხსენით მისი ნივთები.
+                  <div className="flex flex-col items-start gap-2.5 border-t border-sale-200 bg-sale-50 p-4">
+                    <p className="font-semibold text-sale-800">
+                      მიწოდება შეზღუდულია: {city}
+                    </p>
+                    {/* ამოღება პირველია და ქალაქის შეცვლა მეორე: მყიდველი იქ
+                        ცხოვრობს, სადაც ცხოვრობს, ანუ „აირჩიეთ სხვა ქალაქი"
+                        მას გამოსავალს არ სთავაზობს. მეორე ვარიანტი მაინც
+                        რჩება, რადგან საჩუქრის სხვა ქალაქში გაგზავნა
+                        ჩვეულებრივი ამბავია. */}
+                    <p className="text-sm leading-relaxed text-sale-800">
+                      ეს მაღაზია არჩეულ ქალაქში ({city}) მიწოდებას არ
+                      უზრუნველყოფს. ამოიღეთ მისი ნივთები კალათიდან ან
+                      შეცვალეთ მიტანის ქალაქი.
                     </p>
                     <Button
                       variant="outline"
@@ -346,9 +367,9 @@ export default function CartPage() {
             </Button>
             <p className="text-center text-sm leading-relaxed text-gray-600">
               {blocked.length === 1
-                ? `„${blocked[0].line?.vendorName}" ${city}-ში არ ზიდავს.`
-                : `${blocked.length} მაღაზია ${city}-ში არ ზიდავს.`}{" "}
-              მოხსენით მათი ნივთები ან შეცვალეთ ქალაქი.
+                ? `„${blocked[0].line?.vendorName}" არჩეულ ქალაქში (${city}) მიწოდებას არ ასრულებს.`
+                : `${blocked.length} მაღაზია არჩეულ ქალაქში (${city}) მიწოდებას არ ასრულებს.`}{" "}
+              ამოიღეთ ეს ნივთები, რომ შეკვეთა გააგრძელოთ.
             </p>
           </div>
         ) : (

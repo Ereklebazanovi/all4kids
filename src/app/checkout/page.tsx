@@ -9,6 +9,9 @@ import { useAuth } from "@/context/AuthContext";
 import CityPicker from "@/components/CityPicker";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, Field, Input, Textarea } from "@/components/ui/Field";
+import PhoneInput from "@/components/ui/PhoneInput";
+import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
+import { EMAIL_ERROR, isValidEmail } from "@/lib/email";
 import {
   Card,
   Container,
@@ -47,10 +50,12 @@ export default function CheckoutPage() {
       .catch(() => {});
   }, [mounted, city]);
 
-  // დარეგისტრირებულს ველები წინასწარ ევსება, სტუმარს ცარიელი დახვდება
+  /* დარეგისტრირებულს ველები წინასწარ ევსება, სტუმარს ცარიელი დახვდება.
+     ნომერი ციფრებამდე ჩამოდის: პროფილში ის შეიძლება ძველი ფორმატით იდოს
+     („+995 555 12 34 56"), ველი კი მხოლოდ ციფრებს იცნობს. */
   useEffect(() => {
     if (profile?.displayName) setName(profile.displayName);
-    if (profile?.phone) setPhone(profile.phone);
+    if (profile?.phone) setPhone(phoneDigits(profile.phone));
     if (profile?.email) setEmail(profile.email);
   }, [profile]);
 
@@ -58,6 +63,18 @@ export default function CheckoutPage() {
     event.preventDefault();
     setError("");
 
+    /* ნომერი და ელფოსტა გაგზავნამდე მოწმდება და არა პასუხის მიღების
+       შემდეგ: ორივე იმისთვისაა, რომ შეკვეთის შემდეგ ადამიანს მივწვდეთ,
+       ხოლო შეცდომის გასწორება მაშინ, როცა ფული უკვე გადახდილია, აღარავის
+       შეუძლია. იმავეს სერვერიც ამოწმებს. */
+    if (!isValidPhone(phone)) {
+      setError(PHONE_ERROR);
+      return;
+    }
+    if (!isValidEmail(email)) {
+      setError(EMAIL_ERROR);
+      return;
+    }
     if (!agreed) {
       setError("შეკვეთის გასაფორმებლად დაეთანხმეთ წესებსა და პირობებს");
       return;
@@ -165,24 +182,23 @@ export default function CheckoutPage() {
             />
           </Field>
 
+          {/* შეცდომა მხოლოდ მაშინ, როცა ველი აკრეფილია და მაინც არასწორია.
+              ცარიელ ველზე წითელი ტექსტი ისეთ შეცდომას აჩენს, რომელიც
+              მომხმარებელს ჯერ არ დაუშვია. */}
           <Field
             label="ტელეფონი"
             required
             hint="გამყიდველი ამ ნომერზე დაგიკავშირდებათ"
+            error={phone.length > 0 && !isValidPhone(phone) ? PHONE_ERROR : undefined}
           >
-            <Input
-              type="tel"
-              required
-              autoComplete="tel"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-            />
+            <PhoneInput value={phone} onChange={setPhone} required />
           </Field>
 
           <Field
             label="ელფოსტა"
             required
             hint="შეკვეთის დადასტურებას აქ მიიღებთ"
+            error={email.length > 0 && !isValidEmail(email) ? EMAIL_ERROR : undefined}
           >
             <Input
               type="email"

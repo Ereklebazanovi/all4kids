@@ -3,6 +3,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { checkTaxId } from "@/lib/identifiers";
+import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
 import { VENDOR_TERMS_VERSION } from "@/content/legal/vendor";
 import {
   listingSummary,
@@ -63,7 +64,9 @@ export async function createVendorApplication(
   }
 
   const businessName = clean(input.businessName);
-  const phone = clean(input.phone);
+  // შემოწმება ნედლზე, შენახვა ციფრებზე (იხ. `isValidPhone`-ის კომენტარი)
+  const rawPhone = input.phone ?? "";
+  const phone = phoneDigits(rawPhone);
   const legalName = clean(input.legalName);
   const address = clean(input.address);
 
@@ -72,6 +75,11 @@ export async function createVendorApplication(
   }
   if (!phone) {
     throw new VendorApplicationError("შეიყვანეთ საკონტაქტო ტელეფონი");
+  }
+  /* ეს ნომერი მაღაზიის საჯარო ნომერია და პროდუქტის გვერდზე დგას: მყიდველი
+     სწორედ მას რეკავს, სანამ იყიდის. */
+  if (!isValidPhone(rawPhone)) {
+    throw new VendorApplicationError(PHONE_ERROR);
   }
   if (legalName.length < 2) {
     throw new VendorApplicationError("შეიყვანეთ იურიდიული დასახელება");

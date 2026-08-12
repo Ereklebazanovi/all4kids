@@ -15,11 +15,20 @@ const control =
 export function Field({
   label,
   hint,
+  error,
   required,
   children,
 }: {
   label: string;
   hint?: string;
+  /**
+   * შეცდომა მინიშნების ადგილას და არა მის გვერდით.
+   *
+   * ორივე ერთად ნიშნავს, რომ მომხმარებელი ორ წინადადებას კითხულობს მაშინ,
+   * როცა ერთი პრობლემა აქვს. სანამ ველი სწორია, მინიშნება ეხმარება, როცა
+   * ტყდება, მისი ადგილი შეცდომას გადაეცემა.
+   */
+  error?: string;
   required?: boolean;
   children: ReactNode;
 }) {
@@ -30,7 +39,11 @@ export function Field({
         {required && <span className="ml-0.5 text-primary-500">*</span>}
       </span>
       {children}
-      {hint && <span className="text-xs text-gray-500">{hint}</span>}
+      {error ? (
+        <span className="text-xs font-medium text-sale-700">{error}</span>
+      ) : (
+        hint && <span className="text-xs text-gray-500">{hint}</span>
+      )}
     </label>
   );
 }

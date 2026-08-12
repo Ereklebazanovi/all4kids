@@ -8,8 +8,10 @@ import { useAuth } from "@/context/AuthContext";
 import KidArt from "@/components/KidArt";
 import ImageUploader from "@/components/ImageUploader";
 import { checkTaxId } from "@/lib/identifiers";
+import { PHONE_ERROR, isValidPhone } from "@/lib/phone";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/Field";
+import PhoneInput from "@/components/ui/PhoneInput";
 import {
   Card,
   Container,
@@ -90,6 +92,13 @@ export default function BecomePartnerPage() {
     const checked = checkTaxId(taxId, legalType);
     if ("error" in checked) {
       setError(checked.error);
+      return;
+    }
+
+    /* საკონტაქტო ნომერი მაღაზიის საჯარო ნომერია: ის პროდუქტის გვერდზე
+       დგას და მყიდველი სწორედ მას რეკავს. */
+    if (!isValidPhone(phone)) {
+      setError(PHONE_ERROR);
       return;
     }
 
@@ -211,13 +220,15 @@ export default function BecomePartnerPage() {
             />
           </Field>
 
-          <Field label="საკონტაქტო ტელეფონი" required>
-            <Input
-              type="tel"
-              required
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-            />
+          <Field
+            label="საკონტაქტო ტელეფონი"
+            required
+            hint="ეს ნომერი პროდუქტის გვერდზე გამოჩნდება"
+            error={
+              phone.length > 0 && !isValidPhone(phone) ? PHONE_ERROR : undefined
+            }
+          >
+            <PhoneInput value={phone} onChange={setPhone} required />
           </Field>
 
           <Field

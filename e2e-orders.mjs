@@ -720,8 +720,62 @@ async function scenarioDeliveryFees({ customerToken }) {
   check("ზღვარს ქვემოთ ტარიფი ერიცხება", belowThreshold.data.totalAmount, 45);
 }
 
+/* ==========================================================================
+   კონტაქტი: ტელეფონი და ელფოსტა.
+
+   ეს ორი ველი ერთადერთი გზაა, რომლითაც ვენდორი მყიდველს მიწვდება. ველი
+   კლიენტზე ისედაც ფილტრავს, მაგრამ ის თავაზიანობაა: მოთხოვნა პირდაპირაც
+   იგზავნება, ანუ ბარიერი სერვერზე უნდა იდგეს. აქ სწორედ ეს მოწმდება.
+   ========================================================================== */
+async function scenarioContact({ customerToken, vendorId }) {
+  console.log("\n7. ტელეფონი და ელფოსტა");
+
+  const productId = await makeProduct(vendorId, { stock: 3, price: 20 });
+  const items = [{ productId, quantity: 1 }];
+
+  async function attempt(phone, email) {
+    return api("/api/orders", {
+      token: customerToken,
+      method: "POST",
+      body: {
+        items,
+        customerName: `${TAG} მყიდველი`,
+        customerPhone: phone,
+        customerEmail: email,
+        city: "თბილისი",
+        deliveryAddress: "სატესტო ქუჩა 1",
+        termsAccepted: true,
+      },
+    });
+  }
+
+  const short = await attempt("5550001", "e2e@example.com");
+  check("ნაკლები ციფრი არ გადის", short.status, 400);
+
+  const long = await attempt("5550000001", "e2e@example.com");
+  check("ზედმეტი ციფრი არ გადის", long.status, 400);
+
+  /* ქალაქის ნომერი განზრახ არ გადის: კურიერი სტაციონარულ ნომერზე
+     ვერაფერს გააკეთებს, მიტანა კი მობილურზე დარეკვას ნიშნავს. */
+  const landline = await attempt("322123456", "e2e@example.com");
+  check("არა-მობილური არ გადის", landline.status, 400);
+
+  const badEmail = await attempt("555000000", "vinme@meili");
+  check("დომენი წერტილის გარეშე არ გადის", badEmail.status, 400);
+
+  /* პრეფიქსიანი და ჰარებიანი ნომერი უნდა გავიდეს: ადამიანი მას სწორედ ასე
+     აკოპირებს, და ეს შეცდომა არ არის. */
+  const pretty = await attempt("+995 555 00 00 00", "e2e@example.com");
+  check("პრეფიქსი და ჰარები მიიღება", pretty.status, 200);
+
+  if (pretty.status === 200) {
+    const snap = await db.collection("orders").doc(pretty.data.orderId).get();
+    check("ბაზაში ციფრები ინახება", snap.data().customerPhone, "555000000");
+  }
+}
+
 async function scenarioSuspendedVendor({ customerToken }) {
-  console.log("\n7. შეჩერებული ვენდორის პროდუქტები");
+  console.log("\n8. შეჩერებული ვენდორის პროდუქტები");
 
   const vendorId = await makeVendor();
   const productId = await makeProduct(vendorId, { stock: 4 });
@@ -1374,6 +1428,7 @@ async function main() {
   await scenarioDeletedProduct(context);
   await scenarioDuplicateItems(context);
   await scenarioDeliveryFees(context);
+  await scenarioContact(context);
   await scenarioSuspendedVendor(context);
   await scenarioPayout(context);
   await scenarioPayoutDebt(context);

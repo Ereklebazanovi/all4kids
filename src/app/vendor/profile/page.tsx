@@ -10,9 +10,11 @@ import { getVendorProfile } from "@/services/finance";
 import { DEFAULT_SETTINGS, getSettings } from "@/services/settings";
 import ImageUploader from "@/components/ImageUploader";
 import { checkIban, formatIban } from "@/lib/identifiers";
+import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
+import PhoneInput from "@/components/ui/PhoneInput";
 import { Card, Notice, SectionHeading, Skeleton } from "@/components/ui/Surface";
 import type { PlatformSettings, Vendor } from "@/types";
 
@@ -54,7 +56,8 @@ export default function VendorProfilePage() {
         setVendor(found);
         setBusinessName(found.businessName);
         setDescription(found.description ?? "");
-        setPhone(found.contacts?.phone ?? "");
+        // ძველი ჩანაწერი შეიძლება ჰარებით ან პრეფიქსით იდოს
+        setPhone(phoneDigits(found.contacts?.phone ?? ""));
         setWhatsapp(found.contacts?.whatsapp ?? "");
         setInstagram(found.contacts?.instagram ?? "");
         setFacebook(found.contacts?.facebook ?? "");
@@ -94,6 +97,13 @@ export default function VendorProfilePage() {
       }
     }
 
+    /* საკონტაქტო ნომერი მაღაზიის საჯარო ნომერია: ის პროდუქტის გვერდზე
+       დგას და მყიდველი სწორედ მას რეკავს. */
+    if (!isValidPhone(phone)) {
+      setError(PHONE_ERROR);
+      return;
+    }
+
     /* ანგარიშის ნომერი არჩევითია, მაგრამ თუ შევსებულია, სწორი უნდა იყოს.
        ერთი შეცვლილი ციფრი ნიშნავს, რომ ფული სხვის ანგარიშზე მიდის და
        უკან აღარ ბრუნდება, ამიტომ ჩეკსუმაც მოწმდება და არა მხოლოდ სიგრძე. */
@@ -121,7 +131,7 @@ export default function VendorProfilePage() {
         businessName: businessName.trim(),
         description: description.trim(),
         contacts: {
-          phone: phone.trim(),
+          phone: phoneDigits(phone),
           ...(whatsapp.trim() ? { whatsapp: whatsapp.trim() } : {}),
           ...(instagram.trim() ? { instagram: instagram.trim() } : {}),
           ...(facebook.trim() ? { facebook: facebook.trim() } : {}),
@@ -218,13 +228,15 @@ export default function VendorProfilePage() {
           <SectionHeading title="კონტაქტი" />
 
           <Card className="grid gap-4 p-5 sm:grid-cols-2">
-            <Field label="ტელეფონი" required>
-              <Input
-                type="tel"
-                required
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-              />
+            <Field
+              label="ტელეფონი"
+              required
+              hint="მყიდველი ამ ნომერს პროდუქტის გვერდზე ხედავს"
+              error={
+                phone.length > 0 && !isValidPhone(phone) ? PHONE_ERROR : undefined
+              }
+            >
+              <PhoneInput value={phone} onChange={setPhone} required />
             </Field>
             <Field label="WhatsApp">
               <Input

@@ -8,7 +8,9 @@ import { useAuth } from "@/context/AuthContext";
 import { requestBooking } from "@/services/bookings";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
+import PhoneInput from "@/components/ui/PhoneInput";
 import { Notice } from "@/components/ui/Surface";
+import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
 
 /**
  * ჯავშნის მოთხოვნა.
@@ -40,20 +42,21 @@ export default function BookingForm({
 
   // პროფილის მონაცემები ნაგულისხმევია: მშობელს ორივე უკვე შეყვანილი აქვს
   const name = nameInput ?? profile?.displayName ?? "";
-  const phone = phoneInput ?? profile?.phone ?? "";
+  // პროფილში ნომერი შეიძლება ძველი ფორმატით იდოს, ველი კი ციფრებს იცნობს
+  const phone = phoneInput ?? phoneDigits(profile?.phone ?? "");
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
 
     const cleanName = name.trim();
-    const cleanPhone = phone.trim();
+    const cleanPhone = phoneDigits(phone);
     if (cleanName.length < 2) {
       setError("მიუთითეთ სახელი, რომ ვენდორმა იცოდეს, ვის დაუკავშირდეს.");
       return;
     }
-    if (cleanPhone.length < 9) {
-      setError("მიუთითეთ ტელეფონის ნომერი. ვენდორი სწორედ მასზე დაგირეკავთ.");
+    if (!isValidPhone(cleanPhone)) {
+      setError(PHONE_ERROR);
       return;
     }
 
@@ -140,14 +143,13 @@ export default function BookingForm({
         />
       </Field>
 
-      <Field label="ტელეფონი" required hint="ვენდორი ამ ნომერზე დაგირეკავთ">
-        <Input
-          type="tel"
-          required
-          value={phone}
-          onChange={(event) => setPhoneInput(event.target.value)}
-          placeholder="5XX XX XX XX"
-        />
+      <Field
+        label="ტელეფონი"
+        required
+        hint="ვენდორი ამ ნომერზე დაგირეკავთ"
+        error={phone.length > 0 && !isValidPhone(phone) ? PHONE_ERROR : undefined}
+      >
+        <PhoneInput value={phone} onChange={setPhoneInput} required />
       </Field>
 
       <Field label="კომენტარი" hint="სასურველი დღე, ბავშვის ასაკი, კითხვები">

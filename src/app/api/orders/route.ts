@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getUidFromRequest } from "@/lib/server/auth";
 import { CheckoutError, createOrder, type CheckoutInput } from "@/lib/server/orders";
+import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
+import { EMAIL_ERROR, isValidEmail } from "@/lib/email";
 
 export async function POST(request: Request) {
   const uid = await getUidFromRequest(request);
@@ -16,7 +18,10 @@ export async function POST(request: Request) {
   }
 
   const name = body.customerName?.trim();
-  const phone = body.customerPhone?.trim();
+  /* შემოწმება ნედლ ტექსტზე ხდება და შენახვა ციფრებზე. პირიქით რომ იყოს,
+     ათციფრიანი ნომერი ჯერ ცხრამდე ჩამოიჭრებოდა და მერე გაივლიდა. */
+  const rawPhone = body.customerPhone ?? "";
+  const phone = phoneDigits(rawPhone);
   const email = body.customerEmail?.trim() ?? "";
   const city = body.city?.trim();
   const address = body.deliveryAddress?.trim();
@@ -25,6 +30,16 @@ export async function POST(request: Request) {
       { error: "შეავსეთ ყველა სავალდებულო ველი" },
       { status: 400 }
     );
+  }
+
+  /* კონტაქტი ბარიერია და არა ფორმალობა: სწორედ ამ ორი ველით მისწვდება
+     ვენდორი მყიდველს მიტანის დასაზუსტებლად. ველიც ამოწმებს, მაგრამ ველი
+     თავაზიანობაა, ეს კი ბარიერი: მოთხოვნა პირდაპირაც იგზავნება. */
+  if (!isValidPhone(rawPhone)) {
+    return NextResponse.json({ error: PHONE_ERROR }, { status: 400 });
+  }
+  if (!isValidEmail(email)) {
+    return NextResponse.json({ error: EMAIL_ERROR }, { status: 400 });
   }
 
   try {

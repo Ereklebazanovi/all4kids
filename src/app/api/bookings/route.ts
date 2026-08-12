@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getUidFromRequest } from "@/lib/server/auth";
 import { BookingError, createBooking } from "@/lib/server/bookings";
+import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
 
 /**
  * ჯავშნის მოთხოვნის შექმნა.
@@ -24,13 +25,21 @@ export async function POST(request: Request) {
 
   const serviceId = body.serviceId?.trim();
   const customerName = body.customerName?.trim();
-  const customerPhone = body.customerPhone?.trim();
+  // შემოწმება ნედლზე, შენახვა ციფრებზე (იხ. `isValidPhone`-ის კომენტარი)
+  const rawPhone = body.customerPhone ?? "";
+  const customerPhone = phoneDigits(rawPhone);
 
   if (!serviceId || !customerName || !customerPhone) {
     return NextResponse.json(
       { error: "შეავსეთ სახელი და ტელეფონის ნომერი" },
       { status: 400 }
     );
+  }
+
+  /* ჯავშანი ლიდია: ვენდორი მხოლოდ ამ ნომრით მისწვდება მშობელს, ანუ
+     არასწორი ციფრი აქ მთელ ჯავშანს აზრს უკარგავს. */
+  if (!isValidPhone(rawPhone)) {
+    return NextResponse.json({ error: PHONE_ERROR }, { status: 400 });
   }
 
   try {

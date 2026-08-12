@@ -294,21 +294,28 @@ export default async function ProductsPage({
           </aside>
 
           <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <FilterDrawer count={refineCount}>{panel}</FilterDrawer>
-                {/* ჭერს რომ მივაღწიეთ, ზუსტი რიცხვი არ ვიცით: წავიკითხეთ
-                    შემოსაზღვრული ფანჯარა და მის იქით კიდევ არის. ადრე აქ
-                    „300-ზე მეტი" ეწერა, ჭერი კი 400-ია, ანუ ტექსტი კოდს
-                    დაშორდა. ახლა რიცხვი თავად ნაპოვნიდან მოდის და ვეღარ
-                    დაშორდება: „120-ზე მეტი" ნიშნავს, რომ ეს ნამდვილად
-                    ვიპოვეთ და ეს ნამდვილად არ არის ყველა. */}
-                <p className="tnum text-sm text-gray-600">
-                  {result.total > 0
-                    ? `${result.total}${result.approximate ? "-ზე მეტი" : ""} პროდუქტი`
-                    : "შედეგი არ არის"}
-                </p>
-              </div>
+            {/* სამი ელემენტი ერთ რიგში, ვიწრო ეკრანზეც.
+
+                ადრე ეს ორი ჯგუფი იყო `justify-between`-ით და 390 პიქსელზე
+                აღარ ეტეოდა: რიცხვი ორ სტრიქონად იშლებოდა („58" და ქვემოთ
+                „პროდუქტი"), დალაგების ველი კი მარჯვნივ გადმოდიოდა. ახლა
+                ორივე კიდე ფიქსირებული სიგანისაა და მხოლოდ შუა ტექსტი
+                იკუმშება, რადგან სწორედ ის არის აქ ყველაზე ნაკლებად საჭირო. */}
+            <div className="flex items-center gap-2 sm:gap-3">
+              <FilterDrawer count={refineCount}>{panel}</FilterDrawer>
+
+              {/* ჭერს რომ მივაღწიეთ, ზუსტი რიცხვი არ ვიცით: წავიკითხეთ
+                  შემოსაზღვრული ფანჯარა და მის იქით კიდევ არის. ადრე აქ
+                  „300-ზე მეტი" ეწერა, ჭერი კი 400-ია, ანუ ტექსტი კოდს
+                  დაშორდა. ახლა რიცხვი თავად ნაპოვნიდან მოდის და ვეღარ
+                  დაშორდება: „120-ზე მეტი" ნიშნავს, რომ ეს ნამდვილად
+                  ვიპოვეთ და ეს ნამდვილად არ არის ყველა. */}
+              <p className="tnum min-w-0 flex-1 truncate text-sm text-gray-600">
+                {result.total > 0
+                  ? `${result.total}${result.approximate ? "-ზე მეტი" : ""} პროდუქტი`
+                  : "შედეგი არ არის"}
+              </p>
+
               <SortSelect current={current} />
             </div>
 

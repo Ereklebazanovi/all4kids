@@ -53,7 +53,7 @@ export default function Footer() {
   const details = requisites();
 
   return (
-    <footer className="mt-20 border-t border-gray-200 bg-white">
+    <footer className="mt-20 min-w-0 border-t border-gray-200 bg-white">
       <Container>
         <div className="grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-5">
           <div className="flex flex-col gap-3 lg:col-span-2">

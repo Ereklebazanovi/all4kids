@@ -59,7 +59,7 @@ export default function Header() {
         : null;
 
   return (
-    <header className="sticky top-0 z-40">
+    <header className="sticky top-0 z-40 min-w-0">
       {/* ზოლი 1: ბრენდის დაპირებები.
           თითქმის შავი ზოლი გვერდის თავზე საბავშვო საიტს ამძიმებდა და
           პირველივე შეხედვით ტონს აგებდა. ბრენდის ცისფერი იმავე ფუნქციას

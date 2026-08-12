@@ -55,7 +55,14 @@ export default function AudienceBar({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          {/* მობილურზე ბადე და არა თავისუფალი გადატანა.
+
+              ჩიპები შიგთავსის სიგანისა იყო, ანუ რიგები არათანაბრად ივსებოდა
+              (სამი, ორი, ერთი) და ბოლო ჩიპი ეკრანიდან გადმოდიოდა. სამი
+              თანაბარი სვეტი ორ სუფთა რიგს იძლევა და ყველა ჩიპს ერთსა და
+              იმავე დასაჭერ ფართობს აძლევს. დესკტოპზე გადატანა რჩება: იქ
+              სივრცე ბევრია და თანაბარი სვეტები ცარიელ ადგილს ჭიმავდა. */}
+          <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
             {AGE_GROUPS.map((group) => {
               const active = activeAges.includes(group.value);
               const count = ageCounts?.get(group.value);
@@ -63,7 +70,11 @@ export default function AudienceBar({
 
               const body = (
                 <>
-                  <span className="text-sm font-medium">{group.label}</span>
+                  {/* ვიწრო ეკრანზე ერთი საფეხურით პატარა: „12 წელზე მეტი"
+                      სამსვეტიან უჯრაში მხოლოდ ასე ეტევა ერთ სტრიქონად. */}
+                  <span className="text-[13px] font-medium sm:text-sm">
+                    {group.label}
+                  </span>
                   {count != null && (
                     <span
                       className={cn(
@@ -78,7 +89,7 @@ export default function AudienceBar({
               );
 
               const shape =
-                "flex min-w-20 flex-col items-center gap-0.5 rounded-lg border px-3.5 py-2 transition-colors";
+                "flex flex-col items-center gap-0.5 rounded-lg border px-2 py-2 text-center transition-colors sm:min-w-20 sm:px-3.5";
 
               /* ნულოვანი ვარიანტი მკრთალდება, მაგრამ არ ქრება: გამქრალი
                  ვარიანტი მომხმარებელს აფიქრებინებს, რომ ასაკი აღარ არსებობს. */
@@ -124,7 +135,13 @@ export default function AudienceBar({
         <div className="lg:w-56 lg:shrink-0 lg:border-l lg:border-gray-200 lg:pl-8">
           <h2 className="label-caps mb-2.5 text-gray-500">ვისთვის</h2>
 
-          <div className="flex rounded-md border border-gray-300 bg-white p-0.5">
+          {/* გამყოფი ხაზი ორ ნახევარს შორის.
+
+              ერთი ჩარჩო გამყოფის გარეშე ერთ ველად იკითხებოდა და არა ორ
+              დასაჭერ ღილაკად: ტესტირებისას ზუსტად ეს შენიშვნა მოვიდა.
+              ხაზი იმავე სეგმენტირებულ გადამრთველს ტოვებს (ერთი არჩევანი
+              ორიდან) და მაინც ამბობს, რომ ორი მხარეა. */}
+          <div className="flex divide-x divide-gray-300 rounded-md border border-gray-300 bg-white p-0.5">
             {GENDER_FILTERS.map((option) => {
               const active = activeGender === option.value;
               return (
@@ -135,7 +152,7 @@ export default function AudienceBar({
                   })}
                   aria-pressed={active}
                   className={cn(
-                    "flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-1.5 text-center text-sm transition-colors",
+                    "flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-2 text-center text-sm transition-colors sm:py-1.5",
                     active
                       ? "bg-secondary-600 font-medium text-white"
                       : "text-gray-700 hover:bg-gray-50"

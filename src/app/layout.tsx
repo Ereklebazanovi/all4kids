@@ -76,6 +76,14 @@ export default function RootLayout({
       lang="ka"
       className={`${notoSansGe.variable} ${notoSerifGe.variable} ${geistMono.variable} h-full`}
     >
+      {/* `min-w-0` სამივე ბავშვზე და არა მხოლოდ `main`-ზე.
+
+          flex-სვეტში ხაზის განივი ზომა ყველაზე განიერი ბავშვის მიხედვით
+          იზრდება, ხოლო `align-items: stretch` დანარჩენებსაც იმავე სიგანეზე
+          ჭიმავს. ანუ ერთი გადაჭარბებული ელემენტი გვერდის შუაში მთელ საიტს
+          აფართოებდა: მობილურზე ჰედერიც, ბადეც და ფუტერიც ეკრანს სცდებოდა,
+          თითქოს ყველა მათგანი იყოს გატეხილი. `min-w-0` ამ ჯაჭვს წყვეტს და
+          გადაჭარბება იქვე რჩება, სადაც დაიბადა. */}
       <body className="flex min-h-full flex-col">
         {/* Suspense აუცილებელია: ScrollToTop `useSearchParams`-ს იყენებს და
             მის გარეშე მთელი გვერდი კლიენტის მხარეს დარენდერდებოდა. */}
@@ -84,7 +92,7 @@ export default function RootLayout({
         </Suspense>
         <AuthProvider>
           <Header />
-          <main className="flex-1">{children}</main>
+          <main className="min-w-0 flex-1">{children}</main>
           <Footer />
         </AuthProvider>
       </body>

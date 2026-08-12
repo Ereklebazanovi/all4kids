@@ -10,12 +10,15 @@ import {
   Phone,
   ShieldCheck,
   Store,
+  Truck,
 } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
 import AddToCartButton from "@/components/AddToCartButton";
 import ReviewList from "@/components/reviews/ReviewList";
 import Stars from "@/components/reviews/Stars";
 import { getProductBySlug, getVendorPublic } from "@/lib/server/catalog";
+import { getPlatformSettings } from "@/lib/server/settings";
+import { deliveryTermsOf } from "@/lib/delivery";
 import { getReviews } from "@/lib/server/reviews";
 import { Container } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
@@ -53,12 +56,20 @@ export default async function ProductPage({ params }: Props) {
   const product = await getProductBySlug(slug);
   if (!product) notFound();
 
-  const [vendor, reviews] = await Promise.all([
+  const [vendor, reviews, settings] = await Promise.all([
     getVendorPublic(product.vendorId),
     getReviews(product.id),
+    getPlatformSettings(),
   ]);
   const hasSale = product.salePrice != null;
   const inStock = product.stock > 0;
+
+  /* მიტანის პირობები ყიდვის გადაწყვეტილების ნაწილია და არა წვრილმანი
+     ფუტერში: მაღაზია, რომელსაც რეგიონებში არაფერი მიაქვს, ამას აქ უნდა
+     ამბობდეს და არა კალათაში, სადაც მშობელს უკვე სამი ნივთი აქვს არჩეული. */
+  const delivery = vendor
+    ? deliveryTermsOf(vendor, settings.defaultDeliveryFee)
+    : null;
 
   /* გამყიდველის რეკვიზიტები. ნასყიდობა მყიდველსა და ვენდორს შორის იდება,
      ანუ მყიდველმა ყიდვამდე უნდა იცოდეს, ვისთან დებს მას. ძველ ვენდორებს ეს
@@ -203,6 +214,34 @@ export default async function ProductPage({ params }: Props) {
           </div>
 
           <AddToCartButton product={product} />
+
+          {delivery && (
+            <div className="flex flex-col gap-1.5 rounded-lg border border-gray-200 bg-white p-4">
+              <p className="flex items-center gap-2 text-sm font-medium text-gray-900">
+                <Truck size={16} className="text-secondary-600" />
+                მიტანა ამ მაღაზიიდან
+              </p>
+              <p className="tnum text-sm text-gray-700">
+                თბილისში {gel(delivery.tbilisi)}
+                <span className="text-gray-300"> · </span>
+                {delivery.regions == null ? (
+                  <span className="font-medium text-gray-900">
+                    რეგიონებში არ ზიდავს
+                  </span>
+                ) : (
+                  <>რეგიონებში {gel(delivery.regions)}</>
+                )}
+              </p>
+              {/* „100 ლარიდან" და არა „100.00 ₾-დან": სიმბოლოზე მიბმული
+                  ბრუნვის სუფიქსი ქართულად უხერხულად იკითხება, სიტყვა კი
+                  ჩვეულებრივ იბრუნება. */}
+              {delivery.freeOver != null && (
+                <p className="tnum text-sm text-mint-700">
+                  უფასო მიტანა {delivery.freeOver} ლარიდან
+                </p>
+              )}
+            </div>
+          )}
 
           {product.description && (
             <div className="flex flex-col gap-2 border-t border-gray-200 pt-6">

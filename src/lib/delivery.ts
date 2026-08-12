@@ -58,3 +58,28 @@ export function vendorDeliveryFee(
 
   return zoneFee ?? platformDefault;
 }
+
+/**
+ * მაღაზიის მიტანის პირობები, ისე როგორც ისინი პროდუქტის გვერდზე ჩანს.
+ *
+ * ეს ჯამი არ არის და კონკრეტულ კალათას არ ეხება: ის უბრალოდ აცხადებს, სად
+ * დადის მაღაზია და რა ფასად. ამიტომ `itemsTotal` ნულია და უფასო ზღვარი
+ * ცალკე ბრუნდება, როგორც პირობა და არა როგორც უკვე მიღწეული ფასდაკლება.
+ *
+ * მიზეზი, რის გამოც ეს ეკრანზე გამოვიდა: ჩიხი მხოლოდ კალათაში ჩნდებოდა.
+ * მშობელი ირჩევდა ნივთს, ავსებდა კალათას და მხოლოდ ბოლოს იგებდა, რომ ამ
+ * მაღაზიას მის ქალაქში არაფერი მიაქვს.
+ */
+export function deliveryTermsOf(
+  vendor: Pick<Vendor, "delivery" | "deliveryFee">,
+  platformDefault: number
+): { tbilisi: number; regions: number | null; freeOver: number | null } {
+  const terms = termsFor(vendor, platformDefault);
+  return {
+    // თბილისზე უარი არ არსებობს, ანუ `null` აქ მხოლოდ ტიპისთვისაა
+    tbilisi:
+      vendorDeliveryFee(vendor, "tbilisi", 0, platformDefault) ?? platformDefault,
+    regions: vendorDeliveryFee(vendor, "regions", 0, platformDefault),
+    freeOver: terms.freeOver,
+  };
+}

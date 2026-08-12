@@ -748,5 +748,7 @@ export async function getVendorPublic(
     // ფიზიკური პირისთვის ეს პირადი ნომერია, ანუ საჯარო ვერ იქნება
     taxId: vendor.legalType === "individual" ? undefined : vendor.taxId,
     address: vendor.address,
+    delivery: vendor.delivery,
+    deliveryFee: vendor.deliveryFee ?? null,
   };
 }

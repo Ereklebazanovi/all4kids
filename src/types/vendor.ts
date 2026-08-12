@@ -70,6 +70,15 @@ export interface VendorPublic {
    */
   taxId?: string;
   address?: string;
+
+  /* --- მიტანის პირობები ---
+     პროდუქტის გვერდზე ეს ფაქტია და არა დაპირება: მაღაზია აცხადებს, სად
+     დადის და რა ფასად. ჩიხი ადრე მხოლოდ კალათაში ჩნდებოდა („გორში არ
+     ზიდავს"), ანუ მას შემდეგ, რაც მშობელმა ნივთი უკვე აირჩია. ორივე ველი
+     ისეთივეა, როგორც `Vendor`-ში, რომ ერთი და იგივე ფუნქციამ
+     (`vendorDeliveryFee`) ორივე ტიპი მიიღოს. */
+  delivery?: DeliveryTerms;
+  deliveryFee: number | null;
 }
 
 /** Firestore: vendors/{vendorId}, vendorId იგივეა, რაც მფლობელი user-ის uid */

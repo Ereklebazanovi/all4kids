@@ -487,6 +487,38 @@ export async function getPriceRange(
   });
 }
 
+/**
+ * რამდენი პროდუქტი დარჩება, თუ ძებნის სიტყვას მოვხსნით.
+ *
+ * მხოლოდ ჩიხში იძახება: ძებნამ ნული დააბრუნა და ვთავაზობთ, რომ სიტყვა
+ * მოიხსნას და ფილტრები დარჩეს. ხელით ტესტირებაზე ზუსტად ეს გზა გამოჩნდა
+ * მკვდარი: მომხმარებელმა გაუგებარი სიტყვა აკრიფა, მერე ასაკი მონიშნა და
+ * კვლავ ცარიელი ეკრანი ნახა, რადგან ტექსტი ისევ მოთხოვნაში იდგა.
+ *
+ * ნული ორ სხვადასხვა რამეს ნიშნავს, აქ განზრახ გაუმიჯნავად: ან მართლა
+ * არაფერია, ან რიცხვი ვერ დაითვალა (ფასის ან ბრენდის ფილტრი მეხსიერების
+ * გავლაზე გადადის). ორივე შემთხვევაში ეკრანზე ღილაკი რიცხვის გარეშე
+ * გამოჩნდება, ანუ ტყუილს არ ვწერთ.
+ */
+export async function countWithoutQuery(
+  filters: CatalogFilters
+): Promise<number> {
+  const key = [
+    "catalog:noquery",
+    filters.category?.id ?? "-",
+    filters.ageGroups?.join("|") ?? "-",
+    filters.gender ?? "-",
+    filters.brands?.join("|") ?? "-",
+    filters.minPrice ?? "-",
+    filters.maxPrice ?? "-",
+    filters.inStock ? "1" : "-",
+  ].join(":");
+
+  return cached(key, FACET_SECONDS, () =>
+    countFor({ ...filters, query: undefined })
+  );
+}
+
 export async function getBrandOptions(parentCategoryId?: string): Promise<string[]> {
   /* ხარაჩოს ვადა აქ არ გამოდგება. ბრენდების სია ერთი დოკუმენტია, ანუ ერთი
      წაკითხვა: ნახევარი საათი აქ თითქმის არაფერს ზოგავს, სამაგიეროდ ახლად

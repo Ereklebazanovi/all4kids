@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import {
+  countWithoutQuery,
   getBrandOptions,
   getCatalogFacets,
   getCatalogPage,
@@ -190,6 +191,16 @@ export default async function ProductsPage({
   const categoryCounts = facets.available ? facets.categories : undefined;
   const ageCounts = facets.available ? facets.ages : undefined;
 
+  /* ჩიხის საზომი: ძებნამ ნული დააბრუნა, ხოლო იმავე ფილტრებით სიტყვის
+     გარეშე რამდენი იქნებოდა. მხოლოდ ამ ერთ გზაზე ითვლება, ანუ ჩვეულებრივი
+     ჩატვირთვა ერთი აგრეგაციითაც არ ძვირდება. */
+  const searchTerm = params.q?.trim() ?? "";
+  const searchFoundNothing =
+    result.products.length === 0 && Boolean(searchTerm) && !queryTooShort;
+  const withoutQueryCount = searchFoundNothing
+    ? await countWithoutQuery(filters)
+    : 0;
+
   const panel = (
     <FilterPanel
       activeBrands={activeBrands}
@@ -309,35 +320,72 @@ export default async function ProductsPage({
             />
 
             {result.products.length === 0 ? (
-              /* სამი სხვადასხვა მიზეზი, სამი სხვადასხვა ტექსტი.
-                 ყველაზე მნიშვნელოვანი შუათანაა: ძალიან მოკლე მოთხოვნაზე
-                 ძებნა საერთოდ არ გაშვებულა, და „ვერაფერი მოიძებნა" აქ
-                 ტყუილი იყო: მომხმარებელი ფიქრობდა, რომ კატალოგში ასეთი
-                 ნივთი არ არის, მაშინ როცა უბრალოდ ერთი ასო აკლდა. */
-              <EmptyState
-                title={
-                  queryTooShort
-                    ? "ძებნისთვის ცოტა მეტი ასო"
-                    : params.q
-                      ? "ამ ძებნაზე შედეგი არ არის"
+              /* სამი სხვადასხვა მიზეზი, სამი სხვადასხვა ტექსტი და, რაც
+                 მთავარია, სამი სხვადასხვა გამოსავალი.
+
+                 ძალიან მოკლე მოთხოვნაზე ძებნა საერთოდ არ გაშვებულა, ანუ
+                 „ვერაფერი მოიძებნა" აქ ტყუილი იქნებოდა.
+
+                 ცარიელ ძებნაზე მთავარი ღილაკი მხოლოდ სიტყვას ხსნის და
+                 ფილტრებს ტოვებს. ეს ის ჩიხია, რომელიც ხელით ტესტირებამ
+                 იპოვა: აკრიფე გაუგებარი სიტყვა, მერე მონიშნე 6-9 წელი და
+                 ეკრანი კვლავ ცარიელია, რადგან ტექსტი ისევ მოთხოვნაშია.
+                 სიტყვის ავტომატური მოხსნა არასწორი იქნებოდა: სისტემა სხვა
+                 კითხვას უპასუხებდა, ვიდრე დაისვა. */
+              searchFoundNothing ? (
+                <EmptyState
+                  title={`ვერაფერი მოიძებნა: „${searchTerm}"`}
+                  description={
+                    filterCount > 0
+                      ? "ძებნა ამოწმებს პროდუქტის სახელს, ბრენდსა და თეგებს. მოხსენით სიტყვა და მონიშნული ფილტრები ადგილზე დარჩება."
+                      : "ძებნა ამოწმებს პროდუქტის სახელს, ბრენდსა და თეგებს. სცადეთ სხვა სიტყვა ან უფრო ზოგადი."
+                  }
+                  action={
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {/* `catalogHref` ფილტრის ცვლილებაზე გვერდს თავად
+                          აბრუნებს პირველზე, ანუ `page` აქ ზედმეტია */}
+                      <ButtonLink href={catalogHref(current, { q: undefined })}>
+                        {withoutQueryCount === 0
+                          ? "ძებნის სიტყვის მოხსნა"
+                          : filterCount > 0
+                            ? `ძებნის გარეშე ჩვენება (${withoutQueryCount})`
+                            : `მთელი კატალოგი (${withoutQueryCount})`}
+                      </ButtonLink>
+                      {filterCount > 0 && (
+                        <ButtonLink
+                          href={catalogHref({ sort: current.sort }, {})}
+                          variant="outline"
+                        >
+                          ყველაფრის გასუფთავება
+                        </ButtonLink>
+                      )}
+                    </div>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  title={
+                    queryTooShort
+                      ? "ძებნისთვის ცოტა მეტი ასო"
                       : "ამ ფილტრით ჯერ არაფერია"
-                }
-                description={
-                  queryTooShort
-                    ? `შეიყვანეთ მინიმუმ ${MIN_QUERY_LENGTH} ასო. ორი ასო ქართულში ძალიან ბევრ სიტყვას ერგება, ამიტომ შედეგი აზრს დაკარგავდა.`
-                    : "შეამცირეთ ფილტრები ან სცადეთ სხვა ასაკი. ახალი პროდუქცია ყოველდღიურად ემატება."
-                }
-                action={
-                  !queryTooShort && (filterCount > 0 || params.q) ? (
-                    <ButtonLink
-                      href={catalogHref({ sort: current.sort }, {})}
-                      variant="outline"
-                    >
-                      ფილტრების გასუფთავება
-                    </ButtonLink>
-                  ) : undefined
-                }
-              />
+                  }
+                  description={
+                    queryTooShort
+                      ? `შეიყვანეთ მინიმუმ ${MIN_QUERY_LENGTH} ასო. ორი ასო ქართულში ძალიან ბევრ სიტყვას ერგება, ამიტომ შედეგი აზრს დაკარგავდა.`
+                      : "შეამცირეთ ფილტრები ან სცადეთ სხვა ასაკი. ახალი პროდუქცია ყოველდღიურად ემატება."
+                  }
+                  action={
+                    !queryTooShort && filterCount > 0 ? (
+                      <ButtonLink
+                        href={catalogHref({ sort: current.sort }, {})}
+                        variant="outline"
+                      >
+                        ფილტრების გასუფთავება
+                      </ButtonLink>
+                    ) : undefined
+                  }
+                />
+              )
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">

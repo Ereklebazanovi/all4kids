@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/cn";
 
-/* ცოცხალი ძებნა.
+/* ცოცხალი ძებნა კატალოგში, Enter ყველგან სხვაგან.
  *
  * ტაიმერი განზრახ `useEffect`-ში არ არის, არამედ თავად აკრეფის დამმუშავებელში.
  * მიზეზი ისაა, რომ ეს კომპონენტი ერთ გვერდზე რამდენჯერმე დგას: ჰედერს აქვს
@@ -70,6 +70,14 @@ export default function SearchBar({
     setValue(nextValue);
     window.clearTimeout(timer.current);
 
+    /* ცოცხალი ძებნა მხოლოდ კატალოგში.
+     *
+     * ადრე ის ყველგან მუშაობდა და გვერდს აცლიდა ადამიანს: პროდუქტის
+     * აღწერას კითხულობდი, საძიებოში ორი სიტყვა აკრიფე და ნახევარ წამში
+     * ეკრანზე უკვე კატალოგი იდგა, თანაც Enter-ის გარეშე. კატალოგში იგივე
+     * ქცევა სასურველია, რადგან შედეგი იქვეა და გვერდი არსად იცვლება. */
+    if (pathname !== "/products") return;
+
     // ცარიელი ველი ძებნას ხსნის, ერთასოიანი კი უბრალოდ ელოდება
     const trimmed = nextValue.trim();
     if (trimmed.length > 0 && trimmed.length < MIN_LENGTH) return;
@@ -97,6 +105,10 @@ export default function SearchBar({
      დუმილი მომხმარებელს აფიქრებინებდა, რომ ძებნა გაფუჭდა. */
   const tooShort = value.trim().length > 0 && value.trim().length < MIN_LENGTH;
 
+  /* კატალოგს გარეთ ძებნა Enter-ს ელოდება, ანუ ეს უნდა ითქვას. ჩუმად ცდა
+     უარესია: აკრეფ, არაფერი ხდება და გგონია, ველი გატყდა. */
+  const needsEnter = pathname !== "/products" && value.trim().length >= MIN_LENGTH;
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -121,7 +133,7 @@ export default function SearchBar({
         className="h-10 w-full rounded-full border border-gray-300 bg-white pl-9 pr-4 text-sm text-gray-900 transition-colors placeholder:text-gray-400 hover:border-gray-400 focus:border-secondary-500 focus:outline-none focus:ring-2 focus:ring-secondary-500/20"
       />
 
-      {tooShort && (
+      {tooShort ? (
         <p
           role="status"
           className="absolute left-0 right-0 top-full z-20 mt-1 rounded-md border border-gray-200 bg-white px-3 py-2 text-xs leading-relaxed text-gray-600 shadow-sm"
@@ -129,6 +141,15 @@ export default function SearchBar({
           ჩაწერეთ კიდევ {MIN_LENGTH - value.trim().length} ასო. ორი ასო
           ქართულში ძალიან ბევრ სიტყვას ერგება.
         </p>
+      ) : (
+        needsEnter && (
+          <p
+            role="status"
+            className="absolute left-0 right-0 top-full z-20 mt-1 rounded-md border border-gray-200 bg-white px-3 py-2 text-xs leading-relaxed text-gray-600 shadow-sm"
+          >
+            {`დააჭირეთ Enter, რომ მოძებნოთ „${value.trim()}".`}
+          </p>
+        )
       )}
     </form>
   );

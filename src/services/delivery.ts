@@ -23,53 +23,90 @@ export interface DeliveryQuote {
   unavailable: string[];
 }
 
-/**
- * კალათის მიტანა არჩეული ქალაქისთვის.
- *
- * წესი `@/lib/delivery`-შია და იმავე ფუნქციას სერვერიც იძახებს. ეს განზრახაა:
- * სანამ ის ორ ადგილას იწერებოდა, კალათა და სერვერი ერთ დღეს დაშორდნენ და
- * მყიდველი ერთ ჯამს ხედავდა, სხვას კი იხდიდა.
- *
- * ხარჯი: თითო განსხვავებულ ვენდორზე ერთი წაკითხვა.
- */
-export async function getDeliveryQuote(
-  items: CartItem[],
-  city: string
-): Promise<DeliveryQuote> {
-  const vendorIds = [...new Set(items.map((item) => item.vendorId))];
-  if (vendorIds.length === 0) {
-    return { lines: [], total: 0, unavailable: [] };
-  }
+/** ვენდორის ის ნაწილი, რომელიც მიტანის ფასს განსაზღვრავს */
+export type VendorTerms = Pick<Vendor, "delivery" | "deliveryFee"> & {
+  businessName: string;
+};
 
+export interface DeliveryTermsSnapshot {
+  defaultFee: number;
+  vendors: Map<string, VendorTerms>;
+}
+
+/* ==========================================================================
+   წაკითხვა და კალკულაცია განზრახ ორ ფუნქციადაა გაყოფილი.
+
+   მიტანის ფასი კალათის ჯამზეც არის დამოკიდებული და არა მხოლოდ ვენდორზე:
+   ვენდორს შეიძლება ეწეროს „150 ლარიდან უფასოდ". ანუ რაოდენობის ყოველი
+   ცვლილება ფასს ცვლის.
+
+   როცა ორივე ერთ ფუნქციაში იყო, კალათა ბაზას მხოლოდ მაშინ ეკითხებოდა,
+   როცა ვენდორების ნაკრები იცვლებოდა, ანუ პლიუსზე დაჭერით უფასო მიტანის
+   ზღვრის გადალახვა ეკრანზე არ ჩანდა: მყიდველი ხედავდა 5 ლარს, სერვერი კი
+   შეკვეთას 0-ით ქმნიდა. საპირისპირო გამოსავალი, ყოველ დაჭერაზე ხელახლა
+   კითხვა, თითო კლიკს თითო წაკითხვად აქცევდა.
+
+   ამიტომ პირობები ბაზიდან მხოლოდ მაშინ იკითხება, როცა ვენდორები
+   იცვლებიან, ხოლო ფასი მათგან ყოველ ცვლილებაზე ადგილზე ითვლება. წესი
+   კვლავ ერთია, `@/lib/delivery`-ში, და მას სერვერიც იძახებს.
+   ========================================================================== */
+
+/** ვენდორების მიტანის პირობები. ხარჯი: თითო ვენდორზე ერთი წაკითხვა. */
+export async function loadDeliveryTerms(
+  vendorIds: string[]
+): Promise<DeliveryTermsSnapshot> {
+  const unique = [...new Set(vendorIds)];
   const [settings, snaps] = await Promise.all([
     getSettings(),
-    Promise.all(vendorIds.map((id) => getDoc(doc(db, COLLECTIONS.vendors, id)))),
+    Promise.all(unique.map((id) => getDoc(doc(db, COLLECTIONS.vendors, id)))),
   ]);
+
+  const vendors = new Map<string, VendorTerms>();
+  snaps.forEach((snap, index) => {
+    if (!snap.exists()) return;
+    const vendor = snap.data() as Vendor;
+    vendors.set(unique[index], {
+      businessName: vendor.businessName,
+      delivery: vendor.delivery,
+      deliveryFee: vendor.deliveryFee,
+    });
+  });
+
+  return { defaultFee: settings.defaultDeliveryFee, vendors };
+}
+
+/** მიტანის ჯამი უკვე წაკითხულ პირობებზე. წმინდა გამოთვლა, ბაზას არ ეხება. */
+export function quoteDelivery(
+  items: CartItem[],
+  city: string,
+  terms: DeliveryTermsSnapshot
+): DeliveryQuote {
+  const vendorIds = [...new Set(items.map((item) => item.vendorId))];
+  if (vendorIds.length === 0) return { lines: [], total: 0, unavailable: [] };
 
   const zone = zoneFor(city);
 
-  const lines: DeliveryLine[] = vendorIds.map((vendorId, index) => {
-    const snap = snaps[index];
+  const lines: DeliveryLine[] = vendorIds.map((vendorId) => {
     const itemsTotal = items
       .filter((item) => item.vendorId === vendorId)
       .reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-    if (!snap.exists()) {
+    const vendor = terms.vendors.get(vendorId);
+    if (!vendor) {
       // უცნობი ვენდორი ნაგულისხმევზე ითვლება, როგორც სერვერზე
       return {
         vendorId,
         vendorName: "გამყიდველი",
         itemsTotal,
-        fee: settings.defaultDeliveryFee,
+        fee: terms.defaultFee,
       };
     }
 
-    const vendor = snap.data() as Vendor;
     return {
       vendorId,
       vendorName: vendor.businessName,
       itemsTotal,
-      fee: vendorDeliveryFee(vendor, zone, itemsTotal, settings.defaultDeliveryFee),
+      fee: vendorDeliveryFee(vendor, zone, itemsTotal, terms.defaultFee),
     };
   });
 
@@ -81,4 +118,18 @@ export async function getDeliveryQuote(
 
   const total = lines.reduce((sum, line) => sum + (line.fee ?? 0), 0);
   return { lines, total: Math.round(total * 100) / 100, unavailable: [] };
+}
+
+/**
+ * კალათის მიტანა არჩეული ქალაქისთვის, ერთი გამოძახებით.
+ *
+ * checkout-ისთვისაა, სადაც რაოდენობა აღარ იცვლება. კალათა ორ ნაწილს ცალკე
+ * იყენებს, რომ პლიუსზე დაჭერამ ახალი წაკითხვა არ დაჯდეს.
+ */
+export async function getDeliveryQuote(
+  items: CartItem[],
+  city: string
+): Promise<DeliveryQuote> {
+  const terms = await loadDeliveryTerms(items.map((item) => item.vendorId));
+  return quoteDelivery(items, city, terms);
 }

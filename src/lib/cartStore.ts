@@ -17,6 +17,14 @@ interface CartState {
   add: (item: Omit<CartItem, "quantity">, quantity?: number) => void;
   setQuantity: (productId: string, quantity: number) => void;
   remove: (productId: string) => void;
+  /**
+   * ერთი მაღაზიის ყველა ნივთი ერთად.
+   *
+   * კალათა ვენდორებადაა დაჯგუფებული და ჩიხიც ვენდორზე დგება: „ეს მაღაზია
+   * გორში არ ზიდავს". ასეთ დროს მყიდველს სამი ნივთის სათითაოდ პოვნა და
+   * წაშლა არ უნდა სჭირდებოდეს.
+   */
+  removeVendor: (vendorId: string) => void;
   clear: () => void;
 }
 
@@ -61,6 +69,11 @@ export const useCart = create<CartState>()(
       remove: (productId) =>
         set((state) => ({
           items: state.items.filter((i) => i.productId !== productId),
+        })),
+
+      removeVendor: (vendorId) =>
+        set((state) => ({
+          items: state.items.filter((i) => i.vendorId !== vendorId),
         })),
 
       clear: () => set({ items: [] }),

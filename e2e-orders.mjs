@@ -119,6 +119,7 @@ async function makeVendor({
   deliveryFee = null,
   commissionPercent = null,
   iban = "",
+  delivery = null,
 } = {}) {
   const stamp = Date.now() + Math.floor(Math.random() * 1000);
   const user = await auth.createUser({
@@ -139,6 +140,8 @@ async function makeVendor({
     contacts: {},
     status: "approved",
     deliveryFee,
+    // ზონები ცალკე ველია: ძველი ერთტარიფიანი ვენდორი `deliveryFee`-ზე რჩება
+    ...(delivery ? { delivery } : {}),
     commissionPercent,
     pendingBalance: 0,
     // ანგარიშის გარეშე გადარიცხვა არ ტარდება, ეს ცალკე მოწმდება
@@ -673,6 +676,48 @@ async function scenarioDeliveryFees({ customerToken }) {
     .doc(vendorA)
     .get();
   check("ქვე-შეკვეთაში ტარიფი დაფიქსირდა", sub.data().deliveryFee, 12);
+
+  /* ზონები და უფასო მიტანის ზღვარი.
+
+     ხელით ტესტირებამ იპოვა: ვენდორი, რომელსაც რეგიონებში საერთოდ არ
+     დაჰქონდა, დიდ შეკვეთაზე „უფასო მიტანას" აბრუნებდა გორში, რადგან
+     `freeOver` ზონის შემოწმებაზე მაღლა იდგა. კალათა ჩუმად იყო და შეკვეთა
+     ჩვეულებრივ იქმნებოდა. ორივე მხარე ერთსა და იმავე ფუნქციას იძახებს,
+     ანუ შეცდომა ეკრანზეც ჩანდა და ბაზაშიც ჯდებოდა. */
+  const zoned = await makeVendor({
+    delivery: { tbilisi: 5, regions: null, freeOver: 150 },
+  });
+  const bigItem = await makeProduct(zoned, { stock: 5, price: 200 });
+
+  const toRegion = await checkout(
+    customerToken,
+    [{ productId: bigItem, quantity: 1 }],
+    "გორი"
+  );
+  // `CheckoutError` 409-ია და არა 400: მოთხოვნა გამართულია, პირობა არა
+  check("რეგიონში უარი ითქვა", toRegion.status, 409);
+  check(
+    "შეცდომაში მაღაზიის სახელი წერია",
+    typeof toRegion.data.error === "string" && toRegion.data.error.includes("გორი"),
+    true
+  );
+
+  const toTbilisi = await checkout(
+    customerToken,
+    [{ productId: bigItem, quantity: 1 }],
+    "თბილისი"
+  );
+  check("თბილისში იმავე შეკვეთამ გაიარა", toTbilisi.status, 200);
+  // 200 ლარი > 150 ზღვარი, ანუ მიტანა უფასოა
+  check("უფასო მიტანის ზღვარი მუშაობს", toTbilisi.data.totalAmount, 200);
+
+  const small = await makeProduct(zoned, { stock: 5, price: 40 });
+  const belowThreshold = await checkout(
+    customerToken,
+    [{ productId: small, quantity: 1 }],
+    "თბილისი"
+  );
+  check("ზღვარს ქვემოთ ტარიფი ერიცხება", belowThreshold.data.totalAmount, 45);
 }
 
 async function scenarioSuspendedVendor({ customerToken }) {

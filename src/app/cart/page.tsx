@@ -1,19 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Minus, Plus, Store, Trash2 } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import { countVendors, itemsSubtotal, useCart } from "@/lib/cartStore";
 import CityPicker from "@/components/CityPicker";
 import {
-  getDeliveryQuote,
-  type DeliveryQuote,
+  loadDeliveryTerms,
+  quoteDelivery,
+  type DeliveryLine,
+  type DeliveryTermsSnapshot,
 } from "@/services/delivery";
 import {
   getProductsStock,
   type CartProductState,
 } from "@/services/products";
-import { ButtonLink } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import {
   Card,
   Container,
@@ -22,18 +24,32 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
+import type { CartItem } from "@/types";
+
+/** მიტანის სტრიქონი მაღაზიის სათაურში */
+function deliveryLabel(line: DeliveryLine | null, city: string): string {
+  if (!line) return "მიტანა იანგარიშება";
+  if (line.fee === null) return `${city}-ში არ ზიდავს`;
+  if (line.fee === 0) return "მიტანა უფასოდ";
+  return `მიტანა ${gel(line.fee)}`;
+}
 
 export default function CartPage() {
-  const { items, setQuantity, remove, city, setCity } = useCart();
+  const { items, setQuantity, remove, removeVendor, city, setCity } = useCart();
   const [mounted, setMounted] = useState(false);
-  const [quote, setQuote] = useState<DeliveryQuote | null>(null);
+  /* პირობებს თან ახლავს გასაღები, რომლისთვისაც ისინი წაიკითხა. ვენდორის
+     დამატების შემდეგ ძველი პირობებით დათვლილი ფასი ერთი წამით ეკრანზე
+     დარჩებოდა და მყიდველი მას მოასწრებდა წაკითხვას. */
+  const [terms, setTerms] = useState<{
+    key: string;
+    data: DeliveryTermsSnapshot;
+  } | null>(null);
   const [state, setState] = useState<Map<string, CartProductState>>(new Map());
   const [adjusted, setAdjusted] = useState(false);
 
-  /* მიტანა ვენდორების მიხედვით ითვლება და არა რაოდენობაზე გამრავლებით:
-     ტარიფი თითოეულს შეიძლება თავისი ჰქონდეს. ეს გასაღები იმისთვისაა, რომ
-     რაოდენობის ყოველი ცვლილება ბაზას აღარ მიაკითხოს: მიტანა მხოლოდ მაშინ
-     იცვლება, როცა კალათაში ვენდორების ნაკრები შეიცვალა. */
+  /* პირობები ბაზიდან მხოლოდ მაშინ იკითხება, როცა ვენდორების ნაკრები
+     შეიცვალა. ფასი მათგან ადგილზე ითვლება, ანუ პლიუსზე დაჭერაც და ქალაქის
+     შეცვლაც უფასოა. */
   const vendorKey = [...new Set(items.map((item) => item.vendorId))]
     .sort()
     .join(",");
@@ -44,10 +60,10 @@ export default function CartPage() {
 
   useEffect(() => {
     if (!mounted) return;
-    getDeliveryQuote(useCart.getState().items, city)
-      .then(setQuote)
+    loadDeliveryTerms(useCart.getState().items.map((item) => item.vendorId))
+      .then((data) => setTerms({ key: vendorKey, data }))
       .catch(() => {});
-  }, [mounted, vendorKey, city]);
+  }, [mounted, vendorKey]);
 
   // მარაგს ბაზიდან ვამოწმებთ, რადგან კალათაში დამატების შემდეგ შეიძლება შეცვლილიყო
   useEffect(() => {
@@ -69,6 +85,38 @@ export default function CartPage() {
     });
     // ერთხელ, კალათის გახსნისას
   }, [mounted]);
+
+  const quote = useMemo(
+    () =>
+      terms && terms.key === vendorKey
+        ? quoteDelivery(items, city, terms.data)
+        : null,
+    [items, city, terms, vendorKey]
+  );
+
+  /* კალათა მაღაზიებადაა დაჯგუფებული და არა ერთ სიად. მიზეზი ის ჩიხია,
+     რომელიც ცოცხალ ტესტზე გამოჩნდა: „მზეჭაბუკი გორში არ ზიდავს" ბრტყელ
+     სიაში სახელია ჰაერში, რადგან მყიდველი ვერ ხვდება, სამი ნივთიდან
+     რომელი არის მისი. მიტანაც ვენდორზე ითვლება, ანუ ჯგუფი ისედაც
+     კალკულაციის ერთეულია. */
+  const groups = useMemo(() => {
+    const order: string[] = [];
+    const byVendor = new Map<string, CartItem[]>();
+    for (const item of items) {
+      const existing = byVendor.get(item.vendorId);
+      if (existing) {
+        existing.push(item);
+      } else {
+        byVendor.set(item.vendorId, [item]);
+        order.push(item.vendorId);
+      }
+    }
+    return order.map((vendorId) => ({
+      vendorId,
+      items: byVendor.get(vendorId) ?? [],
+      line: quote?.lines.find((line) => line.vendorId === vendorId) ?? null,
+    }));
+  }, [items, quote]);
 
   if (!mounted) {
     return (
@@ -92,6 +140,7 @@ export default function CartPage() {
 
   const subtotal = itemsSubtotal(items);
   const vendorCount = countVendors(items);
+  const blocked = groups.filter((group) => group.line?.fee === null);
 
   return (
     <Container size="narrow" className="py-10">
@@ -104,83 +153,138 @@ export default function CartPage() {
           </Notice>
         )}
 
-        <ul className="flex flex-col gap-3">
-          {items.map((item) => {
-            const fresh = state.get(item.productId);
-            const available = fresh?.stock ?? item.quantity;
-            const atMax = item.quantity >= available;
-            // მოხსნილი და ამოწურული ერთი და იგივე არაა
-            const withdrawn = fresh != null && !fresh.onSale;
+        <ul className="flex flex-col gap-4">
+          {groups.map((group) => {
+            const unavailable = group.line?.fee === null;
 
             return (
-              <Card
-                as="li"
-                key={item.productId}
-                className="flex items-center gap-4 p-3"
-              >
-                {item.image ? (
-                  <CldImage
-                    src={item.image}
-                    width={144}
-                    height={144}
-                    crop="fill"
-                    alt=""
-                    className="h-18 w-18 shrink-0 rounded-md object-cover"
-                  />
-                ) : (
-                  <div className="h-18 w-18 shrink-0 rounded-md bg-gray-100" />
-                )}
-
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-gray-900">{item.name}</p>
-                  <p className="tnum text-sm text-gray-500">{gel(item.price)}</p>
-                  {withdrawn ? (
-                    <p className="text-xs text-primary-600">
-                      ეს ნივთი აღარ იყიდება, წაშალეთ კალათიდან
-                    </p>
-                  ) : available === 0 ? (
-                    <p className="text-xs text-primary-600">პროდუქტი ამოიწურა</p>
-                  ) : (
-                    atMax && (
-                      <p className="text-xs text-accent-700">
-                        მარაგშია {available} ცალი
-                      </p>
-                    )
-                  )}
-                </div>
-
-                <div className="flex items-center rounded-md border border-gray-300">
-                  <button
-                    onClick={() => setQuantity(item.productId, item.quantity - 1)}
-                    className="p-2 text-gray-600 transition-colors hover:text-primary-600"
-                    aria-label="რაოდენობის შემცირება"
+              <Card as="li" key={group.vendorId} className="flex flex-col">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-gray-200 px-4 py-3">
+                  <p className="flex min-w-0 items-center gap-1.5 font-medium text-gray-900">
+                    <Store size={15} className="shrink-0 text-gray-400" />
+                    <span className="truncate">
+                      {group.line?.vendorName ?? "გამყიდველი"}
+                    </span>
+                  </p>
+                  <span
+                    className={`tnum text-sm ${
+                      unavailable ? "font-medium text-accent-800" : "text-gray-500"
+                    }`}
                   >
-                    <Minus size={14} />
-                  </button>
-                  <span className="tnum w-8 text-center text-sm font-medium">
-                    {item.quantity}
+                    {deliveryLabel(group.line, city)}
                   </span>
-                  <button
-                    onClick={() => setQuantity(item.productId, item.quantity + 1)}
-                    disabled={atMax}
-                    className="p-2 text-gray-600 transition-colors hover:text-primary-600 disabled:text-gray-300"
-                    aria-label="რაოდენობის გაზრდა"
-                  >
-                    <Plus size={14} />
-                  </button>
                 </div>
 
-                <p className="tnum hidden w-24 text-right font-semibold text-gray-900 sm:block">
-                  {gel(item.price * item.quantity)}
-                </p>
+                <ul className="flex flex-col divide-y divide-gray-100">
+                  {group.items.map((item) => {
+                    const fresh = state.get(item.productId);
+                    const available = fresh?.stock ?? item.quantity;
+                    const atMax = item.quantity >= available;
+                    // მოხსნილი და ამოწურული ერთი და იგივე არაა
+                    const withdrawn = fresh != null && !fresh.onSale;
 
-                <button
-                  onClick={() => remove(item.productId)}
-                  className="rounded-md p-2 text-gray-400 transition-colors hover:bg-primary-50 hover:text-primary-600"
-                  aria-label={`${item.name} კალათიდან წაშლა`}
-                >
-                  <Trash2 size={16} />
-                </button>
+                    return (
+                      <li
+                        key={item.productId}
+                        className="flex items-center gap-3 p-3 sm:gap-4"
+                      >
+                        {item.image ? (
+                          <CldImage
+                            src={item.image}
+                            width={144}
+                            height={144}
+                            crop="fill"
+                            alt=""
+                            className="h-18 w-18 shrink-0 rounded-md object-cover"
+                          />
+                        ) : (
+                          <div className="h-18 w-18 shrink-0 rounded-md bg-gray-100" />
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium text-gray-900">
+                            {item.name}
+                          </p>
+                          <p className="tnum text-sm text-gray-500">
+                            {gel(item.price)}
+                          </p>
+                          {withdrawn ? (
+                            <p className="text-xs text-primary-600">
+                              ეს ნივთი აღარ იყიდება, წაშალეთ კალათიდან
+                            </p>
+                          ) : available === 0 ? (
+                            <p className="text-xs text-primary-600">
+                              პროდუქტი ამოიწურა
+                            </p>
+                          ) : (
+                            atMax && (
+                              <p className="text-xs text-accent-700">
+                                მარაგშია {available} ცალი
+                              </p>
+                            )
+                          )}
+                        </div>
+
+                        <div className="flex items-center rounded-md border border-gray-300">
+                          <button
+                            onClick={() =>
+                              setQuantity(item.productId, item.quantity - 1)
+                            }
+                            className="p-2 text-gray-600 transition-colors hover:text-primary-600"
+                            aria-label="რაოდენობის შემცირება"
+                          >
+                            <Minus size={14} />
+                          </button>
+                          <span className="tnum w-8 text-center text-sm font-medium">
+                            {item.quantity}
+                          </span>
+                          <button
+                            onClick={() =>
+                              setQuantity(item.productId, item.quantity + 1)
+                            }
+                            disabled={atMax}
+                            className="p-2 text-gray-600 transition-colors hover:text-primary-600 disabled:text-gray-300"
+                            aria-label="რაოდენობის გაზრდა"
+                          >
+                            <Plus size={14} />
+                          </button>
+                        </div>
+
+                        <p className="tnum hidden w-24 text-right font-semibold text-gray-900 sm:block">
+                          {gel(item.price * item.quantity)}
+                        </p>
+
+                        <button
+                          onClick={() => remove(item.productId)}
+                          className="rounded-md p-2 text-gray-400 transition-colors hover:bg-primary-50 hover:text-primary-600"
+                          aria-label={`${item.name} კალათიდან წაშლა`}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {/* გამოსავალი იქვეა, სადაც ჩიხია. ადრე ჩივილი ერთ საერთო
+                    სტრიქონად იდგა კალათის ბოლოში და მყიდველს რჩებოდა
+                    კითხვა „რომელი ნივთი მოვხსნა". */}
+                {unavailable && (
+                  <div className="flex flex-col items-start gap-2.5 border-t border-gray-200 bg-accent-50 p-4">
+                    <p className="text-sm leading-relaxed text-accent-800">
+                      ეს მაღაზია {city}-ში მიტანას არ ასრულებს. აირჩიეთ სხვა
+                      ქალაქი ან მოხსენით მისი ნივთები.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => removeVendor(group.vendorId)}
+                    >
+                      <Trash2 size={14} />
+                      ამ მაღაზიის ნივთების მოხსნა
+                    </Button>
+                  </div>
+                )}
               </Card>
             );
           })}
@@ -202,10 +306,7 @@ export default function CartPage() {
               <span>{gel(subtotal)}</span>
             </div>
             <div className="tnum flex justify-between text-sm text-gray-600">
-              <span>
-                მიტანა
-                {vendorCount > 1 ? ` (${vendorCount} გამყიდველი)` : ""}
-              </span>
+              <span>მიტანა</span>
               <span>
                 {quote == null
                   ? "..."
@@ -218,32 +319,43 @@ export default function CartPage() {
             </div>
             {vendorCount > 1 && (
               <p className="text-xs leading-relaxed text-gray-500">
-                კალათაში {vendorCount} სხვადასხვა გამყიდველის პროდუქტია. მიტანის
-                ტარიფი თითოეულს ცალკე ერიცხება, რადგან ამანათებიც ცალკე მოდის.
+                მიტანა თითო მაღაზიაზე ცალკე ითვლება, რადგან ამანათებიც ცალკე
+                მოდის. თითოეულის ტარიფი მის სახელთან წერია.
               </p>
             )}
             <div className="tnum mt-2 flex justify-between border-t border-gray-200 pt-3 text-lg font-bold text-gray-900">
               <span>სულ</span>
               <span>
-                {quote?.total != null ? gel(subtotal + quote.total) : "..."}
+                {quote == null
+                  ? "..."
+                  : quote.total == null
+                    ? "ჯერ უცნობია"
+                    : gel(subtotal + quote.total)}
               </span>
             </div>
           </div>
         </Card>
 
-        {/* ვენდორის უარი კალათაში ჩანს და არა ბოლო ღილაკზე. ეს იგივე
-            გაკვეთილია, რაც შეჩერებულ ვენდორთან: ჩიხი მაშინ უნდა გამოჩნდეს,
-            როცა მისი გამოსწორება ჯერ ადვილია. */}
-        {quote != null && quote.unavailable.length > 0 && (
-          <Notice tone="pending">
-            {quote.unavailable.join(", ")} {city}-ში მიტანას არ ასრულებს.
-            აირჩიეთ სხვა ქალაქი ან მოხსენით ამ გამყიდველის ნივთები.
-          </Notice>
+        {/* ღილაკი ითიშება და არა უბრალოდ ჩივის: გადასვლა checkout-ზე
+            მხოლოდ ერთი ეკრანით შორს გადადებდა იმავე ჩიხს, ოღონდ იქ
+            კალათის რედაქტირება უკვე აღარ შეიძლება. */}
+        {blocked.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <Button size="lg" full disabled>
+              შეკვეთის გაფორმება
+            </Button>
+            <p className="text-center text-sm leading-relaxed text-gray-600">
+              {blocked.length === 1
+                ? `„${blocked[0].line?.vendorName}" ${city}-ში არ ზიდავს.`
+                : `${blocked.length} მაღაზია ${city}-ში არ ზიდავს.`}{" "}
+              მოხსენით მათი ნივთები ან შეცვალეთ ქალაქი.
+            </p>
+          </div>
+        ) : (
+          <ButtonLink href="/checkout" size="lg" full>
+            შეკვეთის გაფორმება
+          </ButtonLink>
         )}
-
-        <ButtonLink href="/checkout" size="lg" full>
-          შეკვეთის გაფორმება
-        </ButtonLink>
       </div>
     </Container>
   );

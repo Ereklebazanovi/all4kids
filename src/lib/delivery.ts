@@ -29,6 +29,16 @@ function termsFor(
  *
  * `null` ნიშნავს, რომ ვენდორი ამ ზონაში არ ზიდავს. ეს არ არის ნული:
  * ნული უფასო მიტანაა, `null` კი უარი.
+ *
+ * **ორი შემოწმების რიგი მნიშვნელოვანია და ერთხელ უკვე არასწორად იდგა.**
+ * უფასო მიტანის ზღვარი ზონაზე მაღლა იყო, ანუ ვენდორი, რომელსაც
+ * რეგიონებში საერთოდ არ დაჰქონდა, 310 ლარიან შეკვეთაზე გორში „უფასო
+ * მიტანას" აბრუნებდა. კალათა ჩივილს არ აჩენდა და შეკვეთაც ჩვეულებრივ
+ * იქმნებოდა, რადგან ამ ფუნქციას სერვერიც იძახებს, ვენდორს კი ხელში
+ * რჩებოდა ამანათი, რომლის გაგზავნაც არ დაუპირებია.
+ *
+ * ჯერ „ზიდავს თუ არა" და მხოლოდ მერე „რამდენად". უფასო მიტანა ფასდაკლებაა
+ * და არა ახალი მიმართულება.
  */
 export function vendorDeliveryFee(
   vendor: Pick<Vendor, "delivery" | "deliveryFee">,
@@ -37,23 +47,14 @@ export function vendorDeliveryFee(
   platformDefault: number
 ): number | null {
   const terms = termsFor(vendor, platformDefault);
+  const zoneFee = zone === "tbilisi" ? terms.tbilisi : terms.regions;
 
-  // უფასო მიტანის ზღვარი ზონაზე მაღლა დგას: ის გასაყიდი პირობაა
+  /* რეგიონებზე `null` უარია, თბილისზე კი ნაგულისხმევი ტარიფი: თბილისში
+     ყველა ზიდავს და ველი მხოლოდ ფასისთვის არსებობს. */
+  if (zoneFee == null && zone === "regions") return null;
+
+  // უფასო მიტანა მხოლოდ იქ, სადაც მიტანა საერთოდ ხდება
   if (terms.freeOver != null && itemsTotal >= terms.freeOver) return 0;
 
-  const fee = zone === "tbilisi" ? terms.tbilisi : terms.regions;
-  if (fee == null) {
-    // თბილისზე `null` ნაგულისხმევს ნიშნავს, რეგიონებზე კი უარს
-    return zone === "tbilisi" ? platformDefault : null;
-  }
-  return fee;
-}
-
-/** ზიდავს თუ არა ვენდორი ამ ზონაში */
-export function deliversTo(
-  vendor: Pick<Vendor, "delivery" | "deliveryFee">,
-  zone: DeliveryZone,
-  platformDefault: number
-): boolean {
-  return vendorDeliveryFee(vendor, zone, 0, platformDefault) !== null;
+  return zoneFee ?? platformDefault;
 }

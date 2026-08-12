@@ -65,31 +65,53 @@ export default function AudienceBar({
           <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
             {AGE_GROUPS.map((group) => {
               const active = activeAges.includes(group.value);
+              /* რიცხვი ეკრანზე აღარ იწერება, მაგრამ მაინც იკითხება: ნულოვანი
+                 ვარიანტი უნდა გაფერმკრთალდეს, თორემ მშობელი ცარიელ ჩიხში
+                 შედის. თავად ციფრი კი მოიხსნა: ასაკები ერთმანეთს ფარავს
+                 (ერთი პროდუქტი ორ ჯგუფშია), ამიტომ მათი ჯამი კატალოგის
+                 ჯამს არ ემთხვევა და ეკრანზე ორი რიცხვი ერთმანეთს ეკამათება.
+                 კატეგორიების რიცხვები რჩება: იქ თითო პროდუქტი თითო
+                 კატეგორიაშია და ჯამი მართლა ჯამია. */
               const count = ageCounts?.get(group.value);
               const empty = count === 0 && !active;
 
+              /* ციფრი დომინირებს, „წელი" კი ქვეშ პატარაა.
+                 ზუსტად იგივე ფორმაა, რაც ვიტრინის `AgePicker`-ში, და ეს
+                 განზრახაა: ერთი და იგივე არჩევანი ორ ადგილას ერთნაირად უნდა
+                 გამოიყურებოდეს. ამ ფორმას ერთი დამატებითი ღირსება აქვს, რის
+                 გამოც იქ არჩეულია: რიგი რიცხვობრივ კიბედ იკითხება და არა
+                 ექვს ერთნაირ ბლოკად. */
               const body = (
                 <>
-                  {/* ვიწრო ეკრანზე ერთი საფეხურით პატარა: „12 წელზე მეტი"
-                      სამსვეტიან უჯრაში მხოლოდ ასე ეტევა ერთ სტრიქონად. */}
-                  <span className="text-[13px] font-medium sm:text-sm">
-                    {group.label}
+                  <span
+                    className={cn(
+                      "tnum font-display text-base font-bold sm:text-lg",
+                      empty
+                        ? "text-gray-400"
+                        : active
+                          ? "text-white"
+                          : "text-gray-900"
+                    )}
+                  >
+                    {group.value}
                   </span>
-                  {count != null && (
-                    <span
-                      className={cn(
-                        "tnum text-xs",
-                        active ? "text-primary-200" : "text-gray-400"
-                      )}
-                    >
-                      {count}
-                    </span>
-                  )}
+                  <span
+                    className={cn(
+                      "text-[11px] sm:text-xs",
+                      empty
+                        ? "text-gray-400"
+                        : active
+                          ? "text-primary-100"
+                          : "text-gray-500"
+                    )}
+                  >
+                    წელი
+                  </span>
                 </>
               );
 
               const shape =
-                "flex flex-col items-center gap-0.5 rounded-lg border px-2 py-2 text-center transition-colors sm:min-w-20 sm:px-3.5";
+                "flex flex-col items-center justify-center gap-0.5 rounded-lg border px-2 py-2.5 text-center transition-all sm:min-w-20 sm:px-3.5";
 
               /* ნულოვანი ვარიანტი მკრთალდება, მაგრამ არ ქრება: გამქრალი
                  ვარიანტი მომხმარებელს აფიქრებინებს, რომ ასაკი აღარ არსებობს. */
@@ -98,10 +120,8 @@ export default function AudienceBar({
                   <span
                     key={group.value}
                     aria-disabled
-                    className={cn(
-                      shape,
-                      "cursor-default border-gray-100 bg-gray-50 text-gray-400"
-                    )}
+                    aria-label={group.label}
+                    className={cn(shape, "cursor-default border-gray-100 bg-gray-50")}
                   >
                     {body}
                   </span>
@@ -115,11 +135,13 @@ export default function AudienceBar({
                     age: toggleAge(activeAges, group.value),
                   })}
                   aria-pressed={active}
+                  // თვალს ციფრი კმარა, ეკრანის წამკითხველს კი სრული წარწერა
+                  aria-label={group.label}
                   className={cn(
                     shape,
                     active
-                      ? "border-primary-600 bg-primary-600 text-white"
-                      : "border-gray-200 bg-white text-gray-800 hover:border-primary-400 hover:bg-primary-50 hover:text-primary-900"
+                      ? "border-primary-600 bg-primary-600"
+                      : "border-gray-200 bg-white hover:-translate-y-0.5 hover:border-primary-300 hover:bg-primary-50 hover:shadow-sm"
                   )}
                 >
                   {body}
@@ -132,7 +154,10 @@ export default function AudienceBar({
         {/* --- ვისთვის ---
             ერთი არჩევანი, ამიტომ სეგმენტირებული გადამრთველი და არა ჩიპები.
             უნისექსი ცალკე ღილაკად არ არის: ის ორივე არჩევანში ისედაც ჩანს. */}
-        <div className="lg:w-56 lg:shrink-0 lg:border-l lg:border-gray-200 lg:pl-8">
+        {/* გამყოფი მობილურზეც. დესკტოპზე ის ვერტიკალურია, ვიწრო ეკრანზე კი
+            ორი ბლოკი უბრალოდ ერთმანეთს მისდევდა და ერთ გრძელ სიად
+            იკითხებოდა. */}
+        <div className="border-t border-gray-200 pt-4 lg:w-56 lg:shrink-0 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
           <h2 className="label-caps mb-2.5 text-gray-500">ვისთვის</h2>
 
           {/* გამყოფი ხაზი ორ ნახევარს შორის.

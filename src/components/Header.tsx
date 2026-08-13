@@ -82,7 +82,7 @@ export default function Header() {
               href="/become-partner"
               className="font-medium text-accent-300 transition-colors hover:text-accent-200"
             >
-              გაყიდე all4kids-ზე
+              გაყიდეთ all4kids-ზე
             </Link>
           </div>
         </Container>

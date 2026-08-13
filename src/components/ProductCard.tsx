@@ -8,6 +8,37 @@ import { photoTintFor } from "@/lib/photo-tint";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import type { Product } from "@/types";
 
+/**
+ * პროდუქტის ბარათი კატალოგსა და ვიტრინაზე.
+ *
+ * ბადე ერთფეროვნად იკითხებოდა და მიზეზი ის აღმოჩნდა, რომ **ტექსტის სვეტი
+ * ხუთსტრიქონიან აბზაცად იყო აწყობილი**: მაღაზია, სახელი, ასაკის ნაცრისფერი
+ * კუბიკი, ფასი და მარაგი, ყველა თითქმის ერთი ზომისა და ერთი ტონის. ოცი
+ * ბარათი ეკრანზე ოც ერთნაირ ნაცრისფერ აბზაცს ნიშნავდა.
+ *
+ * ბაზამ აჩვენა, სად იყო რეალური სიმშრალე (289 დამტკიცებული პროდუქტი):
+ * ფოტო აქვს 95 პროცენტს, ასაკი 100-ს, ფასდაკლება მხოლოდ 12-ს, შეფასება კი
+ * ჯერ არცერთს. ანუ ერთადერთი, რაც ყველა ბარათზე მეორდებოდა, ასაკის
+ * ნაცრისფერი კუბიკი იყო, ხოლო ვარსკვლავების ბლოკი, რომელიც იერარქიაში
+ * ადგილს იკავებდა, პრაქტიკაში არასდროს ხატულა.
+ *
+ * სამი ცვლილება, სამივე იერარქიაზე და არა დეკორაციაზე:
+ *
+ * 1. ასაკი ფოტოზე ავიდა. ის კატალოგში მთავარი ფილტრია, ანუ ინფორმაციაა და
+ *    არა წვრილმანი, ხოლო ტექსტის სვეტიდან გასვლით ბადემ ის ოცი ერთნაირი
+ *    კუბიკი დაკარგა, რომელიც სიმშრალეს ქმნიდა. ფერს არ იღებს: ეს
+ *    გადაწყვეტილება ორჯერ იქნა მიღებული (`AgePicker.tsx`) და ექვსი ტონი
+ *    ბადეს აჭრელებდა.
+ *
+ * 2. ფასი გახდა ბარათის ყველაზე ძლიერი ელემენტი. ადრე ის სახელზე ორი
+ *    პიქსელით დიდი იყო, ანუ მაღაზიაში ფასს ვერ პოულობდი თვალით.
+ *
+ * 3. ფასდაკლებულ ფასს `sale` ტონი აქვს. ადრე განსხვავება მხოლოდ კუთხეში
+ *    მდგარი ბეჯი იყო, ახლა კი 12 პროცენტი ბადეში თავად ფასითაც გამოირჩევა.
+ *
+ * მაღაზიის სახელი სახელის ქვემოთ ჩამოვიდა: პირველი წაკითხვა ნივთს ეკუთვნის,
+ * მაგრამ მრავალვენდორიან კატალოგში მყიდველმა უნდა იცოდეს, ვისგან ყიდულობს.
+ */
 export default function ProductCard({
   product,
   vendorName,
@@ -63,6 +94,37 @@ export default function ProductCard({
           </span>
         )}
 
+        {/* ასაკი ფოტოს ქვედა კიდეზე. თეთრი ნახევრადგამჭვირვალე ბალიში
+            საჭიროა იმიტომ, რომ ფოტო ნებისმიერი ტონის შეიძლება იყოს და
+            ერთფერიან ნაცრისფერზე წარწერა ხან იკითხებოდა, ხან არა.
+
+            ამოწურულზე არ ჩანს: იქ მთელ ფოტოს თეთრი ფარდა ადევს და ჩიპი
+            მის ქვეშ ჭუჭყად გამოიყურებოდა. */}
+        {age && !soldOut && (
+          <span className="tnum absolute bottom-2.5 left-2.5 rounded-full bg-white/90 px-2.5 py-1 text-xs font-medium text-gray-700 shadow-xs">
+            {age}
+          </span>
+        )}
+
+        {/* მარაგის ნაშთი ფოტოზეა და არა ფასის ქვეშ. ეს ბადის რიგის
+            გასწორებაა: `mt-auto` ფასის ბლოკს ბარათის ძირში აჭერს, ანუ
+            როცა ქვემოთ კიდევ ერთი სტრიქონი ჩნდებოდა, ამ ერთი ბარათის ფასი
+            მეზობლებზე ოცი პიქსელით მაღლა ადგებოდა და რიგი ტეხილი ჩანდა.
+            თერთმეტ პროცენტს აქვს დაბალი მარაგი, ანუ ეს ყოველ რიგში ჩანდა.
+
+            ტონი თეთრია და ტექსტი `accent`: ჩიპის ფორმა ასაკისას იმეორებს
+            (ორივე ფოტოზე დგას), ფერი კი განასხვავებს.
+
+            ზემოთ დგას და არა ასაკის გვერდით: მობილურზე ბარათი დაახლოებით
+            170 პიქსელია და „12 წელზე მეტი" პლუს „დარჩა 2" ქვედა კიდეზე
+            ერთმანეთს გადაფარავდა. ფასდაკლების ბეჯი მარცხნივ დგას, ანუ ეს
+            ორი ერთმანეთს არ ხვდება. */}
+        {lowStock && (
+          <span className="tnum absolute right-2.5 top-2.5 rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-accent-700 shadow-xs">
+            დარჩა {product.stock}
+          </span>
+        )}
+
         {soldOut && (
           <div className="absolute inset-0 flex items-center justify-center bg-white/70">
             <span className="label-caps rounded-full bg-gray-900 px-3 py-1.5 text-white">
@@ -72,14 +134,16 @@ export default function ProductCard({
         )}
       </div>
 
-      <div className="flex flex-1 flex-col gap-1.5 p-3.5">
+      <div className="flex flex-1 flex-col gap-1 p-3.5">
+        {/* სახელი პირველია და მუქი: ბადეში სწორედ ის არის ის სტრიქონი,
+            რომელსაც მშობელი ეძებს. */}
+        <p className="line-clamp-2 text-sm leading-snug font-medium text-gray-900 group-hover:text-primary-700">
+          {product.name}
+        </p>
+
         {vendorName && (
           <p className="truncate text-xs text-gray-500">{vendorName}</p>
         )}
-
-        <p className="line-clamp-2 text-sm leading-snug text-gray-800 group-hover:text-primary-700">
-          {product.name}
-        </p>
 
         {/* რეიტინგი მხოლოდ მაშინ, როცა მართლა არსებობს. ცარიელი ვარსკვლავები
             ყველა ბარათზე იმას ეუბნება მშობელს, რომ არაფერი მოსწონთ, მაშინ
@@ -93,27 +157,20 @@ export default function ProductCard({
           </p>
         )}
 
-        {age && (
-          <p className="tnum mt-0.5 w-fit rounded-sm bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">
-            {age}
-          </p>
-        )}
-
-        <div className="mt-auto pt-1.5">
+        <div className="mt-auto pt-2">
           <p className="tnum flex items-baseline gap-1.5">
-            <span className="text-base font-semibold text-gray-900">
+            <span
+              className={cn(
+                "text-lg leading-tight font-bold",
+                hasSale ? "text-sale-700" : "text-gray-900"
+              )}
+            >
               {gel(hasSale ? product.salePrice! : product.price)}
             </span>
             {hasSale && (
               <s className="text-xs text-gray-400">{gel(product.price)}</s>
             )}
           </p>
-
-          {lowStock && (
-            <p className="tnum mt-1 text-xs font-medium text-accent-700">
-              დარჩა {product.stock} ცალი
-            </p>
-          )}
         </div>
       </div>
     </Link>

@@ -252,7 +252,7 @@ export default function CheckoutPage() {
 
           <Field
             label="კომენტარი კურიერს"
-            hint="სადარბაზოს კოდი, დარეკვის თხოვნა და მისთანები"
+            hint="სადარბაზოს კოდი, დარეკვის თხოვნა და ა.შ"
           >
             <Input
               type="text"

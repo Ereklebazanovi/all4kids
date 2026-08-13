@@ -2,11 +2,13 @@
 
 import { use, useEffect, useState, type FormEvent } from "react";
 import { doc, getDoc } from "firebase/firestore";
-import { CircleX } from "lucide-react";
+import { CircleX, Phone, Store } from "lucide-react";
+import { CldImage } from "next-cloudinary";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
 import { authErrorMessage, saveGuestAccount } from "@/services/auth";
+import { getOrderParts, type CustomerOrderPart } from "@/services/orders";
 import KidArt from "@/components/KidArt";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
@@ -22,14 +24,20 @@ export default function OrderResultPage({
   const { id } = use(params);
   const { firebaseUser, loading, isGuest } = useAuth();
   const [order, setOrder] = useState<Order | null>(null);
+  const [parts, setParts] = useState<CustomerOrderPart[]>([]);
   const [checking, setChecking] = useState(true);
 
+  /* ნაწილები შეკვეთასთან ერთად იკითხება. „რა ვიყიდე" გადახდის შემდეგ
+     პირველი კითხვაა, ხოლო მშობელი ჯერჯერობით მხოლოდ ნომერსა და თანხას
+     ხედავდა, ანუ ზუსტად იმას, რაც ბანკის ამონაწერშიც ეწერება. */
   useEffect(() => {
     if (loading || !firebaseUser) return;
-    getDoc(doc(db, COLLECTIONS.orders, id))
-      .then((snap) => {
+    Promise.all([getDoc(doc(db, COLLECTIONS.orders, id)), getOrderParts(id)])
+      .then(([snap, found]) => {
         if (snap.exists()) setOrder({ ...(snap.data() as Order), id: snap.id });
+        setParts(found);
       })
+      .catch(() => {})
       .finally(() => setChecking(false));
   }, [id, firebaseUser, loading]);
 
@@ -77,11 +85,86 @@ export default function OrderResultPage({
               <span>შეკვეთის ნომერი</span>
               <span className="font-mono text-xs">{order.id.slice(0, 12)}</span>
             </div>
+
+            {/* რა იყიდა, მაღაზიების მიხედვით. ნომერზე დარეკვა იქვეა: სწორედ
+                ამ მაღაზიასთან აქვს შესათანხმებელი მიტანის დრო, და ის ერთ
+                გვერდზე ჯერ არსად ეწერა. */}
+            {paid && parts.length > 0 && (
+              <ul className="mt-3 flex flex-col gap-3 border-t border-gray-200 pt-3">
+                {parts.map((part) => (
+                  <li key={part.sub.vendorId} className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-gray-900">
+                        <Store size={13} className="shrink-0 text-gray-400" />
+                        <span className="truncate">{part.vendorName}</span>
+                      </span>
+                      {part.vendorPhone && (
+                        <a
+                          href={`tel:${part.vendorPhone}`}
+                          className="tnum flex items-center gap-1 text-sm text-secondary-700 hover:underline"
+                        >
+                          <Phone size={13} />
+                          {part.vendorPhone}
+                        </a>
+                      )}
+                    </div>
+
+                    <ul className="flex flex-col gap-2">
+                      {part.sub.items.map((item) => (
+                        <li
+                          key={item.productId}
+                          className="flex items-center gap-2.5"
+                        >
+                          {item.image ? (
+                            <CldImage
+                              src={item.image}
+                              width={96}
+                              height={96}
+                              crop="fill"
+                              alt=""
+                              className="h-11 w-11 shrink-0 rounded-md object-cover"
+                            />
+                          ) : (
+                            <div className="h-11 w-11 shrink-0 rounded-md bg-gray-100" />
+                          )}
+                          <span className="min-w-0 flex-1 text-sm text-gray-700">
+                            <span className="line-clamp-2">{item.name}</span>
+                            <span className="tnum text-xs text-gray-500">
+                              {item.quantity} × {gel(item.price)}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            )}
+
             <div className="tnum mt-2 flex justify-between border-t border-gray-200 pt-2 font-semibold text-gray-900">
               <span>თანხა</span>
               <span>{gel(order.totalAmount)}</span>
             </div>
           </Card>
+        )}
+
+        {/* რა მოხდება შემდეგ. სამი წინადადება იმიტომ, რომ გადახდის შემდეგ
+            ყველაზე ხშირი შფოთვა „ახლა რა ხდება" და არა „რა ვიყიდე" არის.
+            მესამე პუნქტი მომსახურების პირობების 10.1-ს იმეორებს. */}
+        {paid && (
+          <div className="w-full rounded-lg border border-gray-200 bg-white p-4 text-left">
+            <p className="label-caps mb-2 text-gray-500">რა მოხდება შემდეგ</p>
+            <ol className="flex flex-col gap-1.5 text-sm leading-relaxed text-gray-700">
+              <li>მაღაზია დაგიკავშირდებათ და მიტანის დროს დააზუსტებთ.</li>
+              <li>
+                თითოეული მაღაზია თავის ამანათს ცალკე აგზავნის, ანუ ისინი
+                სხვადასხვა დროს მოვა.
+              </li>
+              <li>
+                {`ჩაბარებიდან 14 დღე უპირობო დაბრუნების ვადაა, ღილაკი „შეკვეთებში" გამოჩნდება.`}
+              </li>
+            </ol>
+          </div>
         )}
 
         <div className="mt-2 flex flex-wrap justify-center gap-2.5">

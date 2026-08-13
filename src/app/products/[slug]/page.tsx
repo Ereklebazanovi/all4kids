@@ -16,7 +16,11 @@ import CloudImage from "@/components/CloudImage";
 import AddToCartButton from "@/components/AddToCartButton";
 import ReviewList from "@/components/reviews/ReviewList";
 import Stars from "@/components/reviews/Stars";
-import { getProductBySlug, getVendorPublic } from "@/lib/server/catalog";
+import {
+  getProductBySlug,
+  getProductCategories,
+  getVendorPublic,
+} from "@/lib/server/catalog";
 import { getPlatformSettings } from "@/lib/server/settings";
 import { deliveryTermsOf } from "@/lib/delivery";
 import { getReviews } from "@/lib/server/reviews";
@@ -56,10 +60,11 @@ export default async function ProductPage({ params }: Props) {
   const product = await getProductBySlug(slug);
   if (!product) notFound();
 
-  const [vendor, reviews, settings] = await Promise.all([
+  const [vendor, reviews, settings, categories] = await Promise.all([
     getVendorPublic(product.vendorId),
     getReviews(product.id),
     getPlatformSettings(),
+    getProductCategories(),
   ]);
   const hasSale = product.salePrice != null;
   const inStock = product.stock > 0;
@@ -74,6 +79,14 @@ export default async function ProductPage({ params }: Props) {
   /* გამყიდველის რეკვიზიტები. ნასყიდობა მყიდველსა და ვენდორს შორის იდება,
      ანუ მყიდველმა ყიდვამდე უნდა იცოდეს, ვისთან დებს მას. ძველ ვენდორებს ეს
      ველები არ აქვთ, ამიტომ სია შეიძლება ცარიელი დარჩეს და ბლოკიც არ დაიხატოს. */
+  /* კატეგორიის გზა: ჯერ განყოფილება, მერე ქვე-კატეგორია. ორივე იმ
+     სიიდან მოდის, რომელსაც კატალოგი ისედაც კითხულობს და ქეშირებულია. */
+  const own = categories.find((item) => item.id === product.categoryId);
+  const parent = own?.parentId
+    ? categories.find((item) => item.id === own.parentId)
+    : undefined;
+  const trail = [parent, own].filter((item) => item !== undefined);
+
   const vendorDetails: [string, string][] = [];
   if (vendor?.legalName) {
     vendorDetails.push([
@@ -92,11 +105,34 @@ export default async function ProductPage({ params }: Props) {
 
   return (
     <Container className="py-8">
-      <nav className="mb-6 flex items-center gap-1.5 text-sm text-gray-500">
-        <Link href="/products" className="hover:text-gray-800">
-          პროდუქტები
+      {/* გზა კატეგორიის გავლით და არა პირდაპირ კატალოგში.
+
+          ადრე აქ ორი რგოლი იდგა, „პროდუქტები" და ნივთის სახელი, ანუ
+          ერთადერთი გასასვლელი მთელი კატალოგი იყო. ვინც ბოტინკს უყურებს,
+          ბოტინკებში უნდა დაბრუნდეს და არა სამასივე ნივთში. */}
+      <nav
+        aria-label="ნავიგაციის გზა"
+        className="mb-6 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-gray-500"
+      >
+        <Link href="/" className="transition-colors hover:text-gray-800">
+          მთავარი
         </Link>
-        <ChevronRight size={14} className="text-gray-300" />
+        <ChevronRight size={14} className="shrink-0 text-gray-300" />
+        <Link href="/products" className="transition-colors hover:text-gray-800">
+          კატალოგი
+        </Link>
+        {trail.map((item) => (
+          <Fragment key={item.id}>
+            <ChevronRight size={14} className="shrink-0 text-gray-300" />
+            <Link
+              href={`/products?category=${item.slug}`}
+              className="transition-colors hover:text-gray-800"
+            >
+              {item.name}
+            </Link>
+          </Fragment>
+        ))}
+        <ChevronRight size={14} className="shrink-0 text-gray-300" />
         <span className="truncate text-gray-800">{product.name}</span>
       </nav>
 

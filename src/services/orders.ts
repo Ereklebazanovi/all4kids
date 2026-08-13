@@ -215,14 +215,53 @@ export async function reorderItems(items: OrderItem[]): Promise<ReorderResult> {
   return result;
 }
 
+/** შეკვეთის ერთი ნაწილი: ერთი მაღაზიის ამანათი */
+export interface CustomerOrderPart {
+  sub: SubOrder;
+  vendorName: string;
+  /** მიტანის შესათანხმებლად, თუ ვენდორს ნომერი აქვს მითითებული */
+  vendorPhone?: string;
+}
+
 /** ერთი შეკვეთა მყიდველის თვალით: ვისგან რა მოდის და რა სტადიაზეა */
 export interface CustomerOrder extends Order {
-  parts: {
-    sub: SubOrder;
-    vendorName: string;
-    /** მიტანის შესათანხმებლად, თუ ვენდორს ნომერი აქვს მითითებული */
-    vendorPhone?: string;
-  }[];
+  parts: CustomerOrderPart[];
+}
+
+/** ვენდორების სახელები და ნომრები ქვე-შეკვეთების მიხედვით, თითოზე ერთხელ */
+async function attachVendors(subs: SubOrder[]): Promise<CustomerOrderPart[]> {
+  const vendorIds = [...new Set(subs.map((sub) => sub.vendorId))];
+  const vendorSnaps = await Promise.all(
+    vendorIds.map((id) => getDoc(doc(db, COLLECTIONS.vendors, id)))
+  );
+  const vendors = new Map(
+    vendorSnaps
+      .filter((snap) => snap.exists())
+      .map((snap) => [snap.id, snap.data() as Vendor])
+  );
+
+  return subs.map((sub) => ({
+    sub,
+    vendorName: vendors.get(sub.vendorId)?.businessName ?? "გამყიდველი",
+    vendorPhone: vendors.get(sub.vendorId)?.contacts?.phone,
+  }));
+}
+
+/**
+ * ერთი შეკვეთის ნაწილები, დადასტურების გვერდისთვის.
+ *
+ * `getCustomerOrders` მთელ ისტორიას კითხულობს, აქ კი ერთი შეკვეთა გვჭირდება.
+ * გადახდის შემდეგ პირველი კითხვა „რა ვიყიდე" და არა „რა მიყიდია ოდესმე".
+ */
+export async function getOrderParts(
+  orderId: string
+): Promise<CustomerOrderPart[]> {
+  const snap = await getDocs(
+    collection(db, COLLECTIONS.orders, orderId, COLLECTIONS.subOrders)
+  );
+  const subs = snap.docs.map((d) => d.data() as SubOrder);
+  if (subs.length === 0) return [];
+  return attachVendors(subs);
 }
 
 /** ერთდროულად რამდენი შეკვეთა ჩანს. ისტორია ჭერის გარეშე არ იკითხება. */
@@ -263,23 +302,21 @@ export async function getCustomerOrders(
     })
   );
 
-  // ვენდორის პროფილი საჯაროდ იკითხება, ამიტომ სახელიც და ნომერიც აქედან მოდის
-  const vendorIds = [...new Set(subsByOrder.flat().map((sub) => sub.vendorId))];
-  const vendorSnaps = await Promise.all(
-    vendorIds.map((id) => getDoc(doc(db, COLLECTIONS.vendors, id)))
-  );
-  const vendors = new Map(
-    vendorSnaps
-      .filter((snap) => snap.exists())
-      .map((snap) => [snap.id, snap.data() as Vendor])
+  /* ვენდორები ერთხელ, ყველა შეკვეთაზე ერთად: ერთი და იგივე მაღაზია ხშირად
+     რამდენიმე შეკვეთაშია და თითოზე ცალკე კითხვა ტყუილი ხარჯია. */
+  const parts = await attachVendors(subsByOrder.flat());
+  const byVendorAndOrder = new Map(
+    parts.map((part) => [`${part.sub.orderId}:${part.sub.vendorId}`, part])
   );
 
   return orders.map((order, index) => ({
     ...order,
-    parts: subsByOrder[index].map((sub) => ({
-      sub,
-      vendorName: vendors.get(sub.vendorId)?.businessName ?? "გამყიდველი",
-      vendorPhone: vendors.get(sub.vendorId)?.contacts?.phone,
-    })),
+    parts: subsByOrder[index].map(
+      (sub) =>
+        byVendorAndOrder.get(`${sub.orderId}:${sub.vendorId}`) ?? {
+          sub,
+          vendorName: "გამყიდველი",
+        }
+    ),
   }));
 }

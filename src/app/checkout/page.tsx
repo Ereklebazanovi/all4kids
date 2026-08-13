@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { Store } from "lucide-react";
+import { CldImage } from "next-cloudinary";
 import { itemsSubtotal, useCart } from "@/lib/cartStore";
+import PaymentMethods from "@/components/PaymentMethods";
 import { getDeliveryQuote, type DeliveryQuote } from "@/services/delivery";
 import { startGuestSession } from "@/services/auth";
 import { useAuth } from "@/context/AuthContext";
@@ -122,6 +125,33 @@ export default function CheckoutPage() {
       setSubmitting(false);
     }
   }
+
+  /* ნივთები მაღაზიების მიხედვით, იმავე რიგით, რა რიგითაც კალათაშია.
+     `fee` სამ მდგომარეობას ატარებს და სამივე სხვადასხვას ნიშნავს:
+     `undefined` ჯერ არ ვიცით, `null` ამ ქალაქში არ ზიდავს, რიცხვი კი
+     ტარიფია. */
+  const groups = useMemo(() => {
+    const order: string[] = [];
+    const byVendor = new Map<string, typeof items>();
+    for (const item of items) {
+      const existing = byVendor.get(item.vendorId);
+      if (existing) {
+        existing.push(item);
+      } else {
+        byVendor.set(item.vendorId, [item]);
+        order.push(item.vendorId);
+      }
+    }
+    return order.map((vendorId) => {
+      const line = quote?.lines.find((item) => item.vendorId === vendorId);
+      return {
+        vendorId,
+        vendorName: line?.vendorName ?? "გამყიდველი",
+        fee: line === undefined ? undefined : line.fee,
+        items: byVendor.get(vendorId) ?? [],
+      };
+    });
+  }, [items, quote]);
 
   if (!mounted || loading) {
     return (
@@ -281,47 +311,67 @@ export default function CheckoutPage() {
           </Button>
         </form>
 
-        <Card as="section" className="flex h-fit flex-col gap-3 p-5">
+        <div className="flex h-fit flex-col gap-4 md:sticky md:top-24">
+        <Card as="section" className="flex flex-col gap-3 p-5">
           <h2 className="font-display text-base font-semibold text-gray-900">
             თქვენი შეკვეთა
           </h2>
 
-          <ul className="flex flex-col gap-2 border-b border-gray-200 pb-3">
-            {items.map((item) => (
-              <li
-                key={item.productId}
-                className="tnum flex justify-between gap-3 text-sm text-gray-700"
-              >
-                <span className="truncate">
-                  {item.name}
-                  <span className="text-gray-400"> × {item.quantity}</span>
-                </span>
-                <span className="shrink-0">{gel(item.price * item.quantity)}</span>
+          {/* ნივთები ფოტოებით და მაღაზიების მიხედვით დაჯგუფებული.
+
+              ბრტყელი სია ორ კითხვას ტოვებდა უპასუხოდ: „ეს ნამდვილად ის
+              ნივთია, რომელიც ავირჩიე" და „მიტანა რატომ არის ამდენი".
+              ფოტო პირველს ხურავს, დაჯგუფება მეორეს, და ორივე იმ ეკრანზეა,
+              სადაც ადამიანი ბარათის ნომრის შეყვანას აპირებს. */}
+          <ul className="flex flex-col gap-3 border-b border-gray-200 pb-3">
+            {groups.map((group) => (
+              <li key={group.vendorId} className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="flex min-w-0 items-center gap-1.5 text-gray-500">
+                    <Store size={12} className="shrink-0 text-gray-400" />
+                    <span className="truncate">{group.vendorName}</span>
+                  </span>
+                  <span className="tnum shrink-0 text-gray-500">
+                    {group.fee === undefined
+                      ? ""
+                      : group.fee == null
+                        ? "არ ზიდავს"
+                        : group.fee === 0
+                          ? "მიტანა უფასოდ"
+                          : `მიტანა ${gel(group.fee)}`}
+                  </span>
+                </div>
+
+                <ul className="flex flex-col gap-2">
+                  {group.items.map((item) => (
+                    <li key={item.productId} className="flex items-center gap-2.5">
+                      {item.image ? (
+                        <CldImage
+                          src={item.image}
+                          width={112}
+                          height={112}
+                          crop="fill"
+                          alt=""
+                          className="h-12 w-12 shrink-0 rounded-md object-cover"
+                        />
+                      ) : (
+                        <div className="h-12 w-12 shrink-0 rounded-md bg-gray-100" />
+                      )}
+                      <span className="min-w-0 flex-1 text-sm text-gray-800">
+                        <span className="line-clamp-2">{item.name}</span>
+                        <span className="tnum text-xs text-gray-500">
+                          {item.quantity} × {gel(item.price)}
+                        </span>
+                      </span>
+                      <span className="tnum shrink-0 text-sm font-medium text-gray-900">
+                        {gel(item.price * item.quantity)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ul>
-
-          {/* მიტანა ვენდორზე ცალკე ჩანს: მრავალვენდორიან კალათაში ერთი
-              საერთო რიცხვი მყიდველს ვერ უხსნის, რატომ არის ის ასეთი. */}
-          {quote != null && quote.lines.length > 1 && (
-            <ul className="flex flex-col gap-1 border-b border-gray-200 pb-3">
-              {quote.lines.map((line) => (
-                <li
-                  key={line.vendorId}
-                  className="tnum flex justify-between gap-3 text-xs text-gray-500"
-                >
-                  <span className="truncate">{line.vendorName}</span>
-                  <span className="shrink-0">
-                    {line.fee == null
-                      ? "არ ზიდავს"
-                      : line.fee === 0
-                        ? "უფასო"
-                        : gel(line.fee)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
 
           <div className="tnum flex justify-between text-sm text-gray-600">
             <span>პროდუქტები</span>
@@ -346,6 +396,11 @@ export default function CheckoutPage() {
             </span>
           </div>
         </Card>
+
+        {/* ბარათის ნიშნები სწორედ აქ და არა მხოლოდ ფუტერში: გადახდის
+            ღილაკამდე ბოლო კითხვა „ვის ვაძლევ ბარათის ნომერს" არის. */}
+        <PaymentMethods />
+        </div>
       </div>
     </Container>
   );

@@ -229,7 +229,7 @@ export default function Header() {
                 href={panel ? panel.href : "/become-partner"}
                 className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
               >
-                {panel ? panel.label : "გახდი პარტნიორი"}
+                {panel ? panel.label : "გახდით პარტნიორი"}
               </Link>
 
               <div className="my-2 border-t border-gray-200" />

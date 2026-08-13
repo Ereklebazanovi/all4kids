@@ -68,7 +68,7 @@ export default function OrderResultPage({
 
         <p className="max-w-sm leading-relaxed text-gray-600">
           {paid
-            ? "გმადლობთ! გამყიდველები შეტყობინებას მიიღებენ და დაგიკავშირდებიან მიტანის დასაზუსტებლად."
+            ? "გმადლობთ! მაღაზიები შეტყობინებას მიიღებენ და დაგიკავშირდებიან მიტანის დასაზუსტებლად."
             : "თანხა არ ჩამოჭრილა და პროდუქტები მარაგში დაბრუნდა. შეგიძლიათ ხელახლა სცადოთ."}
         </p>
 
@@ -172,7 +172,7 @@ export default function OrderResultPage({
             ჩემი შეკვეთები
           </ButtonLink>
           <ButtonLink href="/products" size="lg">
-            შოპინგის გაგრძელება
+            ყიდვის გაგრძელება
           </ButtonLink>
         </div>
       </div>

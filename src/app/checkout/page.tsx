@@ -23,6 +23,7 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
+import { cityIn } from "@/lib/regions";
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -146,7 +147,7 @@ export default function CheckoutPage() {
       const line = quote?.lines.find((item) => item.vendorId === vendorId);
       return {
         vendorId,
-        vendorName: line?.vendorName ?? "გამყიდველი",
+        vendorName: line?.vendorName ?? "მაღაზია",
         fee: line === undefined ? undefined : line.fee,
         items: byVendor.get(vendorId) ?? [],
       };
@@ -218,7 +219,7 @@ export default function CheckoutPage() {
           <Field
             label="ტელეფონი"
             required
-            hint="გამყიდველი ამ ნომერზე დაგიკავშირდებათ"
+            hint="მაღაზია ამ ნომერზე დაგიკავშირდებათ"
             error={phone.length > 0 && !isValidPhone(phone) ? PHONE_ERROR : undefined}
           >
             <PhoneInput value={phone} onChange={setPhone} required />
@@ -262,14 +263,15 @@ export default function CheckoutPage() {
           </Field>
 
           {/* `danger` და არა `pending`: ეს გაფრთხილება შეკვეთას აჩერებს.
-              ქალაქი ფრჩხილებში სახელობით ფორმაშია, რადგან ქართული ბრუნვა
-              სუფიქსის მიბმით არ კეთდება. */}
+              ქალაქი `cityIn`-ით იბრუნება, თორემ „გორიში" გამოვიდოდა. */}
           {blocked && (
             <Notice tone="danger">
-              <span className="font-semibold">მიწოდება შეზღუდულია: {city}</span>
+              <span className="font-semibold">
+                {cityIn(city)} მიტანა არ არის
+              </span>
               <br />
-              {quote!.unavailable.join(", ")} არჩეულ ქალაქში ({city}) მიწოდებას
-              არ უზრუნველყოფს. დაბრუნდით კალათაში და ამოიღეთ მისი ნივთები.
+              {quote!.unavailable.join(", ")} აქ მიტანას არ ახორციელებს.
+              დაბრუნდით კალათაში და ამოიღეთ მისი ნივთები.
             </Notice>
           )}
 
@@ -335,7 +337,7 @@ export default function CheckoutPage() {
                     {group.fee === undefined
                       ? ""
                       : group.fee == null
-                        ? "არ ზიდავს"
+                        ? "მიტანა არ აქვს"
                         : group.fee === 0
                           ? "მიტანა უფასოდ"
                           : `მიტანა ${gel(group.fee)}`}

@@ -242,7 +242,7 @@ async function attachVendors(subs: SubOrder[]): Promise<CustomerOrderPart[]> {
 
   return subs.map((sub) => ({
     sub,
-    vendorName: vendors.get(sub.vendorId)?.businessName ?? "გამყიდველი",
+    vendorName: vendors.get(sub.vendorId)?.businessName ?? "მაღაზია",
     vendorPhone: vendors.get(sub.vendorId)?.contacts?.phone,
   }));
 }
@@ -315,7 +315,7 @@ export async function getCustomerOrders(
       (sub) =>
         byVendorAndOrder.get(`${sub.orderId}:${sub.vendorId}`) ?? {
           sub,
-          vendorName: "გამყიდველი",
+          vendorName: "მაღაზია",
         }
     ),
   }));

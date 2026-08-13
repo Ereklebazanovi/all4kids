@@ -165,7 +165,7 @@ export default function BecomePartnerPage() {
     return (
       <Container size="form" className="py-16">
         <EmptyState
-          title="გახდი პარტნიორი"
+          title="გახდით პარტნიორი"
           description="განაცხადის გასაგზავნად ჯერ გაიარეთ ავტორიზაცია."
           action={<ButtonLink href="/login">შესვლა</ButtonLink>}
         />
@@ -201,7 +201,7 @@ export default function BecomePartnerPage() {
       <Card className="flex flex-col gap-6 p-7">
         <div className="flex flex-col gap-1.5">
           <h1 className="font-display text-2xl font-bold text-gray-900">
-            გახდი პარტნიორი
+            გახდით პარტნიორი
           </h1>
           <p className="text-sm leading-relaxed text-gray-600">
             შეავსეთ ფორმა და ადმინისტრატორის დადასტურების შემდეგ გაგეხსნებათ

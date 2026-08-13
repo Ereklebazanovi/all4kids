@@ -20,6 +20,7 @@ import {
   type ServiceParams,
 } from "@/lib/services-url";
 import { parseList } from "@/lib/catalog-url";
+import { cityIn } from "@/lib/regions";
 import { MIN_TOKEN as MIN_QUERY_LENGTH } from "@/lib/search-tokens.mjs";
 import type { AgeGroup } from "@/types";
 
@@ -40,7 +41,7 @@ export async function generateMetadata({
     return {
       title: "სერვისები",
       description:
-        "საბავშვო სერვისები ქართული ვენდორებისგან. მოძებნეთ თქვენს ქალაქში, ბავშვის ასაკის მიხედვით, და დატოვეთ ჯავშნის მოთხოვნა.",
+        "საბავშვო სერვისები შემოწმებული შემსრულებლებისგან. მოძებნეთ თქვენს ქალაქში, ბავშვის ასაკის მიხედვით, და დატოვეთ ჯავშნის მოთხოვნა.",
     };
   }
 
@@ -152,7 +153,7 @@ export default async function ServicesPage({
             </h1>
             <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-gray-600">
               {activeCategory?.description ??
-                "საიტზე გადახდა არ ხდება. დატოვეთ ჯავშნის მოთხოვნა, ვენდორი დაგიკავშირდებათ და თანხას ადგილზე გადაიხდით."}
+                "საიტზე გადახდა არ ხდება. დატოვეთ ჯავშნის მოთხოვნა, შემსრულებელი დაგიკავშირდებათ და თანხას ადგილზე გადაიხდით."}
             </p>
           </div>
 
@@ -247,13 +248,13 @@ export default async function ServicesPage({
                   : params.q
                     ? "ამ ძებნაზე შედეგი არ არის"
                     : city
-                      ? `${city}ში ასეთი სერვისი ჯერ არ არის`
+                      ? `${cityIn(city)} ასეთი სერვისი ჯერ არ არის`
                       : "ამ ფილტრით ჯერ არაფერია"
               }
               description={
                 queryTooShort
                   ? `შეიყვანეთ მინიმუმ ${MIN_QUERY_LENGTH} ასო. ორი ასო ქართულში ძალიან ბევრ სიტყვას ერგება, ამიტომ შედეგი აზრს დაკარგავდა.`
-                  : "სცადეთ სხვა ქალაქი ან ასაკი. ვენდორები ახალ სერვისებს რეგულარულად ამატებენ."
+                  : "სცადეთ სხვა ქალაქი ან ასაკი."
               }
               action={
                 !queryTooShort && (filterCount > 0 || params.q) ? (

@@ -52,7 +52,7 @@ export default function BookingForm({
     const cleanName = name.trim();
     const cleanPhone = phoneDigits(phone);
     if (cleanName.length < 2) {
-      setError("მიუთითეთ სახელი, რომ ვენდორმა იცოდეს, ვის დაუკავშირდეს.");
+      setError("მიუთითეთ სახელი, რომ შემსრულებელმა იცოდეს, ვის დაუკავშირდეს.");
       return;
     }
     if (!isValidPhone(cleanPhone)) {
@@ -87,8 +87,8 @@ export default function BookingForm({
           მოთხოვნა გაიგზავნა
         </p>
         <p className="text-sm leading-relaxed text-gray-700">
-          ვენდორმა თქვენი კონტაქტი მიიღო და დაგიკავშირდებათ. თანხას მასთან
-          შეთანხმებით, ადგილზე გადაიხდით.
+          შემსრულებელმა თქვენი კონტაქტი მიიღო და დაგიკავშირდებათ. თანხას
+          მასთან შეთანხმებით, ადგილზე გადაიხდით.
         </p>
       </div>
     );
@@ -104,7 +104,7 @@ export default function BookingForm({
         <p className="font-medium text-gray-900">ჯავშნის მოთხოვნა</p>
         <p className="text-sm leading-relaxed text-gray-600">
           მოთხოვნის დასატოვებლად შედით ანგარიშზე. ასე თქვენც ხედავთ პასუხს და
-          ვენდორიც იცის, ვის უკავშირდება.
+          შემსრულებელმაც იცის, ვის უკავშირდება.
         </p>
         {/* შესვლის შემდეგ ზუსტად ამ სერვისზე ბრუნდება და არა სიაში: სხვა
             შემთხვევაში მშობელს ხელახლა უწევს პოვნა. */}
@@ -129,8 +129,8 @@ export default function BookingForm({
           ჯავშნის მოთხოვნა
         </p>
         <p className="text-sm text-gray-600">
-          საიტზე გადახდა არ ხდება. დატოვეთ კონტაქტი, ვენდორი დაგიკავშირდებათ და
-          დეტალებს შეათანხმებთ.
+          საიტზე გადახდა არ ხდება. დატოვეთ კონტაქტი, შემსრულებელი
+          დაგიკავშირდებათ და დეტალებს შეათანხმებთ.
         </p>
       </div>
 
@@ -146,7 +146,7 @@ export default function BookingForm({
       <Field
         label="ტელეფონი"
         required
-        hint="ვენდორი ამ ნომერზე დაგირეკავთ"
+        hint="შემსრულებელი ამ ნომერზე დაგირეკავთ"
         error={phone.length > 0 && !isValidPhone(phone) ? PHONE_ERROR : undefined}
       >
         <PhoneInput value={phone} onChange={setPhoneInput} required />

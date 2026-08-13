@@ -24,19 +24,19 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
+import { cityIn } from "@/lib/regions";
 import type { CartItem } from "@/types";
 
 /**
  * მიტანის სტრიქონი მაღაზიის სათაურში.
  *
- * ქალაქის სახელი აქ განზრახ არ წერია. ქართული ბრუნვა სუფიქსის მიბმით არ
- * კეთდება („გორი" პლუს „ში" არ არის „გორში"), ბრუნების ალგორითმი კი ერთ
- * წარწერას არ ღირს. ქალაქს ქვემოთ, თავად გაფრთხილება ასახელებს, სახელობით
- * ფორმაში.
+ * ქალაქის სახელი აქ განზრახ არ წერია: სტრიქონი მაღაზიის სახელის გვერდით
+ * დგას და მოკლე უნდა იყოს. ქალაქს ქვემოთ, თავად გაფრთხილება ასახელებს,
+ * `cityIn`-ით ბრუნვაში დაყენებულს.
  */
 function deliveryLabel(line: DeliveryLine | null): string {
-  if (!line) return "მიტანა იანგარიშება";
-  if (line.fee === null) return "მიწოდება შეზღუდულია";
+  if (!line) return "მიტანა ითვლება";
+  if (line.fee === null) return "მიტანა არ აქვს";
   if (line.fee === 0) return "მიტანა უფასოდ";
   return `მიტანა ${gel(line.fee)}`;
 }
@@ -170,7 +170,7 @@ export default function CartPage() {
                   <p className="flex min-w-0 items-center gap-1.5 font-medium text-gray-900">
                     <Store size={15} className="shrink-0 text-gray-400" />
                     <span className="truncate">
-                      {group.line?.vendorName ?? "გამყიდველი"}
+                      {group.line?.vendorName ?? "მაღაზია"}
                     </span>
                   </p>
                   <span
@@ -217,11 +217,11 @@ export default function CartPage() {
                           </p>
                           {withdrawn ? (
                             <p className="text-xs text-primary-600">
-                              ეს ნივთი აღარ იყიდება, წაშალეთ კალათიდან
+                              ეს ნივთი აღარ იყიდება. წაშალეთ კალათიდან.
                             </p>
                           ) : available === 0 ? (
                             <p className="text-xs text-primary-600">
-                              პროდუქტი ამოიწურა
+                              ეს ნივთი ამოიწურა
                             </p>
                           ) : (
                             atMax && (
@@ -284,7 +284,7 @@ export default function CartPage() {
                 {unavailable && (
                   <div className="flex flex-col items-start gap-2.5 border-t border-sale-200 bg-sale-50 p-4">
                     <p className="font-semibold text-sale-800">
-                      მიწოდება შეზღუდულია: {city}
+                      {cityIn(city)} მიტანა არ აქვს
                     </p>
                     {/* ამოღება პირველია და ქალაქის შეცვლა მეორე: მყიდველი იქ
                         ცხოვრობს, სადაც ცხოვრობს, ანუ „აირჩიეთ სხვა ქალაქი"
@@ -292,9 +292,8 @@ export default function CartPage() {
                         რჩება, რადგან საჩუქრის სხვა ქალაქში გაგზავნა
                         ჩვეულებრივი ამბავია. */}
                     <p className="text-sm leading-relaxed text-sale-800">
-                      ეს მაღაზია არჩეულ ქალაქში ({city}) მიწოდებას არ
-                      უზრუნველყოფს. ამოიღეთ მისი ნივთები კალათიდან ან
-                      შეცვალეთ მიტანის ქალაქი.
+                      ამოიღეთ მისი ნივთები კალათიდან ან შეცვალეთ მიტანის
+                      ქალაქი.
                     </p>
                     <Button
                       variant="outline"
@@ -332,7 +331,7 @@ export default function CartPage() {
                 {quote == null
                   ? "..."
                   : quote.total == null
-                    ? "ვერ მოხერხდება"
+                    ? "ვერ ითვლება"
                     : quote.total === 0
                       ? "უფასო"
                       : gel(quote.total)}
@@ -350,7 +349,7 @@ export default function CartPage() {
                 {quote == null
                   ? "..."
                   : quote.total == null
-                    ? "ჯერ უცნობია"
+                    ? "ვერ ითვლება"
                     : gel(subtotal + quote.total)}
               </span>
             </div>
@@ -367,8 +366,8 @@ export default function CartPage() {
             </Button>
             <p className="text-center text-sm leading-relaxed text-gray-600">
               {blocked.length === 1
-                ? `„${blocked[0].line?.vendorName}" არჩეულ ქალაქში (${city}) მიწოდებას არ ასრულებს.`
-                : `${blocked.length} მაღაზია არჩეულ ქალაქში (${city}) მიწოდებას არ ასრულებს.`}{" "}
+                ? `„${blocked[0].line?.vendorName}" ${cityIn(city)} მიტანას არ ახორციელებს.`
+                : `${blocked.length} მაღაზია ${cityIn(city)} მიტანას არ ახორციელებს.`}{" "}
               ამოიღეთ ეს ნივთები, რომ შეკვეთა გააგრძელოთ.
             </p>
           </div>

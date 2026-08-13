@@ -96,7 +96,7 @@ export function quoteDelivery(
       // უცნობი ვენდორი ნაგულისხმევზე ითვლება, როგორც სერვერზე
       return {
         vendorId,
-        vendorName: "გამყიდველი",
+        vendorName: "მაღაზია",
         itemsTotal,
         fee: terms.defaultFee,
       };

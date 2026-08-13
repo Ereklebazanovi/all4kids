@@ -235,7 +235,7 @@ export default function CustomerOrdersPage() {
       <Container size="narrow" className="py-16">
         <EmptyState
           title="შეკვეთები ჯერ არ არის"
-          description="როგორც კი პირველ შეკვეთას გააფორმებთ, ის აქ გამოჩნდება მიწოდების სტატუსთან ერთად."
+          description="როგორც კი პირველ შეკვეთას გააფორმებთ, ის აქ გამოჩნდება მიტანის სტატუსთან ერთად."
           action={<ButtonLink href="/products">პროდუქტების ნახვა</ButtonLink>}
         />
       </Container>
@@ -249,8 +249,8 @@ export default function CustomerOrdersPage() {
       </h1>
       {orders.length > 0 && (
         <p className="mt-2 leading-relaxed text-gray-600">
-          თითოეული გამყიდველი თავის ნაწილს ცალკე გზავნის, ამიტომ სტატუსიც
-          ცალკეა. მიწოდების დასაზუსტებლად პირდაპირ მას დაუკავშირდით.
+          თითოეული მაღაზია თავის ნაწილს ცალკე გზავნის, ამიტომ სტატუსიც
+          ცალკეა. მიტანის დასაზუსტებლად პირდაპირ მაღაზიას დაუკავშირდით.
         </p>
       )}
 

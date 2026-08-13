@@ -696,11 +696,18 @@ async function scenarioDeliveryFees({ customerToken }) {
   );
   // `CheckoutError` 409-ია და არა 400: მოთხოვნა გამართულია, პირობა არა
   check("რეგიონში უარი ითქვა", toRegion.status, 409);
-  check(
-    "შეცდომაში მაღაზიის სახელი წერია",
-    typeof toRegion.data.error === "string" && toRegion.data.error.includes("გორი"),
-    true
-  );
+  /* შეცდომამ უნდა თქვას, რომელი მაღაზიაა და სად. ადრე აქ მხოლოდ „გორი"
+     მოწმდებოდა, თუმცა შემოწმების სახელი მაღაზიას ჰპირდებოდა: ორივე რომ
+     დაკარგულიყო, ტესტი ერთს მაინც გაუშვებდა.
+
+     ქალაქი ბრუნვაშია (`cityIn`), ანუ ტექსტში „გორში" წერია და არა „გორი".
+     სწორედ ამიტომ ვეძებთ სრულ ფორმას: „გორი" ქვესტრიქონად აღარ არსებობს. */
+  const zonedName = (await db.collection("vendors").doc(zoned).get()).data()
+    .businessName;
+  const regionError =
+    typeof toRegion.data.error === "string" ? toRegion.data.error : "";
+  check("შეცდომაში მაღაზიის სახელი წერია", regionError.includes(zonedName), true);
+  check("შეცდომაში ქალაქი ბრუნვაშია", regionError.includes("გორში"), true);
 
   const toTbilisi = await checkout(
     customerToken,
@@ -1262,7 +1269,7 @@ async function scenarioNotifications({
   check(
     "ტექსტი მზა სახითაა და არა შაბლონად",
     customerNotes[0]?.title,
-    "გამყიდველმა შეკვეთა დაადასტურა"
+    "მაღაზიამ შეკვეთა დაადასტურა"
   );
 
   // ვენდორის გაუქმების მოთხოვნა ადმინს უნდა მისცეს ჩანაწერი

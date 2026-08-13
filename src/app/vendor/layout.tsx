@@ -77,7 +77,7 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
             title: "ვენდორის პანელი",
             text: "პანელი პარტნიორებისთვისაა. გამოგზავნეთ განაცხადი და დაელოდეთ დადასტურებას.",
             href: "/become-partner",
-            cta: "გახდი პარტნიორი",
+            cta: "გახდით პარტნიორი",
           }
         : vendor.status === "pending"
           ? {

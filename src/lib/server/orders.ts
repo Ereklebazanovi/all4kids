@@ -5,7 +5,7 @@ import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getPlatformSettings } from "@/lib/server/settings";
 import { vendorDeliveryFee } from "@/lib/delivery";
-import { CITIES, zoneFor } from "@/lib/regions";
+import { CITIES, cityIn, zoneFor } from "@/lib/regions";
 import {
   FULFILLMENT_LABEL,
   isAllowedTransition,
@@ -402,8 +402,15 @@ export async function createOrder(
 
     for (const [vendorId, items] of byVendor) {
       const vendor = vendors.get(vendorId);
+      /* შეცდომა ამბობს, რომელი მაღაზიაა და რა ქნას მყიდველმა. „ერთ-ერთი
+         გამყიდველი დროებით მიუწვდომელია" არც ერთს არ ეუბნებოდა, ანუ
+         მყიდველი გადახდის ეკრანზე ჩიხში რჩებოდა. */
       if (!vendor || vendor.status !== "approved") {
-        throw new CheckoutError("ერთ-ერთი გამყიდველი დროებით მიუწვდომელია");
+        throw new CheckoutError(
+          vendor
+            ? `„${vendor.businessName}" ამჟამად არ იღებს შეკვეთებს. ამოიღეთ მისი ნივთები კალათიდან.`
+            : "ერთ-ერთი მაღაზია ამჟამად არ იღებს შეკვეთებს. დაბრუნდით კალათაში და ამოიღეთ მისი ნივთები."
+        );
       }
 
       const itemsTotal = money(
@@ -421,7 +428,7 @@ export async function createOrder(
       );
       if (deliveryFee === null) {
         throw new CheckoutError(
-          `„${vendor.businessName}" არჩეულ ქალაქში (${input.city}) მიწოდებას არ უზრუნველყოფს. ამოიღეთ მისი ნივთები კალათიდან.`
+          `„${vendor.businessName}" ${cityIn(input.city)} მიტანას არ ახორციელებს. ამოიღეთ მისი ნივთები კალათიდან.`
         );
       }
 
@@ -768,7 +775,7 @@ export async function setSubOrderStatus(
   if (customerUid) {
     const said: Record<typeof status, string> = {
       new: "შეკვეთა მიღებულია",
-      confirmed: "გამყიდველმა შეკვეთა დაადასტურა",
+      confirmed: "მაღაზიამ შეკვეთა დაადასტურა",
       shipped: "შეკვეთა გზაშია",
       delivered: "შეკვეთა ჩაბარებულად მოინიშნა",
     };

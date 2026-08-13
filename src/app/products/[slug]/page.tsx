@@ -262,7 +262,7 @@ export default async function ProductPage({ params }: Props) {
                 <span className="text-gray-300"> · </span>
                 {delivery.regions == null ? (
                   <span className="font-medium text-gray-900">
-                    რეგიონებში არ ზიდავს
+                    რეგიონებში არ მიაქვს
                   </span>
                 ) : (
                   <>რეგიონებში {gel(delivery.regions)}</>

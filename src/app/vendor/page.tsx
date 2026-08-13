@@ -78,10 +78,10 @@ export default function VendorHomePage() {
               href="/vendor/orders"
             />
             <StatTile
-              label="დასარიცხი ბალანსი"
+              label="მისაღები თანხა"
               value={gel(stats.balance)}
               tone="success"
-              hint="მომდევნო ანგარიშსწორებისას"
+              hint="ჩაბარებიდან 14 დღეში"
               href="/vendor/finance"
             />
           </div>
@@ -89,7 +89,7 @@ export default function VendorHomePage() {
           {stats.products === 0 && (
             <EmptyState
               title="ჯერ პროდუქტი არ გაქვთ"
-              description="დაამატეთ პირველი პროდუქტი. გამოქვეყნებამდე მას ადმინისტრატორი შეამოწმებს."
+              description="დაამატეთ პირველი პროდუქტი. გამოქვეყნებამდე ის მოდერაციას გაივლის."
               action={
                 <ButtonLink href="/vendor/products/new">
                   პროდუქტის დამატება

@@ -253,7 +253,10 @@ export default function ServiceForm({
           />
         </Field>
 
-        <Field label="თეგები" hint="მძიმით გამოყოფილი, ეხმარება ძებნაში">
+        <Field
+          label="საძიებო სიტყვები"
+          hint="მძიმით გამოყოფილი. ეხმარება მშობელს, რომ თქვენი სერვისი იპოვოს"
+        >
           <Input
             type="text"
             value={tagsText}

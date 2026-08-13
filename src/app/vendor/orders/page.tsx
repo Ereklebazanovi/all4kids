@@ -80,7 +80,7 @@ export default function VendorOrdersPage() {
      და თანხის დაბრუნება ხელით ხდება. */
   async function askCancel(order: VendorOrder) {
     const reason = prompt(
-      "რატომ უნდა გაუქმდეს ეს შეკვეთა? ადმინი ამ ტექსტს დაინახავს:"
+      "რატომ უნდა გაუქმდეს ეს შეკვეთა? ადმინისტრატორი ამ ტექსტს დაინახავს:"
     );
     if (reason === null) return;
     setBusyId(order.orderId);

@@ -64,11 +64,14 @@ export default function VendorFinancePage() {
 
       <div className="flex flex-col gap-8">
         <div className="grid gap-4 sm:grid-cols-3">
+          {/* ვენდორის კითხვა „როდის მივიღებ" არის და არა „როგორ ჰქვია ამ
+              ბალანსს". „მომდევნო ანგარიშსწორებისას" თარიღს არ ასახელებდა და
+              არც წესს ხსნიდა. ვადა `PAYOUT_HOLD_MS`-ია: ჩაბარებიდან 14 დღე. */}
           <StatTile
-            label="დასარიცხი ბალანსი"
+            label="მისაღები თანხა"
             value={gel(balance ?? 0)}
             tone="success"
-            hint="მომდევნო ანგარიშსწორებისას მიიღებთ"
+            hint="ჩაბარებიდან 14 დღეში გადაირიცხება"
           />
           <StatTile
             label="სულ გაყიდვები"
@@ -97,7 +100,7 @@ export default function VendorFinancePage() {
                     <th className="p-3 text-right font-semibold">გაყიდვა</th>
                     <th className="p-3 text-right font-semibold">მიტანა</th>
                     <th className="p-3 text-right font-semibold">საკომისიო</th>
-                    <th className="p-3 text-right font-semibold">თქვენი</th>
+                    <th className="p-3 text-right font-semibold">დაგრჩებათ</th>
                     <th className="p-3 font-semibold">სტატუსი</th>
                   </tr>
                 </thead>

@@ -160,7 +160,7 @@ export default function AdminCategoriesPage() {
     <>
       <PanelHeading
         title="კატეგორიები"
-        description="ტაქსონომია ორდონიანია და მხოლოდ თქვენ მართავთ. ვენდორი მხოლოდ ქვე-კატეგორიას ირჩევს, რაც კატალოგს სუფთად ინახავს."
+        description="სტრუქტურა ორდონიანია და მხოლოდ თქვენ მართავთ. ვენდორი მხოლოდ ქვე-კატეგორიას ირჩევს, რაც კატალოგს სუფთად ინახავს."
       />
 
       <div className="flex flex-col gap-8">
@@ -280,7 +280,7 @@ export default function AdminCategoriesPage() {
 
         {/* ხე */}
         <section className="flex flex-col gap-3">
-          <SectionHeading title="ტაქსონომია" />
+          <SectionHeading title="მიმდინარე სტრუქტურა" />
           {tree.length === 0 ? (
             <EmptyState title="კატეგორიები ჯერ არ არის" />
           ) : (

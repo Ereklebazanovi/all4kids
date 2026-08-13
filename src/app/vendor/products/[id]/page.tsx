@@ -43,7 +43,7 @@ export default function EditProductPage({
     return (
       <EmptyState
         title="პროდუქტი ვერ მოიძებნა"
-        description="შესაძლოა წაშლილია ან სხვა ვენდორს ეკუთვნის."
+        description="შესაძლოა წაშლილია ან სხვა მაღაზიას ეკუთვნის."
       />
     );
   }

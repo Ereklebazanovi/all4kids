@@ -43,7 +43,7 @@ export default function EditServicePage({
     return (
       <EmptyState
         title="სერვისი ვერ მოიძებნა"
-        description="შესაძლოა წაშლილია ან სხვა ვენდორს ეკუთვნის."
+        description="შესაძლოა წაშლილია ან სხვა მაღაზიას ეკუთვნის."
       />
     );
   }

@@ -1,8 +1,6 @@
 import {
-  addDoc,
   collection,
   deleteDoc,
-  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -12,146 +10,67 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase/clientApp";
+import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import { makeSlug } from "@/lib/slug";
-import { buildSearchTokens } from "@/lib/search-tokens.mjs";
-import { canonicalBrand } from "@/services/catalog-facets";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
-import type { AgeGroup, Category, Gender, Product } from "@/types";
+import type { ProductInput } from "@/lib/listing-input";
+import type { Product } from "@/types";
 
-/* შენიშვნა მომავლისთვის: თუ ადმინი ქვე-კატეგორიას სხვა მშობელზე გადაიტანს,
+export type { ProductInput };
+
+/* ==========================================================================
+   შენახვა აქ აღარ არის და ეს განზრახაა.
+
+   პროდუქტს სერვერი წერს (`/api/vendor/products`), რადგან შენახვის მომენტში
+   ადმინს შეტყობინება უნდა მიუვიდეს, სხვისთვის შეტყობინების ჩაწერა კი
+   ბრაუზერს არ შეუძლია და არც უნდა შეეძლოს. იმავე გადასვლამ სამი სხვა რამეც
+   გაასწორა: მზაობის შემოწმება ნამდვილ ბარიერად იქცა, სტატუსსა და `vendorId`-ს
+   ახლა სერვერი წერს, ხოლო ფილტრაციის დუბლირებულ ველებს ერთი ავტორი დარჩა.
+
+   კლიენტს რჩება წაკითხვა, მარაგის სწრაფი შეცვლა და წაშლა: სამივე მხოლოდ
+   საკუთარ დოკუმენტს ეხება და შეტყობინებას არ აჩენს.
+
+   შენიშვნა მომავლისთვის: თუ ადმინი ქვე-კატეგორიას სხვა მშობელზე გადაიტანს,
    უკვე შენახულ პროდუქტებს `parentCategoryId` ძველი დარჩება. ასეთი გადატანა
-   იშვიათია, მაგრამ მისი გაკეთებისას backfill სკრიპტი ხელახლა უნდა გაიაროს. */
+   იშვიათია, მაგრამ მისი გაკეთებისას backfill სკრიპტი ხელახლა უნდა გაიაროს.
+   ========================================================================== */
 
-/** ფორმიდან მიღებული ველები */
-export interface ProductInput {
-  name: string;
-  description: string;
-  price: number;
-  salePrice: number | null;
-  images: string[];
-  categoryId: string;
-  stock: number;
-  ageGroups: AgeGroup[];
-  gender: Gender;
-  brand?: string;
-  tags?: string[];
-  /** კომერციული გარანტია თვეებში. null → ვენდორს გარანტია არ აქვს */
-  warrantyMonths?: number | null;
-}
-
-/**
- * Firestore undefined-ს არ იღებს, ამიტომ არჩევითი ველები ყოველთვის ივსება.
- *
- * აქვე ივსება ფილტრაციის დუბლირებული ველები. ეს ერთადერთი ადგილია, სადაც
- * ისინი ითვლება: თუ პროდუქტი სხვა გზით ჩაიწერა, კატალოგში ის უბრალოდ
- * არ გამოჩნდება და ეს შეცდომა მდუმარეა, ამიტომ ყოველთვის აქ გაიარე.
- */
-async function normalize(input: ProductInput) {
-  // მშობელი კატეგორია ბაზიდან, რომ განყოფილებაზე ფილტრაცია ერთი ტოლობა იყოს
-  const categorySnap = await getDoc(
-    doc(db, COLLECTIONS.categories, input.categoryId)
-  );
-  const category = categorySnap.exists()
-    ? (categorySnap.data() as Category)
-    : null;
-  const parentCategoryId = category?.parentId ?? null;
-
-  /* ბრენდი ცნობილ დაწერილობაზე მოდის: „nike" ჩაიწერება როგორც „Nike", თუ
-     ასეთი უკვე არსებობს. ერთი დოკუმენტის წაკითხვა შენახვისას, სამაგიეროდ
-     ფილტრში ერთი ბრენდი ხუთ ვარიანტად არ იშლება. */
-  const brand = await canonicalBrand(input.brand);
-  const tags = input.tags ?? [];
-
-  return {
-    ...input,
-    brand,
-    tags,
-    warrantyMonths: input.warrantyMonths ?? null,
-    parentCategoryId,
-    effectivePrice: input.salePrice ?? input.price,
-    inStock: input.stock > 0,
-    /* საძიებო პრეფიქსები. კატეგორიის სახელიც შედის, რომ „სათამაშო"
-       განყოფილების ნივთებს პოულობდეს მაშინაც, როცა ეს სიტყვა თვით
-       პროდუქტის სახელში არ წერია. */
-    searchTokens: buildSearchTokens({
-      name: input.name,
-      brand,
-      tags,
-      categoryName: category?.name,
-    }),
-    // ფორმის შენახვა ვენდორის მიერ მარაგის დადასტურებაა
-    stockUpdatedAt: Date.now(),
-  };
-}
-
-export async function createProduct(
-  vendorId: string,
-  input: ProductInput
-): Promise<string> {
-  const now = Date.now();
-  const ref = await addDoc(collection(db, COLLECTIONS.products), {
-    ...(await normalize(input)),
-    vendorId,
-    slug: makeSlug(input.name),
-    status: "pending",
-    ratingAvg: 0,
-    ratingCount: 0,
-    createdAt: now,
-    updatedAt: now,
+async function save(path: string, input: ProductInput) {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(input),
   });
-  return ref.id;
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error ?? "პროდუქტის შენახვა ვერ მოხერხდა");
+  }
+  return data as { id?: string; backToModeration?: boolean };
 }
 
-/**
- * ის ველები, რომელთა შეცვლაც დამტკიცებულ პროდუქტს მოდერაციაზე აბრუნებს.
- *
- * სახელი, აღწერა და ფოტოები არის ზუსტად ის, რასაც ადმინი ამოწმებს
- * დამტკიცებისას. მათი შეცვლა ნიშნავს, რომ დამტკიცებული აღარაა ის, რაც
- * ეკრანზე დგას: ვენდორს შეეძლო სუფთა ნივთი გაეტანა მოდერაციაში და შემდეგ
- * სულ სხვა რამედ ექცია.
- *
- * ფასი და მარაგი განზრახ არ ითვლება. ისინი ყოველდღიურად იცვლება და ყოველი
- * ფასდაკლება რომ მოდერაციაზე აბრუნებდეს, ვენდორი ფასს ვეღარ მართავდა.
- */
-function contentChanged(before: Product, after: ProductInput): boolean {
-  return (
-    before.name !== after.name ||
-    before.description !== after.description ||
-    before.images.length !== after.images.length ||
-    before.images.some((image, index) => image !== after.images[index])
-  );
+/** ახალი პროდუქტი. მაღაზია ტოკენიდან იკითხება, ამიტომ `vendorId` არ მიდის. */
+export async function createProduct(input: ProductInput): Promise<string> {
+  const data = await save("/api/vendor/products", input);
+  return data.id ?? "";
 }
 
 /**
  * პროდუქტის შენახვა.
  *
- * აბრუნებს `true`-ს, თუ ცვლილება პროდუქტი ხელახლა მოდერაციაზე გაუშვა.
- * იმავე წესს `firestore.rules` დამოუკიდებლად ამოწმებს: ეს ფუნქცია
- * მოხერხებულობაა, წესები კი რეალური ბარიერი.
+ * აბრუნებს `true`-ს, თუ ცვლილებამ პროდუქტი ხელახლა მოდერაციაზე გაუშვა.
+ * გადაწყვეტილებას სერვერი იღებს: მას ხელთ აქვს ის, რაც ბაზაში ეწერა.
  */
 export async function updateProduct(
   productId: string,
   input: ProductInput
 ): Promise<boolean> {
-  const ref = doc(db, COLLECTIONS.products, productId);
-  const snap = await getDoc(ref);
-  const before = snap.exists() ? (snap.data() as Product) : null;
-
-  const backToModeration =
-    before?.status === "approved" && contentChanged(before, input);
-
-  await updateDoc(ref, {
-    ...(await normalize(input)),
-    ...(backToModeration
-      ? // ძველი უარყოფის მიზეზი ახალ განხილვას არ უნდა ერეოდეს
-        { status: "pending", rejectionReason: deleteField() }
-      : {}),
-    updatedAt: Date.now(),
-  });
-
-  return backToModeration;
+  const data = await save(`/api/vendor/products/${productId}`, input);
+  return data.backToModeration === true;
 }
 
 export async function deleteProduct(productId: string): Promise<void> {

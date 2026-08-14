@@ -1,0 +1,729 @@
+/**
+ * End-to-end შემოწმება პროდუქტისა და სერვისის შენახვაზე.
+ *
+ * შენახვა ბრაუზერიდან სერვერზე გადავიდა, ანუ სამი წესი ერთდროულად შეიცვალა:
+ * ადმინს მოდერაციის რიგი ეუბნება, მზაობა ნამდვილი ბარიერი გახდა და
+ * `firestore.rules` კლიენტს ამ ორ კოლექციაში ჩაწერას აღარ აძლევს. სამივე
+ * მხოლოდ ნამდვილ API-ზე და ნამდვილ წესებზე მოწმდება: Admin SDK წესებს
+ * გვერდს უვლის, ბილდი კი გვერდს საერთოდ არ ხატავს.
+ *
+ * რას ამოწმებს:
+ *   1. პროდუქტის შენახვა გადის, ველები ივსება, ადმინს შეტყობინება მიდის
+ *   2. მზაობა: მიტანის, ანგარიშისა და ნომრის გარეშე შენახვა არ გადის
+ *   3. ველების შემოწმება: ფოტო, ფასი, ფასდაკლება, ასაკი, კატეგორიის ხე
+ *   4. სტატუსსა და მაღაზიას სერვერი წერს, მოთხოვნის სხეული ვერ ცვლის
+ *   5. რედაქტირება: ფასი არ აბრუნებს მოდერაციაზე, სახელი აბრუნებს
+ *   6. სხვისი პროდუქტის რედაქტირება არ გადის, ტოკენის გარეშე არც ერთი
+ *   7. სერვისი: შენახვა გადის ნომრით, ადმინს შეტყობინება მიდის
+ *   8. წესები: ჩაწერა კლიენტიდან დახურულია, მარაგის შეცვლა კი მუშაობს
+ *
+ * გაშვება (dev სერვერი უნდა მუშაობდეს):
+ *   npm run dev
+ *   node --env-file=.env.local e2e-listings.mjs
+ *
+ * მხოლოდ ნარჩენების წასაშლელად:
+ *   node --env-file=.env.local e2e-listings.mjs clean
+ */
+
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
+
+const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+const API_KEY = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+const PROJECT_ID = process.env.FIREBASE_ADMIN_PROJECT_ID;
+const TAG = "[e2e]";
+/* ბრენდიც პრეფიქსით: რედაქტირება მას ფილტრის სიაში წერს და ეს სია ნამდვილია.
+   უპრეფიქსო სახელი იქ სამუდამოდ დარჩებოდა და მშობელს ცარიელ შედეგს
+   დაუბრუნებდა. */
+const BRAND = `${TAG} ბრენდი`;
+
+if (!API_KEY) {
+  console.error("NEXT_PUBLIC_FIREBASE_API_KEY აკლია. გაუშვი --env-file=.env.local");
+  process.exit(1);
+}
+
+if (getApps().length === 0) {
+  initializeApp({
+    credential: cert({
+      projectId: PROJECT_ID,
+      clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL,
+      privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n"),
+    }),
+  });
+}
+
+const db = getFirestore();
+const auth = getAuth();
+
+let passed = 0;
+let failed = 0;
+
+function check(label, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (ok) {
+    passed += 1;
+    console.log(`  ✓ ${label}`);
+  } else {
+    failed += 1;
+    console.log(`  ✗ ${label}`);
+    console.log(`      მოველოდი: ${JSON.stringify(expected)}`);
+    console.log(`      მივიღე:   ${JSON.stringify(actual)}`);
+  }
+}
+
+/* ---------- დამხმარეები ---------- */
+
+async function idTokenFor(uid) {
+  const customToken = await auth.createCustomToken(uid);
+  const response = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${API_KEY}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: customToken, returnSecureToken: true }),
+    }
+  );
+  const data = await response.json();
+  if (!data.idToken) throw new Error(`ტოკენი ვერ მივიღე: ${JSON.stringify(data)}`);
+  return data.idToken;
+}
+
+async function api(path, { token, method = "GET", body } = {}) {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await response.json().catch(() => ({}));
+  return { status: response.status, data };
+}
+
+/**
+ * ჩაწერა ნამდვილი ტოკენით, REST-ით.
+ *
+ * Admin SDK წესებს გვერდს უვლის, ანუ მისით ჩაწერა ვერაფერს ამტკიცებს.
+ * ერთადერთი გზა, დარწმუნდე რომ კლიენტს ჩაწერა აკრძალული აქვს, სწორედ
+ * ესაა: ნამდვილი მომხმარებლის ტოკენით, ნამდვილ წესებზე.
+ */
+async function restCreate(idToken, collectionName, fields) {
+  const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collectionName}`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ fields }),
+  });
+  return response.status;
+}
+
+/**
+ * არსებული დოკუმენტის ნაწილობრივი ჩასწორება, REST-ით.
+ *
+ * `updateMask` აუცილებელია: მის გარეშე PATCH მთელ დოკუმენტს გადააწერს და
+ * წესი დაინახავს ყველა ველს შეცვლილად. სწორედ ეს ნიღაბი აქცევს ამ
+ * მოთხოვნას იმად, რასაც ვენდორის პანელი აკეთებს მარაგის შეცვლისას.
+ */
+async function restPatch(idToken, path, fields) {
+  const mask = Object.keys(fields)
+    .map((key) => `updateMask.fieldPaths=${key}`)
+    .join("&");
+  const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}?${mask}`;
+  const response = await fetch(url, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ fields }),
+  });
+  return response.status;
+}
+
+async function readProduct(productId) {
+  const snap = await db.collection("products").doc(productId).get();
+  return snap.exists ? snap.data() : null;
+}
+
+async function lastNotification(uid) {
+  const snap = await db
+    .collection("users")
+    .doc(uid)
+    .collection("notifications")
+    .orderBy("createdAt", "desc")
+    .limit(1)
+    .get();
+  return snap.empty ? null : snap.docs[0].data();
+}
+
+async function unreadCount(uid) {
+  const snap = await db.collection("users").doc(uid).get();
+  return snap.data()?.unreadNotifications ?? 0;
+}
+
+/** სრული, სწორი პროდუქტის სხეული. ცალკეული ველი ტესტში იცვლება. */
+function productBody(ctx, extra = {}) {
+  return {
+    name: `${TAG} სატესტო პროდუქტი`,
+    description: "სატესტო აღწერა, საკმარისად გრძელი.",
+    price: 100,
+    salePrice: null,
+    stock: 5,
+    categoryId: ctx.productCategoryId,
+    images: ["e2e/demo"],
+    ageGroups: ["3-6"],
+    gender: "unisex",
+    brand: BRAND,
+    tags: ["სატესტო"],
+    warrantyMonths: null,
+    ...extra,
+  };
+}
+
+function serviceBody(ctx, extra = {}) {
+  return {
+    name: `${TAG} სატესტო სერვისი`,
+    description: "სატესტო აღწერა სერვისზე.",
+    priceInfo: "50₾ საათი",
+    categoryId: ctx.serviceCategoryId,
+    images: ["e2e/demo"],
+    cities: ["თბილისი"],
+    ageGroups: ["3-6"],
+    tags: ["სატესტო"],
+    ...extra,
+  };
+}
+
+/* ---------- გარემოს მომზადება ---------- */
+
+async function makeVendor(stamp, suffix, { delivery = true, payout = true, phone = true } = {}) {
+  const user = await auth.createUser({
+    email: `e2e-vendor${suffix}-${stamp}@example.com`,
+    password: `pw-${stamp}`,
+  });
+  await db.collection("users").doc(user.uid).set({
+    uid: user.uid,
+    email: user.email,
+    displayName: `${TAG} ვენდორი ${suffix}`,
+    role: "vendor",
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+  await db.collection("vendors").doc(user.uid).set({
+    ownerUid: user.uid,
+    businessName: `${TAG} მაღაზია ${suffix}`,
+    contacts: phone ? { phone: "555000000" } : {},
+    ...(delivery ? { delivery: { tbilisi: 5, regions: null } } : {}),
+    ...(payout ? { payout: { iban: "GE00TB0000000000000000" } } : {}),
+    status: "approved",
+    pendingBalance: 0,
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+  return user.uid;
+}
+
+async function setup() {
+  const stamp = Date.now();
+
+  const admin = await auth.createUser({
+    email: `e2e-admin-${stamp}@example.com`,
+    password: `pw-${stamp}`,
+  });
+  await db.collection("users").doc(admin.uid).set({
+    uid: admin.uid,
+    email: admin.email,
+    displayName: `${TAG} ადმინი`,
+    role: "superadmin",
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+
+  const vendorId = await makeVendor(stamp, "1");
+  const otherVendorId = await makeVendor(stamp, "2");
+  // მესამე მაღაზია განზრახ ნახევრად შევსებულია: მზაობის ბარიერისთვის
+  const rawVendorId = await makeVendor(stamp, "3", {
+    delivery: false,
+    payout: false,
+    phone: false,
+  });
+
+  /* კატეგორიები ნამდვილი უნდა იყოს: სერვერი მშობელს, სახელსა და ხეს
+     სწორედ იქიდან კითხულობს. */
+  const parent = await db.collection("categories").add({
+    name: `${TAG} მშობელი`,
+    slug: `e2e-parent-${stamp}`,
+    parentId: null,
+    sortOrder: 999,
+    kind: "product",
+  });
+  const productCategory = await db.collection("categories").add({
+    name: `${TAG} სათამაშო`,
+    slug: `e2e-child-${stamp}`,
+    parentId: parent.id,
+    sortOrder: 999,
+    kind: "product",
+  });
+  const serviceCategory = await db.collection("categories").add({
+    name: `${TAG} ფოტოსესია`,
+    slug: `e2e-service-${stamp}`,
+    parentId: null,
+    sortOrder: 999,
+    kind: "service",
+  });
+
+  return {
+    adminUid: admin.uid,
+    vendorId,
+    vendorToken: await idTokenFor(vendorId),
+    otherVendorId,
+    otherVendorToken: await idTokenFor(otherVendorId),
+    rawVendorToken: await idTokenFor(rawVendorId),
+    parentCategoryId: parent.id,
+    productCategoryId: productCategory.id,
+    serviceCategoryId: serviceCategory.id,
+  };
+}
+
+/* ---------- გასუფთავება ----------
+
+   იგივე წესი, რაც სხვა e2e სკრიპტებში: სია მეხსიერებაში არ ინახება,
+   ერთადერთი წყარო `[e2e]` პრეფიქსია. ასე შუაში შეწყვეტილი გაშვების
+   ნარჩენსაც შემდეგი გაშვება ალაგებს. */
+
+async function taggedDocs(collectionName, field) {
+  const snap = await db
+    .collection(collectionName)
+    .where(field, ">=", TAG)
+    .where(field, "<", `${TAG}￿`)
+    .get();
+  return snap.docs;
+}
+
+async function deleteSubcollection(ref, name) {
+  const snap = await ref.collection(name).get();
+  for (const doc of snap.docs) await doc.ref.delete();
+}
+
+/** სატესტო შეტყობინებები ნამდვილი ადმინის ფოსტიდან */
+async function sweepAdminNotifications() {
+  const admins = await db
+    .collection("users")
+    .where("role", "==", "superadmin")
+    .limit(5)
+    .get();
+
+  let removed = 0;
+  for (const admin of admins.docs) {
+    const notes = await admin.ref
+      .collection("notifications")
+      .orderBy("createdAt", "desc")
+      .limit(100)
+      .get();
+
+    for (const note of notes.docs) {
+      if (!String(note.data().body ?? "").includes(TAG)) continue;
+      await note.ref.delete();
+      if (note.data().read === false) {
+        await admin.ref.update({
+          unreadNotifications: FieldValue.increment(-1),
+        });
+      }
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
+/**
+ * სატესტო ბრენდი ფილტრის სიიდან.
+ *
+ * `settings/catalogFacets` ნამდვილი დოკუმენტია და სატესტო მონაცემებთან ერთად
+ * არ იშლება. დამტკიცებული პროდუქტის რედაქტირება მას ბრენდს უწერს, ანუ
+ * გასუფთავების გარეშე ფილტრში სატესტო ბრენდი გამოჩნდებოდა და ნულოვან
+ * შედეგს დააბრუნებდა. `brandsByParent`-იც იწმინდება: იქ გასაღები ყოველ
+ * გაშვებაზე ახალი კატეგორიაა, ანუ სია სხვაგვარად უსასრულოდ დაგროვდებოდა.
+ */
+async function sweepTestBrand() {
+  const ref = db.collection("settings").doc("catalogFacets");
+  const snap = await ref.get();
+  if (!snap.exists) return 0;
+
+  const data = snap.data() ?? {};
+  const update = {};
+  let removed = 0;
+
+  if ((data.brands ?? []).includes(BRAND)) {
+    update.brands = FieldValue.arrayRemove(BRAND);
+    removed += 1;
+  }
+  for (const [parentId, brands] of Object.entries(data.brandsByParent ?? {})) {
+    if (!brands.includes(BRAND)) continue;
+    update[`brandsByParent.${parentId}`] = FieldValue.arrayRemove(BRAND);
+    removed += 1;
+  }
+
+  if (removed > 0) await ref.update(update);
+  return removed;
+}
+
+async function sweep(title) {
+  const products = await taggedDocs("products", "name");
+  for (const doc of products) await doc.ref.delete();
+
+  const services = await taggedDocs("services", "name");
+  for (const doc of services) await doc.ref.delete();
+
+  const categories = await taggedDocs("categories", "name");
+  for (const doc of categories) await doc.ref.delete();
+
+  const vendors = await taggedDocs("vendors", "businessName");
+  for (const doc of vendors) {
+    await deleteSubcollection(doc.ref, "payouts");
+    await doc.ref.delete();
+  }
+
+  const users = await taggedDocs("users", "displayName");
+  for (const doc of users) {
+    await deleteSubcollection(doc.ref, "notifications");
+    await doc.ref.delete();
+  }
+
+  const staleAccounts = [];
+  let pageToken;
+  do {
+    const page = await auth.listUsers(1000, pageToken);
+    for (const account of page.users) {
+      const email = account.email ?? "";
+      if (email.startsWith("e2e-") && email.endsWith("@example.com")) {
+        staleAccounts.push(account.uid);
+      }
+    }
+    pageToken = page.pageToken;
+  } while (pageToken);
+  for (const uid of staleAccounts) await auth.deleteUser(uid).catch(() => {});
+
+  const notes = await sweepAdminNotifications();
+  const brands = await sweepTestBrand();
+
+  const total =
+    products.length +
+    services.length +
+    categories.length +
+    vendors.length +
+    users.length +
+    staleAccounts.length +
+    notes +
+    brands;
+
+  console.log(`\n${title}: ${total} ჩანაწერი`);
+}
+
+/* ---------- სცენარები ---------- */
+
+async function createScenario(ctx) {
+  console.log("\n1. პროდუქტის შენახვა");
+
+  const before = await unreadCount(ctx.adminUid);
+
+  const created = await api("/api/vendor/products", {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: productBody(ctx),
+  });
+  check("შენახვა წარმატებულია", created.status, 200);
+
+  const product = await readProduct(created.data.id);
+  check("სტატუსი pending", product?.status, "pending");
+  check("მაღაზია ტოკენიდან", product?.vendorId, ctx.vendorId);
+  check("მშობელი კატეგორია ჩაიწერა", product?.parentCategoryId, ctx.parentCategoryId);
+  check("ფასი ფასდაკლების გარეშე", product?.effectivePrice, 100);
+  check("მარაგშია", product?.inStock, true);
+  check("საძიებო სიტყვები აიწყო", (product?.searchTokens ?? []).length > 0, true);
+  check("გარანტია null-ია და არა undefined", product?.warrantyMonths, null);
+
+  const note = await lastNotification(ctx.adminUid);
+  check("ადმინს შეტყობინება მივიდა", note?.type, "product.submitted");
+  check("შეტყობინებაში მაღაზიის სახელია", note?.body.includes(`${TAG} მაღაზია 1`), true);
+  check("მრიცხველი გაიზარდა", await unreadCount(ctx.adminUid), before + 1);
+
+  return created.data.id;
+}
+
+async function readinessScenario(ctx) {
+  console.log("\n2. მზაობის ბარიერი");
+
+  const blocked = await api("/api/vendor/products", {
+    token: ctx.rawVendorToken,
+    method: "POST",
+    body: productBody(ctx),
+  });
+  check("შეუვსებელი მაღაზია ვერ ინახავს", blocked.status, 400);
+  check(
+    "მიზეზში მიტანა წერია",
+    blocked.data.error?.includes("მიტანის პირობები"),
+    true
+  );
+  check(
+    "მიზეზში ანგარიშიც წერია",
+    blocked.data.error?.includes("საბანკო ანგარიში"),
+    true
+  );
+
+  const blockedService = await api("/api/vendor/services", {
+    token: ctx.rawVendorToken,
+    method: "POST",
+    body: serviceBody(ctx),
+  });
+  check("სერვისზე ნომერი აკლია", blockedService.status, 400);
+  check(
+    "სერვისზე მიტანა არ მოწმდება",
+    blockedService.data.error?.includes("მიტანის პირობები"),
+    false
+  );
+}
+
+async function validationScenario(ctx) {
+  console.log("\n3. ველების შემოწმება");
+
+  const cases = [
+    ["ფოტოს გარეშე", { images: [] }],
+    ["ნულოვანი ფასით", { price: 0 }],
+    ["ფასზე მეტი ფასდაკლებით", { salePrice: 150 }],
+    ["წილადი მარაგით", { stock: 1.5 }],
+    ["ასაკის გარეშე", { ageGroups: [] }],
+    ["უცნობი ასაკით", { ageGroups: ["100+"] }],
+    ["სქესის გარეშე", { gender: "" }],
+    ["ცარიელი სახელით", { name: " " }],
+    ["აღწერის გარეშე", { description: "" }],
+    ["უცნობი კატეგორიით", { categoryId: "not-a-category" }],
+    ["სერვისის კატეგორიით", { categoryId: ctx.serviceCategoryId }],
+    ["120 თვეზე მეტი გარანტიით", { warrantyMonths: 200 }],
+  ];
+
+  for (const [label, extra] of cases) {
+    const response = await api("/api/vendor/products", {
+      token: ctx.vendorToken,
+      method: "POST",
+      body: productBody(ctx, extra),
+    });
+    check(`${label} არ ინახება`, response.status, 400);
+  }
+
+  const noToken = await api("/api/vendor/products", {
+    method: "POST",
+    body: productBody(ctx),
+  });
+  check("ტოკენის გარეშე არ ინახება", noToken.status, 401);
+}
+
+async function trustScenario(ctx) {
+  console.log("\n4. სხეულს არ ვენდობით");
+
+  const sneaky = await api("/api/vendor/products", {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: productBody(ctx, {
+      status: "approved",
+      vendorId: ctx.otherVendorId,
+      ratingAvg: 5,
+      ratingCount: 99,
+      effectivePrice: 1,
+    }),
+  });
+  check("შენახვა გადის", sneaky.status, 200);
+
+  const product = await readProduct(sneaky.data.id);
+  check("დამტკიცებული ვერ ჩაიწერა", product?.status, "pending");
+  check("სხვისი მაღაზია ვერ ჩაიწერა", product?.vendorId, ctx.vendorId);
+  check("შეფასება ვერ ჩაიწერა", product?.ratingAvg, 0);
+  check("რაოდენობა ვერ ჩაიწერა", product?.ratingCount, 0);
+  check("ფასი ხელახლა დაითვალა", product?.effectivePrice, 100);
+}
+
+async function updateScenario(ctx, productId) {
+  console.log("\n5. რედაქტირება");
+
+  // დამტკიცებული პროდუქტი: სწორედ მასზეა წესი საინტერესო
+  await db.collection("products").doc(productId).update({ status: "approved" });
+
+  const beforePrice = await unreadCount(ctx.adminUid);
+  const priced = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: productBody(ctx, { price: 80 }),
+  });
+  check("ფასის შეცვლა გადის", priced.status, 200);
+  check("მოდერაციაზე არ დაბრუნდა", priced.data.backToModeration, false);
+  check("სტატუსი approved დარჩა", (await readProduct(productId)).status, "approved");
+  check("ადმინს ტყუილად არ შეუწუხეს", await unreadCount(ctx.adminUid), beforePrice);
+  check("ახალი ფასი აისახა", (await readProduct(productId)).effectivePrice, 80);
+
+  /* დამტკიცებული პროდუქტის ბრენდი ფილტრის სიაშიც უნდა მოხვდეს: ადრე ეს
+     ვერ ხერხდებოდა, რადგან `settings/*`-ს ბრაუზერი ვერ წერდა. */
+  const facets = (
+    await db.collection("settings").doc("catalogFacets").get()
+  ).data();
+  check("ბრენდი ფილტრის სიაშია", (facets?.brands ?? []).includes(BRAND), true);
+  check(
+    "ბრენდი განყოფილებაშიც წერია",
+    (facets?.brandsByParent?.[ctx.parentCategoryId] ?? []).includes(BRAND),
+    true
+  );
+
+  const renamed = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: productBody(ctx, { price: 80, name: `${TAG} სხვა სახელი` }),
+  });
+  check("სახელის შეცვლა გადის", renamed.status, 200);
+  check("მოდერაციაზე დაბრუნდა", renamed.data.backToModeration, true);
+  check("სტატუსი pending", (await readProduct(productId)).status, "pending");
+  check("ადმინს შეატყობინეს", await unreadCount(ctx.adminUid), beforePrice + 1);
+
+  const stranger = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.otherVendorToken,
+    method: "POST",
+    body: productBody(ctx, { name: `${TAG} მოპარული` }),
+  });
+  check("სხვისი პროდუქტი არ იხსნება", stranger.status, 400);
+  check(
+    "სახელი არ შეცვლილა",
+    (await readProduct(productId)).name,
+    `${TAG} სხვა სახელი`
+  );
+
+  const missing = await api("/api/vendor/products/not-a-product", {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: productBody(ctx),
+  });
+  check("არარსებული პროდუქტი", missing.status, 400);
+}
+
+async function serviceScenario(ctx) {
+  console.log("\n6. სერვისის შენახვა");
+
+  const before = await unreadCount(ctx.adminUid);
+
+  const created = await api("/api/vendor/services", {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: serviceBody(ctx),
+  });
+  check("შენახვა წარმატებულია", created.status, 200);
+
+  const snap = await db.collection("services").doc(created.data.id).get();
+  const service = snap.data();
+  check("სტატუსი pending", service?.status, "pending");
+  check("მაღაზია ტოკენიდან", service?.vendorId, ctx.vendorId);
+  check("ქალაქი ჩაიწერა", service?.cities, ["თბილისი"]);
+  check("საძიებო სიტყვები აიწყო", (service?.searchTokens ?? []).length > 0, true);
+
+  const note = await lastNotification(ctx.adminUid);
+  check("ადმინს შეტყობინება მივიდა", note?.type, "service.submitted");
+  check("მრიცხველი გაიზარდა", await unreadCount(ctx.adminUid), before + 1);
+
+  const wrongTree = await api("/api/vendor/services", {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: serviceBody(ctx, { categoryId: ctx.productCategoryId }),
+  });
+  check("პროდუქტის კატეგორიით არ ინახება", wrongTree.status, 400);
+
+  const noCity = await api("/api/vendor/services", {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: serviceBody(ctx, { cities: [] }),
+  });
+  check("ქალაქის გარეშე არ ინახება", noCity.status, 400);
+
+  const madeUpCity = await api("/api/vendor/services", {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: serviceBody(ctx, { cities: ["ატლანტიდა"] }),
+  });
+  check("უცნობი ქალაქით არ ინახება", madeUpCity.status, 400);
+}
+
+async function rulesScenario(ctx, productId) {
+  console.log("\n7. წესები: ჩაწერა კლიენტიდან");
+
+  const productStatus = await restCreate(ctx.vendorToken, "products", {
+    vendorId: { stringValue: ctx.vendorId },
+    name: { stringValue: `${TAG} წესების გვერდის ავლა` },
+    status: { stringValue: "pending" },
+  });
+  check("პროდუქტის შექმნა დახურულია", productStatus, 403);
+
+  const serviceStatus = await restCreate(ctx.vendorToken, "services", {
+    vendorId: { stringValue: ctx.vendorId },
+    name: { stringValue: `${TAG} წესების გვერდის ავლა` },
+    status: { stringValue: "pending" },
+  });
+  check("სერვისის შექმნა დახურულია", serviceStatus, 403);
+
+  const renameStatus = await restPatch(
+    ctx.vendorToken,
+    `products/${productId}`,
+    { name: { stringValue: `${TAG} პირდაპირ გადარქმეული` } }
+  );
+  check("სახელის შეცვლა პირდაპირ დახურულია", renameStatus, 403);
+
+  /* მარაგის შეცვლა კი უნდა მუშაობდეს: სიიდან სწრაფი ჩასწორება ერთადერთი
+     ჩაწერაა, რომელიც ვენდორის ბრაუზერს შერჩა. */
+  const stockStatus = await restPatch(ctx.vendorToken, `products/${productId}`, {
+    stock: { integerValue: "3" },
+    inStock: { booleanValue: true },
+    stockUpdatedAt: { integerValue: String(Date.now()) },
+    updatedAt: { integerValue: String(Date.now()) },
+  });
+  check("მარაგის შეცვლა მუშაობს", stockStatus, 200);
+  check("ახალი მარაგი ჩაიწერა", (await readProduct(productId)).stock, 3);
+
+  const strangerStock = await restPatch(
+    ctx.otherVendorToken,
+    `products/${productId}`,
+    { stock: { integerValue: "99" } }
+  );
+  check("სხვისი მარაგი დახურულია", strangerStock, 403);
+}
+
+/* ---------- გაშვება ---------- */
+
+async function main() {
+  if (process.argv[2] === "clean") {
+    await sweep("გასუფთავება");
+    return;
+  }
+
+  await sweep("წინა გაშვების ნარჩენები");
+
+  const ctx = await setup();
+  const productId = await createScenario(ctx);
+  await readinessScenario(ctx);
+  await validationScenario(ctx);
+  await trustScenario(ctx);
+  await updateScenario(ctx, productId);
+  await serviceScenario(ctx);
+  await rulesScenario(ctx, productId);
+
+  console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
+}
+
+main()
+  .catch((error) => {
+    console.error("\nსკრიპტი ჩავარდა:", error);
+    failed += 1;
+  })
+  .finally(async () => {
+    await sweep("სატესტო მონაცემების წაშლა").catch((error) =>
+      console.error("გასუფთავება ვერ დასრულდა:", error)
+    );
+    process.exit(failed > 0 ? 1 : 0);
+  });

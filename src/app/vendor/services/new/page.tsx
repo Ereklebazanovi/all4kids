@@ -20,7 +20,8 @@ export default function NewServicePage() {
 
   async function handleSubmit(input: ServiceInput) {
     if (!firebaseUser) return;
-    await createService(firebaseUser.uid, input);
+    // მაღაზიას სერვერი ტოკენიდან იგებს, ამიტომ uid აღარ მიდის სხეულში
+    await createService(input);
     router.push("/vendor/services");
   }
 

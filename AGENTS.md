@@ -136,15 +136,15 @@ search only, never the main filters, so the mess stays contained.
 **Brands are a filter option, so the option list is written, not derived.**
 Building the brand dropdown from the products themselves would mean scanning the
 collection on every catalog load, so the list lives in `settings/catalogFacets`
-and `rememberBrand` (`src/services/catalog-facets.ts`) appends to it with
-`arrayUnion` at the moment a product is approved. Approval, not save: the
-catalog only shows approved products, and offering a brand that returns nothing
-is the exact flaw that made brands parent-scoped in the first place. Two gaps
-are known and deliberate. A vendor who edits the brand of an already approved
-product does not register it, because writing `settings/*` requires admin.
-A brand whose last approved product disappears stays in the list and returns
-nothing. `node seed-catalog.mjs backfill` rebuilds the list from scratch and
-fixes both.
+and `rememberBrand` (`src/lib/server/products.ts`) appends to it with
+`arrayUnion` at the moment a product is approved, plus on any later edit that
+leaves it approved. Approval, not save: the catalog only shows approved
+products, and offering a brand that returns nothing is the exact flaw that made
+brands parent-scoped in the first place. That is also why an edit which sends
+the product back to moderation does not register the brand. One gap is left and
+it is deliberate: a brand whose last approved product disappears stays in the
+list and returns nothing. `node seed-catalog.mjs backfill` rebuilds the list
+from scratch and fixes it.
 
 Home page and the header bar show parents only. Children appear as a second row
 inside the catalog once a parent is selected.
@@ -155,6 +155,17 @@ inside the catalog once a parent is selected.
   and payouts run through Route Handlers backed by `firebase-admin`
   (`src/lib/server/`) inside Firestore transactions. Prices are always re-read
   from the database, never trusted from the request body.
+- **A write that somebody else must hear about belongs on the server.** Saving a
+  product or a service puts it in the moderation queue, and the admin has to be
+  told: writing a notification for another user is something the browser cannot
+  do and must never be able to do. So both go through
+  `/api/vendor/products` and `/api/vendor/services`, and `firestore.rules`
+  closes client writes to those two collections (the vendor's browser keeps only
+  the quick stock edit and delete). Two more things came with the move. The
+  vendor readiness check became a real barrier instead of a hidden form, and
+  `status`, `vendorId` and every denormalized field are now written by the
+  server, so the request body cannot claim them. `src/lib/listing-input.ts`
+  holds the form contract both sides read.
 - **Never read a whole collection to render a page.** Firestore bills documents
   read, not queries. Filtering must happen in the query (`where` + `limit` +
   `offset`), counts must use `count()` aggregation (one aggregation bills as one
@@ -177,10 +188,11 @@ inside the catalog once a parent is selected.
   already the cheapest query. Cache keys must name every input that changes
   the answer, because `unstable_cache` does not see closed-over variables, and
   cached values must survive JSON, so a `Map` is cached as entries and rebuilt
-  outside. Nothing calls `revalidateTag("catalog")` yet: products are written
-  straight from the client, so there is no server-side moment to hook into.
+  outside. Nothing calls `revalidateTag("catalog")` yet, but the hook now
+  exists: products and services are saved and moderated on the server, so
+  there is a real moment to attach it to.
 - **Firestore only filters fields that physically exist on the document.**
-  Computed values are denormalized on write in `src/services/products.ts`:
+  Computed values are denormalized on write in `src/lib/server/products.ts`:
   `parentCategoryId` (so filtering a section is one equality, not an `in`),
   `effectivePrice` (`salePrice ?? price`, so price ranges and price sorting are
   native), `inStock` (`stock > 0` as a boolean, so it does not collide with

@@ -19,7 +19,8 @@ export default function NewProductPage() {
 
   async function handleSubmit(input: ProductInput) {
     if (!firebaseUser) return;
-    await createProduct(firebaseUser.uid, input);
+    // მაღაზიას სერვერი ტოკენიდან იგებს, ამიტომ uid აღარ მიდის სხეულში
+    await createProduct(input);
     router.push("/vendor/products");
   }
 

@@ -13,6 +13,11 @@ export type NotificationType =
   | "vendor.applied"
   | "vendor.approved"
   | "vendor.suspended"
+  /* მოდერაციის რიგი ადმინისთვის. ვენდორის ლოდინი ამ შეტყობინებით იზომება:
+     სანამ ის არ არსებობდა, ნივთი რიგში იდგა მანამ, სანამ ადმინი პანელს
+     შემთხვევით არ გახსნიდა. */
+  | "product.submitted"
+  | "service.submitted"
   | "product.approved"
   | "product.rejected"
   | "service.approved"

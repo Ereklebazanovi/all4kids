@@ -110,8 +110,13 @@ export default function ServiceForm({
           .filter(Boolean)
           .slice(0, 12),
       });
-    } catch {
-      setError("შენახვა ვერ მოხერხდა. სცადეთ ხელახლა.");
+    } catch (caught) {
+      // სერვერის ტექსტი პირდაპირ ჩანს, იმავე მიზეზით რაც პროდუქტის ფორმაში
+      setError(
+        caught instanceof Error && caught.message
+          ? caught.message
+          : "შენახვა ვერ მოხერხდა. სცადეთ ხელახლა."
+      );
       setSubmitting(false);
     }
   }

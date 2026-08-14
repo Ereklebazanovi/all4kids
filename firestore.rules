@@ -121,51 +121,41 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    /* პროდუქტსა და სერვისს ვენდორი ბრაუზერიდან ვეღარ წერს: შენახვა
+       `/api/vendor/products` და `/api/vendor/services` მისამართებზეა და
+       Admin SDK-ით ხდება, რომელიც ამ წესებს გვერდს უვლის.
+
+       გადატანის მიზეზი შეტყობინება იყო (ადმინს მოდერაციის რიგი უნდა
+       შეეტყოს, სხვისთვის ჩაწერა კი კლიენტს არ შეუძლია), მაგრამ დახურვა
+       მასზე მეტს იძლევა. აქამდე „მაღაზია გასაყიდად მზადაა" მხოლოდ
+       ინტერფეისში მოწმდებოდა, ანუ მიტანისა და საბანკო ანგარიშის გარეშე
+       პროდუქტის დადება ერთი ხელით აწყობილი მოთხოვნით შეიძლებოდა. ასეთი
+       პირობა წესებში ვერ ჩაიწერება: ის ვენდორის სხვა დოკუმენტს კითხულობს
+       და დროთა განმავლობაში იცვლება. სერვერზე კი ერთ ადგილას დგას. */
     match /products/{productId} {
       allow read: if true;
-      allow create: if isApprovedVendor()
-        && request.resource.data.vendorId == request.auth.uid
-        && request.resource.data.status in ['draft', 'pending'];
-      /* ვენდორი ასწორებს საკუთარს; approved სტატუსს თავად ვერ მიანიჭებს.
+      allow create: if false;
+      /* ვენდორს რჩება მხოლოდ მარაგის სწრაფი შეცვლა სიიდან. სახელი, ფასი და
+         სტატუსი ამ გზით ვეღარ იცვლება, ანუ ის ძველი წესი, რომელიც
+         დამტკიცებულ პროდუქტს შინაარსის შეცვლისას მოდერაციაზე აბრუნებდა,
+         აქ აღარ არის საჭირო: შინაარსი აქედან საერთოდ არ გადის.
 
-         `isApprovedVendor()` აქაც სავალდებულოა და არა მხოლოდ შექმნისას:
-         მის გარეშე შეჩერებულ ვენდორს შეეძლო თავისი `suspended` პროდუქტი
-         `pending`-ზე გადაეყვანა, ადმინი მას მოდერაციის რიგში დაინახავდა და
-         დაამტკიცებდა, ანუ შეჩერებული მაღაზიის ნივთი ისევ კატალოგში
-         აღმოჩნდებოდა. */
+         `updatedAt` სიაშია, რადგან მარაგის ცვლილება დოკუმენტის ცვლილებაა.
+         `stockUpdatedAt` კი ცალკე ველია და ნიშნავს „ვენდორმა დაადასტურა". */
       allow update: if isAdmin()
         || (isApprovedVendor()
           && resource.data.vendorId == request.auth.uid
-          && request.resource.data.vendorId == request.auth.uid
-          && (request.resource.data.status == resource.data.status
-            || request.resource.data.status in ['draft', 'pending'])
-          /* დამტკიცებული პროდუქტი დამტკიცებულად ვერ დარჩება, თუ შინაარსი
-             შეიცვალა. სახელი, აღწერა და ფოტოები ზუსტად ის სამია, რასაც
-             ადმინი ამოწმებს: მათ გარეშე ვენდორს შეეძლო სუფთა ნივთით
-             აეღო დამტკიცება და შემდეგ სულ სხვა რამედ ექცია.
-
-             ფასი და მარაგი განზრახ არ ითვლება, თორემ ყოველი ფასდაკლება
-             პროდუქტს საიტიდან მოხსნიდა. */
-          && (resource.data.status != 'approved'
-            || request.resource.data.status != 'approved'
-            || (request.resource.data.name == resource.data.name
-              && request.resource.data.description == resource.data.description
-              && request.resource.data.images == resource.data.images)));
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['stock', 'inStock', 'stockUpdatedAt', 'updatedAt']));
       allow delete: if isAdmin()
         || (isSignedIn() && resource.data.vendorId == request.auth.uid);
     }
 
     match /services/{serviceId} {
       allow read: if true;
-      allow create: if isApprovedVendor()
-        && request.resource.data.vendorId == request.auth.uid
-        && request.resource.data.status in ['draft', 'pending'];
-      allow update: if isAdmin()
-        || (isSignedIn()
-          && resource.data.vendorId == request.auth.uid
-          && request.resource.data.vendorId == request.auth.uid
-          && (request.resource.data.status == resource.data.status
-            || request.resource.data.status in ['draft', 'pending']));
+      allow create: if false;
+      // სერვისზე მარაგი არ არსებობს, ანუ კლიენტს შესაცვლელი არაფერი რჩება
+      allow update: if isAdmin();
       allow delete: if isAdmin()
         || (isSignedIn() && resource.data.vendorId == request.auth.uid);
     }

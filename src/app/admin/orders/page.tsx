@@ -200,15 +200,25 @@ export default function AdminOrdersPage() {
 
   const [showAll, setShowAll] = useState(false);
 
+  /* ჩავარდნა ცალკე ინახება და ცარიელ მდგომარეობად აღარ ითარგმნება.
+     ადრე აქ `.catch(() => {})` იდგა და შედეგი ის იყო, რომ სია ცარიელი
+     რჩებოდა და ეკრანზე ეწერა „შეკვეთები ჯერ არ არის". ეს ტყუილია: შეკვეთა
+     ბაზაში იყო, უბრალოდ აგრეგაციას ინდექსი აკლდა. ადმინი ხედავდა მშვიდ
+     ეკრანს და არა პრობლემას, ანუ ხარვეზი თავად ინტერფეისს დაემალა. */
+  const [loadFailed, setLoadFailed] = useState(false);
+
   useEffect(() => {
+    /* დროშა მხოლოდ პასუხის მოსვლისას იწერება და არა ეფექტის სხეულში:
+       ეფექტში სინქრონული `setState` ლინტის წესს არღვევს. */
     Promise.all([loadOrders(undefined, showAll), loadStats()])
       .then(([page, counts]) => {
         setOrders(page.orders);
         setCursor(page.cursor);
         setHasMore(page.hasMore);
         setStats(counts);
+        setLoadFailed(false);
       })
-      .catch(() => {})
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   }, [showAll]);
 
@@ -276,6 +286,12 @@ export default function AdminOrdersPage() {
 
       {loading ? (
         <Skeleton className="h-48" />
+      ) : loadFailed ? (
+        <Notice tone="danger">
+          შეკვეთების სია ვერ ჩაიტვირთა. განაახლეთ გვერდი, და თუ შეცდომა
+          მეორდება, შეამოწმეთ Firestore-ის ინდექსები: ბრაუზერის კონსოლში
+          ჩავარდნილი მოთხოვნა ბმულს იძლევა.
+        </Notice>
       ) : orders.length === 0 ? (
         <EmptyState title="შეკვეთები ჯერ არ არის" />
       ) : (

@@ -201,7 +201,9 @@ export default function VendorOrdersPage() {
                     </span>
                   </div>
                   <div className="mt-1 flex justify-between border-t border-gray-200 pt-2 font-semibold text-mint-700">
-                    <span>თქვენი შემოსავალი</span>
+                    {/* იგივე სიტყვა, რაც ფინანსების ცხრილში: ერთი და იმავე
+                        რიცხვს ორ ეკრანზე ორი სახელი არ უნდა ჰქონდეს. */}
+                    <span>დაგრჩებათ</span>
                     <span>{gel(order.vendorEarnings)}</span>
                   </div>
                 </div>

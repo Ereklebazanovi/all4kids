@@ -419,6 +419,22 @@ async function happyPath(ctx) {
   check("წყარო შეკვეთაა", data.sourceId, orderId);
   check("სახელი პროფილიდან აიღო", data.authorName.startsWith(TAG), true);
 
+  /* ვენდორმა უნდა გაიგოს. ცუდ შეფასებაზე პასუხის გაცემა მაშინ შეიძლება,
+     როცა ის ახალია, და არა მაშინ, როცა გვერდს შემთხვევით გახსნის. */
+  const note = (
+    await db
+      .collection("users")
+      .doc(ctx.vendorId)
+      .collection("notifications")
+      .orderBy("createdAt", "desc")
+      .limit(1)
+      .get()
+  ).docs[0]?.data();
+  check("ვენდორს შეფასება შეატყობინა", note?.type, "review.received");
+  check("ვარსკვლავი სათაურშივე წერია", note?.title.includes("5"), true);
+  check("კომენტარი ტექსტშია", note?.body.includes("შესანიშნავი ნივთია"), true);
+  check("ბმული შეფასებებზეა", note?.href, "/vendor/reviews");
+
   const twice = await review(ctx.customerToken, {
     targetType: "product",
     targetId: productId,

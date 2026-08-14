@@ -981,6 +981,21 @@ async function scenarioPayout({ customerToken, adminToken }) {
   check("ჟურნალში სწორი თანხა ჩაიწერა", done.data.payout?.amount, 90);
   check("ბალანსი დაბრუნდა ნულზე", await readVendorBalance(vendorId), 0);
 
+  /* ფული გაგზავნილია და ვენდორმა ეს უნდა გაიგოს. ადრე ბალანსი უბრალოდ
+     მცირდებოდა და მიზეზი მხოლოდ ფინანსების გვერდზე ჩანდა. */
+  const payoutNote = (
+    await db
+      .collection("users")
+      .doc(vendorId)
+      .collection("notifications")
+      .orderBy("createdAt", "desc")
+      .limit(1)
+      .get()
+  ).docs[0]?.data();
+  check("გადარიცხვა ვენდორს შეატყობინა", payoutNote?.type, "payout.sent");
+  check("თანხა ტექსტშივე წერია", payoutNote?.body.includes("90.00 ₾"), true);
+  check("ბმული ფინანსებზეა", payoutNote?.href, "/vendor/finance");
+
   const sub = await db
     .collection("orders")
     .doc(data.orderId)

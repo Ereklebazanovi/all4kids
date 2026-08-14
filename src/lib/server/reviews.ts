@@ -3,6 +3,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { LIST_SECONDS, cached } from "@/lib/server/cache";
+import { notify } from "@/lib/server/notify";
 import type {
   BookingRequest,
   Order,
@@ -29,6 +30,9 @@ export class ReviewError extends Error {}
 
 /** კომენტარის ჭერი. გრძელი ტექსტი ბარათს ტეხს და ისედაც არავინ კითხულობს */
 const MAX_COMMENT = 1000;
+
+/** რამდენი ეტევა შეტყობინების ტექსტში. სრული კომენტარი გვერდზეა */
+const NOTE_COMMENT = 120;
 
 interface RatingFields {
   ratingAvg?: number;
@@ -199,11 +203,17 @@ export async function createReview(
   const reviewRef = adminDb.collection(COLLECTIONS.reviews).doc();
   const now = Date.now();
 
+  /* სახელი ტრანზაქციიდან გამოაქვს, რომ შეტყობინებამ იგივე დოკუმენტი მეორედ
+     არ წაიკითხოს. ტრანზაქცია შეიძლება რამდენჯერმე გაირბინოს, ბოლო გარბენის
+     მნიშვნელობა კი ზუსტად ის არის, რაც ჩაიწერა. */
+  let targetName = "";
+
   await adminDb.runTransaction(async (tx) => {
     const targetSnap = await tx.get(targetRef);
     if (!targetSnap.exists) throw new ReviewError("ნივთი ვერ მოიძებნა");
 
     const target = targetSnap.data() as RatingFields & { name?: string };
+    targetName = target.name ?? "";
     const { count, sum } = ratingState(target);
     const nextSum = sum + rating;
     const nextCount = count + 1;
@@ -224,6 +234,27 @@ export async function createReview(
     tx.set(reviewRef, { id: reviewRef.id, ...review });
     tx.update(targetRef, writeRating(nextSum, nextCount, now));
   });
+
+  /* შეფასება ვენდორისთვის ამბავია და დღემდე ჩუმად იწერებოდა: ვარსკვლავები
+     იცვლებოდა, მაღაზია კი ვერ იგებდა. ცუდი შეფასება განსაკუთრებით: მასზე
+     პასუხის გაცემა მაშინ შეიძლება, როცა ის ახალია, და არა მაშინ, როცა
+     ვენდორი შეფასებების გვერდს შემთხვევით გახსნის.
+
+     ტექსტში კომენტარიც შედის და არა მხოლოდ ვარსკვლავი: ვენდორისთვის
+     სწორედ ის სიტყვებია მნიშვნელოვანი, ხოლო ცალკე გვერდზე გადასვლა ერთი
+     ნაბიჯით მეტია. */
+  const comment = (input.comment ?? "").trim();
+  await notify([
+    {
+      uid: vendorId,
+      type: "review.received",
+      title: `ახალი შეფასება: ${rating} ვარსკვლავი`,
+      body: comment
+        ? `„${targetName}", ${authorName}: ${comment.slice(0, NOTE_COMMENT)}`
+        : `„${targetName}" შეაფასა ${authorName}.`,
+      href: "/vendor/reviews",
+    },
+  ]);
 
   return reviewRef.id;
 }

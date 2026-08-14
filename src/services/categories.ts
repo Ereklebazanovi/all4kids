@@ -8,7 +8,7 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase/clientApp";
+import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { makeSlug } from "@/lib/slug";
 import type { Category, CategoryRequest } from "@/types";
@@ -129,9 +129,27 @@ export async function getVendorCategoryRequests(
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+/**
+ * მოთხოვნის დახურვა.
+ *
+ * სერვერზე გადავიდა, რომ ვენდორმა პასუხი გაიგოს: სტატუსის ჩუმად შეცვლა
+ * ნიშნავდა, რომ ის ან ყოველდღე ამოწმებდა, ან ივიწყებდა და ნივთს არ დებდა.
+ */
 export async function setCategoryRequestStatus(
   requestId: string,
   status: "approved" | "rejected"
 ): Promise<void> {
-  await updateDoc(doc(db, COLLECTIONS.categoryRequests, requestId), { status });
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/admin/categories/requests", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ requestId, status }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
+  }
 }

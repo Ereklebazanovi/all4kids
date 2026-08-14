@@ -15,7 +15,8 @@
  *   5. რედაქტირება: ფასი არ აბრუნებს მოდერაციაზე, სახელი აბრუნებს
  *   6. სხვისი პროდუქტის რედაქტირება არ გადის, ტოკენის გარეშე არც ერთი
  *   7. სერვისი: შენახვა გადის ნომრით, ადმინს შეტყობინება მიდის
- *   8. წესები: ჩაწერა კლიენტიდან დახურულია, მარაგის შეცვლა კი მუშაობს
+ *   8. კატეგორიის მოთხოვნას მხოლოდ ადმინი ხურავს და ვენდორი პასუხს იგებს
+ *   9. წესები: ჩაწერა კლიენტიდან დახურულია, მარაგის შეცვლა კი მუშაობს
  *
  * გაშვება (dev სერვერი უნდა მუშაობდეს):
  *   npm run dev
@@ -279,6 +280,7 @@ async function setup() {
 
   return {
     adminUid: admin.uid,
+    adminToken: await idTokenFor(admin.uid),
     vendorId,
     vendorToken: await idTokenFor(vendorId),
     otherVendorId,
@@ -382,6 +384,9 @@ async function sweep(title) {
   const categories = await taggedDocs("categories", "name");
   for (const doc of categories) await doc.ref.delete();
 
+  const requests = await taggedDocs("categoryRequests", "suggestedName");
+  for (const doc of requests) await doc.ref.delete();
+
   const vendors = await taggedDocs("vendors", "businessName");
   for (const doc of vendors) {
     await deleteSubcollection(doc.ref, "payouts");
@@ -415,6 +420,7 @@ async function sweep(title) {
     products.length +
     services.length +
     categories.length +
+    requests.length +
     vendors.length +
     users.length +
     staleAccounts.length +
@@ -651,8 +657,50 @@ async function serviceScenario(ctx) {
   check("უცნობი ქალაქით არ ინახება", madeUpCity.status, 400);
 }
 
+async function categoryRequestScenario(ctx) {
+  console.log("\n8. კატეგორიის მოთხოვნა");
+
+  const request = await db.collection("categoryRequests").add({
+    vendorId: ctx.vendorId,
+    vendorName: `${TAG} მაღაზია 1`,
+    kind: "product",
+    suggestedName: `${TAG} ახალი კატეგორია`,
+    parentCategoryId: ctx.parentCategoryId,
+    status: "pending",
+    createdAt: Date.now(),
+  });
+
+  const before = await unreadCount(ctx.vendorId);
+
+  const stranger = await api("/api/admin/categories/requests", {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: { requestId: request.id, status: "approved" },
+  });
+  check("ვენდორი მოთხოვნას თავად ვერ ხურავს", stranger.status, 403);
+
+  const resolved = await api("/api/admin/categories/requests", {
+    token: ctx.adminToken,
+    method: "POST",
+    body: { requestId: request.id, status: "approved" },
+  });
+  check("ადმინმა დახურა", resolved.status, 200);
+  check("სტატუსი approved", (await request.get()).data().status, "approved");
+
+  const note = await lastNotification(ctx.vendorId);
+  check("ვენდორს პასუხი შეატყობინა", note?.type, "category.resolved");
+  check("მრიცხველი გაიზარდა", await unreadCount(ctx.vendorId), before + 1);
+
+  const missing = await api("/api/admin/categories/requests", {
+    token: ctx.adminToken,
+    method: "POST",
+    body: { requestId: "not-a-request", status: "approved" },
+  });
+  check("არარსებული მოთხოვნა", missing.status, 400);
+}
+
 async function rulesScenario(ctx, productId) {
-  console.log("\n7. წესები: ჩაწერა კლიენტიდან");
+  console.log("\n9. წესები: ჩაწერა კლიენტიდან");
 
   const productStatus = await restCreate(ctx.vendorToken, "products", {
     vendorId: { stringValue: ctx.vendorId },
@@ -711,6 +759,7 @@ async function main() {
   await trustScenario(ctx);
   await updateScenario(ctx, productId);
   await serviceScenario(ctx);
+  await categoryRequestScenario(ctx);
   await rulesScenario(ctx, productId);
 
   console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);

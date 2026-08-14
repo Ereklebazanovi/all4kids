@@ -3,6 +3,8 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import { gel } from "@/lib/format";
+import { notify } from "@/lib/server/notify";
 import type { PayoutRecord, SubOrder, Vendor } from "@/types";
 
 export class PayoutError extends Error {}
@@ -181,7 +183,12 @@ export async function recordPayout(
   const vendorRef = adminDb.collection(COLLECTIONS.vendors).doc(vendorId);
   const payoutRef = vendorRef.collection(COLLECTIONS.payouts).doc();
 
-  return adminDb.runTransaction(async (tx) => {
+  /* მფლობელი ტრანზაქციიდან გამოაქვს, რომ შეტყობინებამ ვენდორის დოკუმენტი
+     მეორედ არ წაიკითხოს. ტრანზაქციამ შეიძლება რამდენჯერმე გაირბინოს, ბოლო
+     გარბენის მნიშვნელობა კი ზუსტად ის არის, რაც ჩაიწერა. */
+  let ownerUid = vendorId;
+
+  const payout = await adminDb.runTransaction(async (tx) => {
     const vendorSnap = await tx.get(vendorRef);
     if (!vendorSnap.exists) throw new PayoutError("ვენდორი ვერ მოიძებნა");
 
@@ -190,6 +197,7 @@ export async function recordPayout(
        და ბალანსსაც აკლებს. თუ ანგარიში არ ვიცით, ფული არსად გაგზავნილა და
        ჩანაწერი ტყუილი იქნებოდა. */
     const vendor = vendorSnap.data() as Vendor;
+    ownerUid = vendor.ownerUid ?? vendorId;
     if (!vendor.payout?.iban) {
       throw new PayoutError(
         "ვენდორს საბანკო ანგარიში შევსებული არ აქვს. გადარიცხვა ვერ გატარდება."
@@ -261,4 +269,32 @@ export async function recordPayout(
 
     return payout;
   });
+
+  /* შეტყობინება ტრანზაქციის შემდეგ და არა შიგნით: ფული უკვე გაგზავნილია და
+     შეტყობინების ჩავარდნამ გატარება უკან არ უნდა დააბრუნოს.
+
+     ვენდორისთვის ეს ყველაზე მნიშვნელოვანი ამბავია და დღემდე ჩუმად ხდებოდა:
+     ბალანსი უბრალოდ მცირდებოდა და მიზეზი მხოლოდ ფინანსების გვერდზე ჩანდა,
+     თუ იქ თავისით შევიდოდა. თანხა ტექსტში იწერება და აღარ იცვლება: ეს
+     ჩანაწერი კონკრეტულ გატარებას ეხება და არა მიმდინარე ბალანსს.
+
+     ვალით სრულად შთანთქმული გატარებაც იგზავნება, თორემ ვენდორი ნახავს, რომ
+     ბალანსი დაეცა, და ვერაფრით გაიგებს, სად წავიდა. */
+  const debtApplied = payout.debtApplied ?? 0;
+  await notify([
+    {
+      uid: ownerUid,
+      type: "payout.sent",
+      title: payout.amount > 0 ? "თანხა გადმოგერიცხათ" : "გატარება დავალიანებაში",
+      body:
+        payout.amount > 0
+          ? debtApplied > 0
+            ? `${gel(payout.amount)} გაიგზავნა თქვენს ანგარიშზე. ${gel(debtApplied)} დავალიანების დასაფარად ჩაითვალა.`
+            : `${gel(payout.amount)} გაიგზავნა თქვენს ანგარიშზე.`
+          : `${gel(debtApplied)} სრულად დავალიანების დასაფარად ჩაითვალა, ამიტომ გადარიცხვა არ მომხდარა.`,
+      href: "/vendor/finance",
+    },
+  ]);
+
+  return payout;
 }

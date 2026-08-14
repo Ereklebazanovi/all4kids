@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import {
   CalendarClock,
@@ -30,6 +36,20 @@ const navItems: PanelNavItem[] = [
   { href: "/vendor/finance", label: "ფინანსები", icon: Wallet },
   { href: "/vendor/profile", label: "პროფილი", icon: Store },
 ];
+
+/* მაღაზია უკვე წაკითხულია აქ და ცოცხლადაც ახლდება, ამიტომ ქვემოთ მდგარი
+   გვერდები მას კონტექსტიდან იღებენ. ცალკე წაკითხვა თითო გვერდზე იმავე
+   დოკუმენტს კიდევ ერთხელ იხდიდა. */
+const VendorContext = createContext<Vendor | null>(null);
+
+/** მიმდინარე მაღაზია. მხოლოდ `/vendor`-ის ქვეშ, სადაც ის ნამდვილად არსებობს. */
+export function useVendor(): Vendor {
+  const vendor = useContext(VendorContext);
+  if (!vendor) {
+    throw new Error("useVendor მხოლოდ ვენდორის პანელის შიგნით მუშაობს");
+  }
+  return vendor;
+}
 
 export default function VendorLayout({ children }: { children: ReactNode }) {
   const { firebaseUser, loading } = useAuth();
@@ -105,13 +125,15 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <PanelShell
-      eyebrow="ვენდორის პანელი"
-      title={vendor.businessName}
-      items={navItems}
-      accent="primary"
-    >
-      {children}
-    </PanelShell>
+    <VendorContext.Provider value={vendor}>
+      <PanelShell
+        eyebrow="ვენდორის პანელი"
+        title={vendor.businessName}
+        items={navItems}
+        accent="primary"
+      >
+        {children}
+      </PanelShell>
+    </VendorContext.Provider>
   );
 }

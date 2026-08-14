@@ -257,17 +257,33 @@ export default async function ProductPage({ params }: Props) {
                 <Truck size={16} className="text-secondary-600" />
                 მიტანა ამ მაღაზიიდან
               </p>
-              <p className="tnum text-sm text-gray-700">
-                თბილისში {gel(delivery.tbilisi)}
-                <span className="text-gray-300"> · </span>
-                {delivery.regions == null ? (
-                  <span className="font-medium text-gray-900">
-                    რეგიონებში არ მიაქვს
-                  </span>
-                ) : (
-                  <>რეგიონებში {gel(delivery.regions)}</>
-                )}
-              </p>
+              {/* თბილისზეც `null` შეიძლება იყოს: ეს ის მაღაზიაა, რომელმაც
+                  მიტანის პირობები ჯერ არ შეავსო. ასეთი ნივთი კალათაში
+                  ისედაც ჩერდება, ამიტომ აქ პირდაპირ ვწერთ და მშობელს
+                  ტყუილად არ ვატარებთ კალათამდე. */}
+              {delivery.tbilisi == null && delivery.regions == null ? (
+                <p className="text-sm font-medium text-gray-900">
+                  მაღაზიას მიტანის პირობები ჯერ არ მიუთითებია
+                </p>
+              ) : (
+                <p className="tnum text-sm text-gray-700">
+                  {delivery.tbilisi == null ? (
+                    <span className="font-medium text-gray-900">
+                      თბილისში არ მიაქვს
+                    </span>
+                  ) : (
+                    <>თბილისში {gel(delivery.tbilisi)}</>
+                  )}
+                  <span className="text-gray-300"> · </span>
+                  {delivery.regions == null ? (
+                    <span className="font-medium text-gray-900">
+                      რეგიონებში არ მიაქვს
+                    </span>
+                  ) : (
+                    <>რეგიონებში {gel(delivery.regions)}</>
+                  )}
+                </p>
+              )}
               {/* „100 ლარიდან" და არა „100.00 ₾-დან": სიმბოლოზე მიბმული
                   ბრუნვის სუფიქსი ქართულად უხერხულად იკითხება, სიტყვა კი
                   ჩვეულებრივ იბრუნება. */}

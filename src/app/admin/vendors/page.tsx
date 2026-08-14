@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Pause, Phone, RotateCcw, X } from "lucide-react";
+import { Check, MapPin, Pause, Phone, RotateCcw, X } from "lucide-react";
 import {
   approveVendor,
   getAllVendors,
@@ -160,6 +160,14 @@ export default function AdminVendorsPage() {
                     )}
                   </p>
 
+                  {/* განაცხადის დანარჩენი შიგთავსი. ადრე სიაში მხოლოდ
+                      სახელი, ნომერი და იურიდიული მონაცემები ჩანდა, ანუ
+                      სწორედ ის აკლდა, რითიც მიხვდები, ნამდვილი მაღაზიაა თუ
+                      არა: მისამართი, ვებგვერდი და სოციალური გვერდები.
+                      ბმულები დასაწკაპუნებელია, რადგან გადაწყვეტილება
+                      სწორედ იქ იხარჯება. */}
+                  <VendorLinks vendor={vendor} />
+
                   {vendor.status === "approved" && !vendor.payout?.iban && (
                     <p className="mt-1 text-xs font-medium text-sale-700">
                       საბანკო ანგარიში შევსებული არ აქვს
@@ -252,6 +260,75 @@ export default function AdminVendorsPage() {
  * განსხვავება არსებითია: ნულოვანი საკომისიო რეალური შეთანხმებაა, ხოლო
  * ცარიელი ველი იმას ნიშნავს, რომ ვენდორი ზოგად პარამეტრს მიჰყვება.
  */
+/**
+ * განაცხადის შემოწმებადი ნაწილი: სად არის, სად ჩანს და ვინ არის ონლაინ.
+ *
+ * ცალკე კომპონენტია, რადგან სიის მწკრივი ისედაც გრძელია, და მხოლოდ
+ * შევსებულ ველებს ხატავს: ცარიელი ბმულების რიგი მწკრივს ავსებდა და
+ * არაფერს ამბობდა.
+ */
+function VendorLinks({ vendor }: { vendor: Vendor }) {
+  const links: { label: string; href: string }[] = [];
+
+  if (vendor.website) {
+    links.push({
+      label: "ვებგვერდი",
+      href: vendor.website.startsWith("http")
+        ? vendor.website
+        : `https://${vendor.website}`,
+    });
+  }
+  if (vendor.contacts.instagram) {
+    const handle = vendor.contacts.instagram.replace(/^@/, "");
+    links.push({
+      label: "Instagram",
+      href: handle.includes("instagram.com")
+        ? `https://${handle.replace(/^https?:\/\//, "")}`
+        : `https://instagram.com/${handle}`,
+    });
+  }
+  if (vendor.contacts.facebook) {
+    const raw = vendor.contacts.facebook.replace(/^https?:\/\//, "");
+    links.push({
+      label: "Facebook",
+      href: raw.includes("facebook.com")
+        ? `https://${raw}`
+        : `https://facebook.com/${raw}`,
+    });
+  }
+
+  const hasAnything =
+    links.length > 0 || vendor.address || vendor.contacts.whatsapp;
+  if (!hasAnything) return null;
+
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      {vendor.address && (
+        <span className="flex items-center gap-1.5 text-gray-600">
+          <MapPin size={13} className="shrink-0 text-gray-400" />
+          {vendor.address}
+        </span>
+      )}
+      {vendor.contacts.whatsapp && (
+        <span className="tnum text-gray-600">
+          WhatsApp {vendor.contacts.whatsapp}
+        </span>
+      )}
+      {links.map((link) => (
+        <a
+          key={link.label}
+          href={link.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-secondary-700 hover:underline"
+        >
+          {link.label}
+        </a>
+      ))}
+    </div>
+  );
+}
+
 function VendorTerms({
   vendor,
   settings,

@@ -1,25 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { createProduct, type ProductInput } from "@/services/products";
-import { getVendorProfile } from "@/services/finance";
+import { useVendor } from "@/app/vendor/layout";
+import { isReadyToSell } from "@/lib/vendor-readiness";
 import ProductForm from "@/components/vendor/ProductForm";
+import ReadinessGate from "@/components/vendor/ReadinessGate";
 import { PanelHeading } from "@/components/panel/PanelShell";
-import { Skeleton } from "@/components/ui/Surface";
 
 export default function NewProductPage() {
   const router = useRouter();
   const { firebaseUser } = useAuth();
-  const [vendorName, setVendorName] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!firebaseUser) return;
-    getVendorProfile(firebaseUser.uid).then((vendor) =>
-      setVendorName(vendor?.businessName ?? "")
-    );
-  }, [firebaseUser]);
+  /* მაღაზია პანელის ჩარჩოდან მოდის და ცალკე აღარ იკითხება: ადრე ეს გვერდი
+     იმავე დოკუმენტს მეორედ ითხოვდა მხოლოდ სახელისთვის. */
+  const vendor = useVendor();
+  const ready = isReadyToSell(vendor);
 
   async function handleSubmit(input: ProductInput) {
     if (!firebaseUser) return;
@@ -33,13 +29,17 @@ export default function NewProductPage() {
         title="ახალი პროდუქტი"
         description="შენახვის შემდეგ პროდუქტი მოდერაციაზე გადავა და გამოქვეყნდება ადმინისტრატორის დადასტურებისთანავე."
       />
-      {!firebaseUser || vendorName === null ? (
-        <Skeleton className="h-72" />
-      ) : (
+
+      <ReadinessGate blocking />
+
+      {/* ფორმა საერთოდ არ იხატება, სანამ პროფილი არ შეივსება. გამორთული
+          ღილაკი აქ არ გამოდგებოდა: ვენდორი ჯერ მთელ ფორმას შეავსებდა და
+          მხოლოდ ბოლოს გაიგებდა, რომ გამოქვეყნება არ შეუძლია. */}
+      {ready && (
         <ProductForm
           submitLabel="შენახვა და მოდერაციაზე გაგზავნა"
-          vendorId={firebaseUser.uid}
-          vendorName={vendorName}
+          vendorId={vendor.id}
+          vendorName={vendor.businessName}
           onSubmit={handleSubmit}
         />
       )}

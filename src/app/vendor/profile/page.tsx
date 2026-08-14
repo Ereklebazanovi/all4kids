@@ -224,7 +224,9 @@ export default function VendorProfilePage() {
           </Card>
         </section>
 
-        <section className="flex flex-col gap-4">
+        {/* ღუზები: მზაობის შეხსენება პირდაპირ იმ ბლოკზე ჩამოიყვანს,
+            რომელიც შესავსებია, და არა გვერდის თავში. */}
+        <section id="contact" className="flex flex-col gap-4 scroll-mt-24">
           <SectionHeading title="კონტაქტი" />
 
           <Card className="grid gap-4 p-5 sm:grid-cols-2">
@@ -281,7 +283,7 @@ export default function VendorProfilePage() {
             ქუთაისში მიტანა ერთი ფასი არ არის. ორი ზონა კი ვენდორს ერთ წუთში
             შესავსებია, სამოცი ქალაქის სია კი არასდროს შეივსებოდა. */}
         <section className="flex flex-col gap-4">
-          <SectionHeading title="მიტანა" />
+          <SectionHeading title="მიტანა" id="delivery" />
 
           <Card className="flex flex-col gap-4 p-5">
             <p className="flex items-start gap-2 text-sm leading-relaxed text-gray-600">
@@ -318,9 +320,12 @@ export default function VendorProfilePage() {
               </Field>
             </div>
 
+            {/* წარწერა და მინიშნება ერთად ხსნიდნენ მხოლოდ იმას, რა მოხდება
+                ცარიელზე, თავად პირობას კი არა. ვენდორი ვერ ხვდებოდა, რას
+                ნიშნავს „ამ თანხიდან", ამიტომ ახლა მაგალითი წერია. */}
             <Field
-              label="უფასო მიტანა ამ თანხიდან, ₾"
-              hint="ცარიელი ნიშნავს, რომ ასეთი პირობა არ გაქვთ"
+              label="უფასო მიტანა ამ თანხის ზემოთ, ₾"
+              hint="მაგალითად 150: ვინც 150 ლარზე მეტს იყიდის, მიტანას აღარ გადაიხდის. ცარიელი ნიშნავს, რომ ასეთი პირობა არ გაქვთ"
             >
               <Input
                 type="number"
@@ -342,7 +347,7 @@ export default function VendorProfilePage() {
         </section>
 
         <section className="flex flex-col gap-4">
-          <SectionHeading title="ანგარიშსწორება" />
+          <SectionHeading title="ანგარიშსწორება" id="payout" />
 
           <Card className="flex flex-col gap-4 p-5">
             <p className="flex items-start gap-2 text-sm leading-relaxed text-gray-600">

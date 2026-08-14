@@ -11,17 +11,38 @@ import type { DeliveryZone } from "@/lib/regions";
    ერთ დღეს აუცილებლად დაშორდებიან.
    ========================================================================== */
 
-/** ვენდორის მიტანის პირობები, ძველ ჩანაწერებზეც მომუშავე */
+/**
+ * ვენდორის მიტანის პირობები, ძველ ჩანაწერებზეც მომუშავე.
+ *
+ * **პირობებს აღარ ვიგონებთ.** აქამდე შეუვსებელ ვენდორს პლატფორმის
+ * ნაგულისხმევი ტარიფი ეწერებოდა ორივე ზონაზე, ანუ მაღაზია, რომელმაც
+ * მიტანაზე სიტყვაც არ თქვა, ავტომატურად ჰპირდებოდა ზუგდიდში მიტანას ხუთ
+ * ლარად. კოდში ეს „უსაფრთხო არჩევანად" ეწერა, რადგან ვენდორი გაყიდვას არ
+ * კარგავდა. ბიზნესისთვის კი პირიქითაა: ვენდორს ხელში რჩება ამანათი,
+ * რომლის გაგზავნაც არ დაუპირებია, მყიდველს კი დაპირება, რომელსაც ვერავინ
+ * ასრულებს.
+ *
+ * ახლა შეუვსებელი ვენდორი არსად ზიდავს და მისი ნივთი კალათაში იმავე
+ * გზავნილს აჩვენებს, რასაც ნებისმიერი სხვა უარი. ახალი ვენდორი კი ამ
+ * მდგომარეობამდე საერთოდ არ მიდის: `readinessGaps` მას პროდუქტის
+ * გამოქვეყნებას პირობების შევსებამდე არ ანებებს.
+ */
 function termsFor(
-  vendor: Pick<Vendor, "delivery" | "deliveryFee">,
-  platformDefault: number
-): DeliveryTerms {
+  vendor: Pick<Vendor, "delivery" | "deliveryFee">
+): DeliveryTerms | null {
   if (vendor.delivery) return vendor.delivery;
 
-  /* ძველი, ერთზონიანი ვენდორი: იმავე ტარიფით ზიდავს ყველგან. ეს არჩევანი
-     უსაფრთხოა, რადგან პირობების შევსებამდე ვენდორი გაყიდვას არ კარგავს. */
-  const flat = vendor.deliveryFee ?? platformDefault;
-  return { tbilisi: flat, regions: flat, freeOver: null };
+  /* ძველი, ერთზონიანი ვენდორი: იმავე ტარიფით ზიდავს ყველგან. ეს ნამდვილი
+     არჩევანია და არა გამოგონება, რადგან `deliveryFee` ვენდორმა შეავსო. */
+  if (vendor.deliveryFee != null) {
+    const flat = vendor.deliveryFee;
+    return { tbilisi: flat, regions: flat, freeOver: null };
+  }
+
+  /* არაფერი უთქვამს. `null` აქ განზრახ განსხვავდება `tbilisi: null`-ისგან:
+     შევსებულ ფორმაში ცარიელი თბილისი ნიშნავს „ნაგულისხმევი ტარიფით",
+     შეუვსებელი ვენდორი კი საერთოდ არაფერს გვპირდება. */
+  return null;
 }
 
 /**
@@ -46,7 +67,10 @@ export function vendorDeliveryFee(
   itemsTotal: number,
   platformDefault: number
 ): number | null {
-  const terms = termsFor(vendor, platformDefault);
+  const terms = termsFor(vendor);
+  // პირობები შეუვსებელია: არსად ზიდავს, არც თბილისში
+  if (!terms) return null;
+
   const zoneFee = zone === "tbilisi" ? terms.tbilisi : terms.regions;
 
   /* რეგიონებზე `null` უარია, თბილისზე კი ნაგულისხმევი ტარიფი: თბილისში
@@ -73,13 +97,13 @@ export function vendorDeliveryFee(
 export function deliveryTermsOf(
   vendor: Pick<Vendor, "delivery" | "deliveryFee">,
   platformDefault: number
-): { tbilisi: number; regions: number | null; freeOver: number | null } {
-  const terms = termsFor(vendor, platformDefault);
+): { tbilisi: number | null; regions: number | null; freeOver: number | null } {
+  const terms = termsFor(vendor);
   return {
-    // თბილისზე უარი არ არსებობს, ანუ `null` აქ მხოლოდ ტიპისთვისაა
-    tbilisi:
-      vendorDeliveryFee(vendor, "tbilisi", 0, platformDefault) ?? platformDefault,
+    /* თბილისიც `null` შეიძლება იყოს: ეს ის მაღაზიაა, რომელმაც მიტანის
+       პირობები საერთოდ არ შეავსო. პროდუქტის გვერდი ამას ცალკე წერს. */
+    tbilisi: vendorDeliveryFee(vendor, "tbilisi", 0, platformDefault),
     regions: vendorDeliveryFee(vendor, "regions", 0, platformDefault),
-    freeOver: terms.freeOver,
+    freeOver: terms?.freeOver ?? null,
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { Check } from "lucide-react";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
@@ -164,34 +165,83 @@ export default function BecomePartnerPage() {
   if (!firebaseUser) {
     return (
       <Container size="form" className="py-16">
+        {/* `next` აუცილებელია: ამის გარეშე რეგისტრაციის შემდეგ ადამიანი
+            მთავარ გვერდზე ვარდებოდა და პარტნიორობა იქვე წყდებოდა. ორივე
+            ბმული მას ატარებს, რადგან ნაწილს ანგარიში აქვს და ნაწილს არა. */}
         <EmptyState
           title="გახდით პარტნიორი"
-          description="განაცხადის გასაგზავნად ჯერ გაიარეთ ავტორიზაცია."
-          action={<ButtonLink href="/login">შესვლა</ButtonLink>}
+          description="განაცხადი ორ ნაბიჯად ივსება: ჯერ ანგარიში, შემდეგ მაღაზიის მონაცემები. ანგარიშის შექმნისთანავე აქვე დაბრუნდებით."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <ButtonLink href="/register?next=/become-partner">
+                ანგარიშის შექმნა
+              </ButtonLink>
+              <ButtonLink
+                href="/login?next=/become-partner"
+                variant="outline"
+              >
+                შესვლა
+              </ButtonLink>
+            </div>
+          }
         />
       </Container>
     );
   }
 
+  /* გაგზავნის შემდეგ ეს სრულფასოვანი დადასტურების ეკრანია და არა ცარიელი
+     ჩარჩო შუა გვერდზე. ადრე „მოლოდინში" მდგომარეობას არც ილუსტრაცია
+     ჰქონდა და არც ღილაკი, ანუ ადამიანი, რომელმაც ახლახან შეავსო გრძელი
+     ფორმა, დიდ თეთრ გვერდზე ერთ პატარა ყუთს ხედავდა და აღარ იცოდა, რა
+     ექნა. ვადას განზრახ არ ვწერთ: დაპირება, რომელსაც ვერ შევასრულებთ,
+     უარესია, ვიდრე მისი არარსებობა. */
   if (existingStatus) {
     const message = statusMessages[existingStatus];
     return (
       <Container size="form" className="py-16">
-        <EmptyState
-          title={message.title}
-          description={message.text}
-          // ილუსტრაცია მხოლოდ დამტკიცების სიხარულზე, ლოდინსა და უარზე არა
-          art={
-            existingStatus === "approved" ? (
-              <KidArt kid={2} className="max-w-32" />
-            ) : undefined
-          }
-          action={
-            existingStatus === "approved" ? (
+        <Card className="flex flex-col items-start gap-5 p-7">
+          {existingStatus === "pending" && (
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-mint-50 text-mint-700">
+              <Check size={22} />
+            </span>
+          )}
+          {existingStatus === "approved" && (
+            <KidArt kid={2} className="max-w-28" />
+          )}
+
+          <div className="flex flex-col gap-1.5">
+            <h1 className="font-display text-2xl font-bold text-gray-900">
+              {message.title}
+            </h1>
+            <p className="text-sm leading-relaxed text-gray-600">
+              {message.text}
+            </p>
+          </div>
+
+          {existingStatus === "pending" && (
+            <div className="w-full rounded-lg border border-gray-200 bg-gray-50 p-4">
+              <p className="label-caps mb-2 text-gray-500">რა მოხდება შემდეგ</p>
+              <ol className="flex list-decimal flex-col gap-1.5 pl-4 text-sm leading-relaxed text-gray-700">
+                <li>ადმინისტრატორი გადაამოწმებს თქვენს მონაცემებს.</li>
+                <li>დადასტურებისთანავე შეტყობინებას მიიღებთ და პანელი გაიხსნება.</li>
+                <li>
+                  პანელში ჯერ მიტანის პირობებსა და საბანკო ანგარიშს შეავსებთ,
+                  შემდეგ კი პროდუქტებს ატვირთავთ.
+                </li>
+              </ol>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {existingStatus === "approved" ? (
               <ButtonLink href="/vendor">ვენდორის პანელი</ButtonLink>
-            ) : undefined
-          }
-        />
+            ) : (
+              <ButtonLink href="/products" variant="outline">
+                კატალოგის დათვალიერება
+              </ButtonLink>
+            )}
+          </div>
+        </Card>
       </Container>
     );
   }
@@ -318,26 +368,34 @@ export default function BecomePartnerPage() {
             </Field>
           </div>
 
+          {/* სამივე ველს მაგალითი აქვს. მინიშნების გარეშე ვენდორი ვერ
+              ხვდებოდა, ნომერი ჩაეწერა თუ ბმული, და ველს ცარიელს ტოვებდა. */}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="WhatsApp">
-              <Input
-                type="text"
-                value={whatsapp}
-                onChange={(event) => setWhatsapp(event.target.value)}
-              />
+            <Field
+              label="WhatsApp"
+              hint="ნომერი, რომელზეც WhatsApp გაქვთ"
+              error={
+                whatsapp.length > 0 && !isValidPhone(whatsapp)
+                  ? PHONE_ERROR
+                  : undefined
+              }
+            >
+              <PhoneInput value={whatsapp} onChange={setWhatsapp} />
             </Field>
-            <Field label="Instagram">
+            <Field label="Instagram" hint="მაგალითად @all4kids">
               <Input
                 type="text"
+                placeholder="@all4kids"
                 value={instagram}
                 onChange={(event) => setInstagram(event.target.value)}
               />
             </Field>
           </div>
 
-          <Field label="Facebook გვერდი">
+          <Field label="Facebook გვერდი" hint="მაგალითად facebook.com/all4kids">
             <Input
               type="text"
+              placeholder="facebook.com/all4kids"
               value={facebook}
               onChange={(event) => setFacebook(event.target.value)}
             />

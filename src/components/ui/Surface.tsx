@@ -133,12 +133,18 @@ export function Skeleton({ className }: { className?: string }) {
 export function SectionHeading({
   title,
   action,
+  id,
 }: {
   title: string;
   action?: ReactNode;
+  /** ღუზა, რომ სხვა ეკრანიდან პირდაპირ ამ სექციაზე ჩამოსვლა შეიძლებოდეს */
+  id?: string;
 }) {
   return (
-    <div className="flex items-end justify-between gap-4 border-b border-gray-200 pb-3">
+    <div
+      id={id}
+      className="flex items-end justify-between gap-4 border-b border-gray-200 pb-3 scroll-mt-24"
+    >
       <h2 className="font-display text-xl font-semibold text-gray-900">{title}</h2>
       {action}
     </div>

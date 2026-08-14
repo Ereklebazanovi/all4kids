@@ -57,6 +57,14 @@ const freeButNoRegions = {
   delivery: { tbilisi: null, regions: null, freeOver: 200 },
   deliveryFee: null,
 };
+/**
+ * პირობები საერთოდ არ შეუვსია.
+ *
+ * აქამდე ასეთ მაღაზიას სისტემა პლატფორმის ნაგულისხმევ ტარიფს უწერდა
+ * ორივე ზონაზე, ანუ მას ვინც მიტანაზე სიტყვაც არ თქვა, ავტომატურად
+ * ჰპირდებოდა ზუგდიდში მიტანას. ახლა არსად ზიდავს, სანამ თავად არ იტყვის.
+ */
+const unfilled = { delivery: undefined, deliveryFee: null };
 
 console.log("--- უარი ზონაზე ---");
 check(
@@ -70,6 +78,16 @@ check(
   null
 );
 check("მზეჭაბუკი, გორი", vendorDeliveryFee(mzechabuki, "regions", 120, DEFAULT), null);
+check(
+  "შეუვსებელი პირობები, თბილისი (ნაგულისხმევს აღარ ვიგონებთ)",
+  vendorDeliveryFee(unfilled, "tbilisi", 100, DEFAULT),
+  null
+);
+check(
+  "შეუვსებელი პირობები, გორი",
+  vendorDeliveryFee(unfilled, "regions", 100, DEFAULT),
+  null
+);
 
 console.log("\n--- უფასო მიტანა იქ, სადაც ზიდავს ---");
 check("ჭიაჭუა, თბილისი, 310 ლარი", vendorDeliveryFee(chiachua, "tbilisi", 310, DEFAULT), 0);

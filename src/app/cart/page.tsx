@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Minus, Plus, Store, Trash2 } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import { countVendors, itemsSubtotal, useCart } from "@/lib/cartStore";
+import { useAuth } from "@/context/AuthContext";
 import CityPicker from "@/components/CityPicker";
 import {
   loadDeliveryTerms,
@@ -43,6 +44,7 @@ function deliveryLabel(line: DeliveryLine | null): string {
 
 export default function CartPage() {
   const { items, setQuantity, remove, removeVendor, city, setCity } = useCart();
+  const { firebaseUser } = useAuth();
   const [mounted, setMounted] = useState(false);
   /* პირობებს თან ახლავს გასაღები, რომლისთვისაც ისინი წაიკითხა. ვენდორის
      დამატების შემდეგ ძველი პირობებით დათვლილი ფასი ერთი წამით ეკრანზე
@@ -148,6 +150,9 @@ export default function CartPage() {
   const subtotal = itemsSubtotal(items);
   const vendorCount = countVendors(items);
   const blocked = groups.filter((group) => group.line?.fee === null);
+  /* საკუთარ ნივთს ვენდორი ვერ იყიდის. სერვერი ამას ისედაც აჩერებს, მაგრამ
+     გადახდის წამს გაჩერება უხერხულია: აქ ის ერთი შეხედვით ჩანს. */
+  const ownGroups = groups.filter((group) => group.vendorId === firebaseUser?.uid);
 
   return (
     <Container size="narrow" className="py-10">
@@ -157,6 +162,13 @@ export default function CartPage() {
         {adjusted && (
           <Notice tone="pending">
             ზოგიერთი პროდუქტის რაოდენობა შემცირდა, რადგან მარაგი შეიცვალა.
+          </Notice>
+        )}
+
+        {ownGroups.length > 0 && (
+          <Notice tone="danger">
+            კალათაში თქვენივე მაღაზიის ნივთია. საკუთარი ნივთის ყიდვა არ
+            შეიძლება, ამოიღეთ ის და შეკვეთა გაგრძელდება.
           </Notice>
         )}
 
@@ -359,7 +371,16 @@ export default function CartPage() {
         {/* ღილაკი ითიშება და არა უბრალოდ ჩივის: გადასვლა checkout-ზე
             მხოლოდ ერთი ეკრანით შორს გადადებდა იმავე ჩიხს, ოღონდ იქ
             კალათის რედაქტირება უკვე აღარ შეიძლება. */}
-        {blocked.length > 0 ? (
+        {ownGroups.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <Button size="lg" full disabled>
+              შეკვეთის გაფორმება
+            </Button>
+            <p className="text-center text-sm leading-relaxed text-gray-600">
+              ჯერ ამოიღეთ თქვენივე მაღაზიის ნივთები.
+            </p>
+          </div>
+        ) : blocked.length > 0 ? (
           <div className="flex flex-col gap-2">
             <Button size="lg" full disabled>
               შეკვეთის გაფორმება

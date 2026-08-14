@@ -7,6 +7,7 @@ import { MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { deleteService, getVendorServices } from "@/services/services";
 import { PanelHeading } from "@/components/panel/PanelShell";
+import ReadinessGate from "@/components/vendor/ReadinessGate";
 import { ButtonLink } from "@/components/ui/Button";
 import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/Surface";
 import { ageRangeLabel } from "@/lib/taxonomy";
@@ -56,6 +57,8 @@ export default function VendorServicesPage() {
           </ButtonLink>
         }
       />
+
+      <ReadinessGate purpose="service" />
 
       {loading ? (
         <Skeleton className="h-48" />

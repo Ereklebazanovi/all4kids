@@ -6,6 +6,7 @@ import { getVendorProducts } from "@/services/products";
 import { getVendorOrders } from "@/services/orders";
 import { getVendorProfile } from "@/services/finance";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
+import ReadinessGate from "@/components/vendor/ReadinessGate";
 import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState, Skeleton } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
@@ -46,6 +47,8 @@ export default function VendorHomePage() {
         title={`მოგესალმებით${profile?.displayName ? `, ${profile.displayName}` : ""}`}
         description="აქ ტვირთავთ პროდუქტებს, ამუშავებთ შეკვეთებს და თვალს ადევნებთ ფინანსებს."
       />
+
+      <ReadinessGate />
 
       {!stats ? (
         <div className="grid gap-4 sm:grid-cols-3">

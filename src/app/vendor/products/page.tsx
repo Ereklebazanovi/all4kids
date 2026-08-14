@@ -7,6 +7,7 @@ import { Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { deleteProduct, getVendorProducts, setStock } from "@/services/products";
 import { PanelHeading } from "@/components/panel/PanelShell";
+import ReadinessGate from "@/components/vendor/ReadinessGate";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import {
   Badge,
@@ -100,6 +101,8 @@ export default function VendorProductsPage() {
           </ButtonLink>
         }
       />
+
+      <ReadinessGate />
 
       {/* შეხსენება მხოლოდ მაშინ, როცა მართლა არის მიტოვებული მარაგი.
           მუდმივი გაფრთხილება მალე უხილავი ხდება. */}

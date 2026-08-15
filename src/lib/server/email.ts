@@ -29,6 +29,25 @@ const TIMEOUT_MS = 8000;
 
 let warned = false;
 
+/**
+ * სატესტო მისამართები, რომლებზეც წერილი არ იგზავნება.
+ *
+ * ეს არ არის სისუფთავე, ეს დომენის რეპუტაციაა. e2e სკრიპტები ნამდვილ ბაზაზე
+ * მუშაობს და ყოველ გაშვებაზე ათეულობით მომხმარებელს ქმნის
+ * `e2e-...@example.com` მისამართით. ნამდვილი გასაღებით ყოველი მათგანი
+ * გაგზავნის მცდელობა და შემდეგ bounce იქნებოდა, მაღალი bounce კი ზუსტად ის
+ * მაჩვენებელია, რომლის გამოც Gmail წერილებს სპამში აგდებს ან დომენს ბლოკავს.
+ *
+ * `example.com`, `.test` და `.invalid` სტანდარტით (RFC 2606) სწორედ
+ * ტესტირებისთვისაა დაცული, ანუ ნამდვილი ადამიანი ასეთ მისამართს ვერ ატარებს.
+ */
+const TEST_DOMAINS = ["@example.com", "@example.org", "@example.net", ".test", ".invalid", ".localhost"];
+
+function isTestAddress(to: string): boolean {
+  const address = to.trim().toLowerCase();
+  return TEST_DOMAINS.some((suffix) => address.endsWith(suffix));
+}
+
 export interface EmailMessage {
   to: string;
   /** სათაური. იგივე, რაც შეტყობინების სათაური */
@@ -81,6 +100,8 @@ export async function sendEmail(message: EmailMessage): Promise<boolean> {
     }
     return false;
   }
+
+  if (isTestAddress(message.to)) return false;
 
   try {
     const response = await fetch("https://api.resend.com/emails", {

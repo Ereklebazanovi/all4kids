@@ -154,6 +154,22 @@ async function readBooking(bookingId) {
   return snap.exists ? snap.data() : null;
 }
 
+async function readVendor(vendorId) {
+  const snap = await db.collection("vendors").doc(vendorId).get();
+  return snap.exists ? snap.data() : null;
+}
+
+/** მიმდინარე თვის გასაღები, იგივე წესით, რაც `src/lib/format.ts`-ში */
+function monthKey(ms = Date.now()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tbilisi",
+    year: "numeric",
+    month: "2-digit",
+  })
+    .format(new Date(ms))
+    .slice(0, 7);
+}
+
 /** ბოლო შეტყობინების ტიპი მოცემულ მომხმარებელთან */
 async function lastNotification(uid) {
   const snap = await db
@@ -464,6 +480,12 @@ async function bookingScenario(ctx, serviceId) {
   console.log("\n3. ჯავშნის შექმნა");
 
   const before = await unreadCount(ctx.vendorId);
+  const customerBefore = await unreadCount(ctx.customerUid);
+  /* სტატისტიკა დანართის 2.4-ისთვის: ვენდორის დოკუმენტზე მრიცხველი უნდა
+     გაიზარდოს, თორემ სააბონენტოს დასაბუთება ციფრს დაკარგავს. */
+  const statsBefore = await readVendor(ctx.vendorId);
+  const month = monthKey();
+
   const created = await book(ctx.customerToken, serviceId);
   check("ჯავშანი შეიქმნა", created.status, 200);
 
@@ -477,6 +499,34 @@ async function bookingScenario(ctx, serviceId) {
   check("ვენდორს შეტყობინება მივიდა", note?.type, "booking.created");
   check("ტელეფონი ტექსტშია", note.body.includes("555000000"), true);
   check("მრიცხველი გაიზარდა", await unreadCount(ctx.vendorId), before + 1);
+
+  /* მშობელს დასტური (დანართი 2.2). ჯავშანი გადახდა არ არის, ანუ ეს
+     შეტყობინება და მასთან ერთად გასული წერილი ერთადერთი კვალია, რაც
+     მოთხოვნისგან რჩება. */
+  const customerNote = await lastNotification(ctx.customerUid);
+  check("მშობელს დასტური მივიდა", customerNote?.type, "booking.status");
+  check(
+    "სერვისის სახელი დასტურშია",
+    customerNote.body.includes(TAG),
+    true
+  );
+  check(
+    "მშობლის მრიცხველი გაიზარდა",
+    await unreadCount(ctx.customerUid),
+    customerBefore + 1
+  );
+
+  const statsAfter = await readVendor(ctx.vendorId);
+  check(
+    "ჯავშნების ჯამი გაიზარდა",
+    statsAfter.bookingsTotal,
+    (statsBefore.bookingsTotal ?? 0) + 1
+  );
+  check(
+    "მიმდინარე თვის მრიცხველი გაიზარდა",
+    statsAfter.bookingsByMonth?.[month],
+    (statsBefore.bookingsByMonth?.[month] ?? 0) + 1
+  );
 
   const noName = await book(ctx.customerToken, serviceId, { customerName: "  " });
   check("სახელის გარეშე არ გადის", noName.status, 400);

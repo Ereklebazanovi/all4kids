@@ -11,6 +11,37 @@ export function formatDate(ms: number): string {
   });
 }
 
+/* ==========================================================================
+   თვის გასაღები: „2026-08".
+
+   ჯავშნების სტატისტიკა ვენდორის დოკუმენტზე თვეების რუკად იწერება
+   (დანართი 2.4: სააბონენტოს დასაბუთება). სერვერი წერს, ადმინის პანელი
+   კითხულობს, ანუ წესი ერთი უნდა იყოს და ორივე მხარეს ხელმისაწვდომი.
+
+   თბილისის სარტყელი განზრახ არის მითითებული: სერვერი UTC-ზე დგას, ანუ
+   1 რიცხვის შუაღამისას გაგზავნილი მოთხოვნა წინა თვეში ჩაჯდებოდა. თვის
+   ბოლოს სწორედ ეს ციფრი ხდება საუბრის საგანი ვენდორთან.
+   ========================================================================== */
+const MONTH_KEY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Tbilisi",
+  year: "numeric",
+  month: "2-digit",
+});
+
+export function monthKey(ms: number = Date.now()): string {
+  // en-CA აბრუნებს „2026-08-15", თვე პირველი ორი სეგმენტია
+  return MONTH_KEY.format(new Date(ms)).slice(0, 7);
+}
+
+/** წინა თვის გასაღები. სტრიქონული არითმეტიკა, რომ სარტყელს არ შეეხოს */
+export function previousMonthKey(key: string): string {
+  const [year, month] = key.split("-").map(Number);
+  if (!year || !month) return key;
+  return month === 1
+    ? `${year - 1}-12`
+    : `${year}-${String(month - 1).padStart(2, "0")}`;
+}
+
 export function formatDateTime(ms: number): string {
   return new Date(ms).toLocaleString("ka-GE", {
     day: "2-digit",

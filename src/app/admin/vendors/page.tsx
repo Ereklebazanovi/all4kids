@@ -19,7 +19,8 @@ import {
   Notice,
   Skeleton,
 } from "@/components/ui/Surface";
-import { gel } from "@/lib/format";
+import { contactLinks } from "@/lib/contact-links";
+import { gel, monthKey, previousMonthKey } from "@/lib/format";
 import { listingSummary, listingTotal } from "@/lib/listing-count";
 import type { PlatformSettings, Vendor, VendorStatus } from "@/types";
 
@@ -185,6 +186,10 @@ export default function AdminVendorsPage() {
                   )}
 
                   {vendor.status === "approved" && (
+                    <VendorBookings vendor={vendor} />
+                  )}
+
+                  {vendor.status === "approved" && (
                     <VendorTerms vendor={vendor} settings={settings} />
                   )}
                 </div>
@@ -268,38 +273,24 @@ export default function AdminVendorsPage() {
  * არაფერს ამბობდა.
  */
 function VendorLinks({ vendor }: { vendor: Vendor }) {
-  const links: { label: string; href: string }[] = [];
-
-  if (vendor.website) {
+  /* ბმულების აგება `contact-links.ts`-შია და არა აქ: ზუსტად იგივე სია
+     სერვისის საჯარო გვერდზე ღილაკებად იხატება, და ორი ნორმალიზაცია ერთსა
+     და იმავე ველზე ერთ დღეს აუცილებლად დაშორდება. ზარის ნომერი აქ
+     გამოტოვებულია: ის მწკრივის თავში ისედაც წერია. */
+  const links = contactLinks(vendor.contacts).filter(
+    (link) => link.channel !== "phone"
+  );
+  const website = vendor.website?.trim();
+  if (website && !links.some((link) => link.channel === "website")) {
     links.push({
+      channel: "website",
       label: "ვებგვერდი",
-      href: vendor.website.startsWith("http")
-        ? vendor.website
-        : `https://${vendor.website}`,
-    });
-  }
-  if (vendor.contacts.instagram) {
-    const handle = vendor.contacts.instagram.replace(/^@/, "");
-    links.push({
-      label: "Instagram",
-      href: handle.includes("instagram.com")
-        ? `https://${handle.replace(/^https?:\/\//, "")}`
-        : `https://instagram.com/${handle}`,
-    });
-  }
-  if (vendor.contacts.facebook) {
-    const raw = vendor.contacts.facebook.replace(/^https?:\/\//, "");
-    links.push({
-      label: "Facebook",
-      href: raw.includes("facebook.com")
-        ? `https://${raw}`
-        : `https://facebook.com/${raw}`,
+      href: website.startsWith("http") ? website : `https://${website}`,
+      external: true,
     });
   }
 
-  const hasAnything =
-    links.length > 0 || vendor.address || vendor.contacts.whatsapp;
-  if (!hasAnything) return null;
+  if (links.length === 0 && !vendor.address) return null;
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -309,23 +300,48 @@ function VendorLinks({ vendor }: { vendor: Vendor }) {
           {vendor.address}
         </span>
       )}
-      {vendor.contacts.whatsapp && (
-        <span className="tnum text-gray-600">
-          WhatsApp {vendor.contacts.whatsapp}
-        </span>
-      )}
       {links.map((link) => (
         <a
-          key={link.label}
+          key={link.channel}
           href={link.href}
-          target="_blank"
-          rel="noopener noreferrer"
+          {...(link.external
+            ? { target: "_blank", rel: "noopener noreferrer" }
+            : {})}
           className="font-medium text-secondary-700 hover:underline"
         >
           {link.label}
         </a>
       ))}
     </div>
+  );
+}
+
+/**
+ * ჯავშნების სტატისტიკა (დანართი 2.4).
+ *
+ * სერვისზე თანხა ადგილზე იხდება, ანუ საკომისიო ვერ ითვლება და მონეტიზაცია
+ * სააბონენტოა. ეს ციფრი სწორედ ის არგუმენტია, რომლითაც სააბონენტოს ფასი
+ * ვენდორთან საუბარში დასაბუთდება: „ამ თვეში ამდენი მოთხოვნა მიიღეთ".
+ *
+ * ორი თვე და არა მხოლოდ მიმდინარე: თვის დასაწყისში მიმდინარე ციფრი
+ * ყოველთვის პატარაა და მარტო ის მაჩვენებელი მატყუარაა.
+ *
+ * მრიცხველი ვენდორის დოკუმენტზეა (`bookingsByMonth`), ანუ ეს ბლოკი
+ * არცერთ დამატებით წაკითხვას არ იხდის.
+ */
+function VendorBookings({ vendor }: { vendor: Vendor }) {
+  const total = vendor.bookingsTotal ?? 0;
+  if (total === 0) return null;
+
+  const current = monthKey();
+  const previous = previousMonthKey(current);
+  const months = vendor.bookingsByMonth ?? {};
+
+  return (
+    <p className="tnum mt-1 text-xs text-gray-600">
+      ჯავშნის მოთხოვნები: ამ თვეში {months[current] ?? 0}, წინა თვეში{" "}
+      {months[previous] ?? 0}, სულ {total}
+    </p>
   );
 }
 

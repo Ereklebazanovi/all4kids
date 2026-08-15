@@ -15,12 +15,14 @@ import {
   getVendorNames,
 } from "@/lib/server/catalog";
 import CloudImage from "@/components/CloudImage";
+import JsonLd from "@/components/JsonLd";
 import ProductCard from "@/components/ProductCard";
 import KidArt from "@/components/KidArt";
 import AgePicker from "@/components/AgePicker";
 import GenderPicker from "@/components/GenderPicker";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container, EmptyState } from "@/components/ui/Surface";
+import { siteJsonLd } from "@/lib/jsonld";
 import { buildCategoryTree } from "@/lib/taxonomy";
 
 /**
@@ -112,6 +114,11 @@ export default async function Home() {
 
   return (
     <>
+      {/* ვინ ვართ და როგორ გვეძებენ. მთავარ გვერდზე და არა ყველგან:
+          `Organization`-ს Google სწორედ აქ ეძებს, ხოლო ძებნის ველი
+          შედეგებში მხოლოდ საიტის ფესვს მიება. */}
+      <JsonLd data={siteJsonLd()} />
+
       {/* --- ვიტრინა ---
           ფონი თეთრია, რომ გვერდმა ამოისუნთქოს. ერთადერთი ფერადი ველი
           ბავშვის უკან დგას: დისკი ილუსტრაციაზე დიდია, ამიტომ ის ფორმად

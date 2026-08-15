@@ -28,6 +28,7 @@ export interface VendorApplicationInput {
   phone: string;
   description?: string;
   whatsapp?: string;
+  viber?: string;
   instagram?: string;
   facebook?: string;
   website?: string;
@@ -105,8 +106,15 @@ export async function createVendorApplication(
     throw new VendorApplicationError("განაცხადი უკვე გაგზავნილია");
   }
 
+  /* WhatsApp და Viber ციფრებად ინახება და არა ისე, როგორც აიკრიფა:
+     `wa.me` და `viber://` ბმულს ჰარიანი ნომერი ტეხს. */
   const contacts: VendorContacts = { phone };
-  if (clean(input.whatsapp)) contacts.whatsapp = clean(input.whatsapp);
+  if (phoneDigits(input.whatsapp ?? "")) {
+    contacts.whatsapp = phoneDigits(input.whatsapp ?? "");
+  }
+  if (phoneDigits(input.viber ?? "")) {
+    contacts.viber = phoneDigits(input.viber ?? "");
+  }
   if (clean(input.instagram)) contacts.instagram = clean(input.instagram);
   if (clean(input.facebook)) contacts.facebook = clean(input.facebook);
 

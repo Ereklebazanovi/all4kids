@@ -51,6 +51,7 @@ export default function BecomePartnerPage() {
   const [description, setDescription] = useState("");
   const [phone, setPhone] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [viber, setViber] = useState("");
   const [facebook, setFacebook] = useState("");
   const [instagram, setInstagram] = useState("");
   const [error, setError] = useState("");
@@ -130,6 +131,7 @@ export default function BecomePartnerPage() {
           phone,
           description,
           whatsapp,
+          viber,
           instagram,
           facebook,
           website,
@@ -368,8 +370,11 @@ export default function BecomePartnerPage() {
             </Field>
           </div>
 
-          {/* სამივე ველს მაგალითი აქვს. მინიშნების გარეშე ვენდორი ვერ
-              ხვდებოდა, ნომერი ჩაეწერა თუ ბმული, და ველს ცარიელს ტოვებდა. */}
+          {/* ყველა ველს მაგალითი აქვს. მინიშნების გარეშე ვენდორი ვერ
+              ხვდებოდა, ნომერი ჩაეწერა თუ ბმული, და ველს ცარიელს ტოვებდა.
+
+              ეს ოთხივე სერვისის გვერდზე სწრაფ ღილაკად იხატება, ანუ ცარიელი
+              ველი პირდაპირ დაკარგული ლიდია. */}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label="WhatsApp"
@@ -381,6 +386,15 @@ export default function BecomePartnerPage() {
               }
             >
               <PhoneInput value={whatsapp} onChange={setWhatsapp} />
+            </Field>
+            <Field
+              label="Viber"
+              hint="ნომერი, რომელზეც Viber გაქვთ"
+              error={
+                viber.length > 0 && !isValidPhone(viber) ? PHONE_ERROR : undefined
+              }
+            >
+              <PhoneInput value={viber} onChange={setViber} />
             </Field>
             <Field label="Instagram" hint="მაგალითად @all4kids">
               <Input

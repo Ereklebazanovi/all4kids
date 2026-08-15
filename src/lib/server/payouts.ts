@@ -187,6 +187,8 @@ export async function recordPayout(
      მეორედ არ წაიკითხოს. ტრანზაქციამ შეიძლება რამდენჯერმე გაირბინოს, ბოლო
      გარბენის მნიშვნელობა კი ზუსტად ის არის, რაც ჩაიწერა. */
   let ownerUid = vendorId;
+  // იმავე მიზეზით, რითაც `ownerUid`: ამონაწერს ანგარიშის ბოლო ციფრები სჭირდება
+  let iban = "";
 
   const payout = await adminDb.runTransaction(async (tx) => {
     const vendorSnap = await tx.get(vendorRef);
@@ -203,6 +205,7 @@ export async function recordPayout(
         "ვენდორს საბანკო ანგარიში შევსებული არ აქვს. გადარიცხვა ვერ გატარდება."
       );
     }
+    iban = vendor.payout.iban;
 
     // ერთი მიზნობრივი მოთხოვნა მხოლოდ ამ ვენდორის მომწიფებულ გადასარიცხებზე
     const subSnaps = await tx.get(
@@ -241,6 +244,7 @@ export async function recordPayout(
       amount,
       grossSales,
       commissionAmount,
+      orderCount: subSnaps.docs.length,
       recordedBy: adminUid,
       createdAt: now,
       ...(debtApplied > 0 ? { debtApplied } : {}),
@@ -293,8 +297,40 @@ export async function recordPayout(
             : `${gel(payout.amount)} გაიგზავნა თქვენს ანგარიშზე.`
           : `${gel(debtApplied)} სრულად დავალიანების დასაფარად ჩაითვალა, ამიტომ გადარიცხვა არ მომხდარა.`,
       href: "/vendor/finance",
+      lines: payoutStatement(payout, iban),
     },
   ]);
 
   return payout;
+}
+
+/**
+ * ამონაწერი წერილში (დანართი 2.3).
+ *
+ * ხელშეკრულება პირდაპირ ამბობს: „თანხის ჩარიცხვისას ვენდორი ავტომატურად
+ * მიიღებს **დეტალურ** ამონაწერს". ერთი ციფრი დეტალი არ არის: ვენდორმა
+ * უნდა შეძლოს ამ წერილის თავის ჟურნალთან შედარება, ანუ უნდა ხედავდეს,
+ * რამდენი შეკვეთა დაიხურა, რა იყო ბრუნვა და რამდენი დაიკავა პლატფორმამ.
+ *
+ * გატარების ნომერი ბოლო ხაზია და არა შემთხვევით: სწორედ ის არის ის
+ * იდენტიფიკატორი, რომელსაც ვენდორი წერს, როცა კითხვას სვამს.
+ */
+function payoutStatement(payout: PayoutRecord, iban: string): string[] {
+  const lines = [
+    `თარიღი: ${new Date(payout.createdAt).toLocaleDateString("ka-GE")}`,
+    `დახურული შეკვეთები: ${payout.orderCount ?? 0}`,
+    `გაყიდვები: ${gel(payout.grossSales)}`,
+    `პლატფორმის საკომისიო: ${gel(-payout.commissionAmount)}`,
+  ];
+  if (payout.debtApplied) {
+    lines.push(`დავალიანების დაფარვა: ${gel(-payout.debtApplied)}`);
+  }
+  lines.push(`გადარიცხული: ${gel(payout.amount)}`);
+  /* ანგარიშის ბოლო ოთხი ნიშანი და არა სრული IBAN: ვენდორმა უნდა ამოიცნოს,
+     რომელ ანგარიშზეა თანხა, წერილი კი ჩვეულებრივი ფოსტაა და მასში სრული
+     რეკვიზიტის წერა ზედმეტია. */
+  if (iban) lines.push(`ანგარიში: ...${iban.slice(-4)}`);
+  if (payout.note) lines.push(`დანიშნულება: ${payout.note}`);
+  lines.push(`გატარების ნომერი: ${payout.id}`);
+  return lines;
 }

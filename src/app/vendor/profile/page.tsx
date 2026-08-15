@@ -27,6 +27,7 @@ export default function VendorProfilePage() {
   const [description, setDescription] = useState("");
   const [phone, setPhone] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [viber, setViber] = useState("");
   const [instagram, setInstagram] = useState("");
   const [facebook, setFacebook] = useState("");
   const [website, setWebsite] = useState("");
@@ -58,7 +59,8 @@ export default function VendorProfilePage() {
         setDescription(found.description ?? "");
         // ძველი ჩანაწერი შეიძლება ჰარებით ან პრეფიქსით იდოს
         setPhone(phoneDigits(found.contacts?.phone ?? ""));
-        setWhatsapp(found.contacts?.whatsapp ?? "");
+        setWhatsapp(phoneDigits(found.contacts?.whatsapp ?? ""));
+        setViber(phoneDigits(found.contacts?.viber ?? ""));
         setInstagram(found.contacts?.instagram ?? "");
         setFacebook(found.contacts?.facebook ?? "");
         setWebsite(found.website ?? "");
@@ -132,7 +134,8 @@ export default function VendorProfilePage() {
         description: description.trim(),
         contacts: {
           phone: phoneDigits(phone),
-          ...(whatsapp.trim() ? { whatsapp: whatsapp.trim() } : {}),
+          ...(phoneDigits(whatsapp) ? { whatsapp: phoneDigits(whatsapp) } : {}),
+          ...(phoneDigits(viber) ? { viber: phoneDigits(viber) } : {}),
           ...(instagram.trim() ? { instagram: instagram.trim() } : {}),
           ...(facebook.trim() ? { facebook: facebook.trim() } : {}),
         },
@@ -240,23 +243,27 @@ export default function VendorProfilePage() {
             >
               <PhoneInput value={phone} onChange={setPhone} required />
             </Field>
-            <Field label="WhatsApp">
-              <Input
-                type="text"
-                value={whatsapp}
-                onChange={(event) => setWhatsapp(event.target.value)}
-              />
+            {/* ეს ოთხი ველი სერვისის გვერდზე ღილაკებად იხატება. ნომრები
+                `PhoneInput`-ით ივსება და არა თავისუფალი ტექსტით: wa.me და
+                viber ბმულს ციფრები სჭირდება და არა „555 12 34 56". */}
+            <Field label="WhatsApp" hint="ნომერი, რომელზეც WhatsApp გაქვთ">
+              <PhoneInput value={whatsapp} onChange={setWhatsapp} />
             </Field>
-            <Field label="Instagram">
+            <Field label="Viber" hint="ნომერი, რომელზეც Viber გაქვთ">
+              <PhoneInput value={viber} onChange={setViber} />
+            </Field>
+            <Field label="Instagram" hint="მაგალითად @all4kids">
               <Input
                 type="text"
+                placeholder="@all4kids"
                 value={instagram}
                 onChange={(event) => setInstagram(event.target.value)}
               />
             </Field>
-            <Field label="Facebook">
+            <Field label="Facebook" hint="მაგალითად facebook.com/all4kids">
               <Input
                 type="text"
+                placeholder="facebook.com/all4kids"
                 value={facebook}
                 onChange={(event) => setFacebook(event.target.value)}
               />

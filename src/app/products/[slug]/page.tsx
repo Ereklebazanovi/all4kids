@@ -13,6 +13,7 @@ import {
   Truck,
 } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
+import JsonLd from "@/components/JsonLd";
 import AddToCartButton from "@/components/AddToCartButton";
 import ReviewList from "@/components/reviews/ReviewList";
 import Stars from "@/components/reviews/Stars";
@@ -23,6 +24,7 @@ import {
 } from "@/lib/server/catalog";
 import { getPlatformSettings } from "@/lib/server/settings";
 import { deliveryTermsOf } from "@/lib/delivery";
+import { breadcrumbJsonLd, productJsonLd } from "@/lib/jsonld";
 import { getReviews } from "@/lib/server/reviews";
 import { Container } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
@@ -105,6 +107,23 @@ export default async function ProductPage({ params }: Props) {
 
   return (
     <Container className="py-8">
+      {/* სტრუქტურირებული მონაცემები: ზუსტად ის ფაქტები, რაც ქვემოთ ისედაც
+          წერია. გზაც იგივეა, რაც ნავიგაციაში. */}
+      <JsonLd
+        data={[
+          productJsonLd(product, vendor, own?.name),
+          breadcrumbJsonLd([
+            { name: "მთავარი", path: "/" },
+            { name: "კატალოგი", path: "/products" },
+            ...trail.map((item) => ({
+              name: item.name,
+              path: `/products?category=${item.slug}`,
+            })),
+            { name: product.name, path: `/products/${product.slug}` },
+          ]),
+        ]}
+      />
+
       {/* გზა კატეგორიის გავლით და არა პირდაპირ კატალოგში.
 
           ადრე აქ ორი რგოლი იდგა, „პროდუქტები" და ნივთის სახელი, ანუ

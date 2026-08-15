@@ -157,9 +157,17 @@ export default function VendorFinancePage() {
                     <p className="tnum font-medium text-gray-900">
                       {formatDate(payout.createdAt)}
                     </p>
+                    {/* იგივე ჩამონათვალი, რაც წერილში მიდის: ვენდორი ორივეს
+                        ერთმანეთს ადარებს და განსხვავება კითხვას ბადებს. */}
                     <p className="tnum text-xs text-gray-500">
+                      {payout.orderCount
+                        ? `${payout.orderCount} შეკვეთა, `
+                        : ""}
                       გაყიდვები {gel(payout.grossSales)}, საკომისიო{" "}
                       {gel(payout.commissionAmount)}
+                      {payout.debtApplied
+                        ? `, დავალიანება ${gel(payout.debtApplied)}`
+                        : ""}
                       {payout.note ? `, ${payout.note}` : ""}
                     </p>
                   </div>

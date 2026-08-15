@@ -1,9 +1,12 @@
 import "server-only";
 
+import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import { contactLinks } from "@/lib/contact-links";
+import { monthKey } from "@/lib/format";
 import { notify } from "@/lib/server/notify";
-import type { BookingRequest, BookingStatus, Service } from "@/types";
+import type { BookingRequest, BookingStatus, Service, Vendor } from "@/types";
 
 export class BookingError extends Error {}
 
@@ -61,6 +64,23 @@ export async function createBooking(
   };
   await ref.set({ id: ref.id, ...booking });
 
+  /* მრიცხველი იმავე მომენტში და არა ცალკე სამუშაოთი: ეს ერთადერთი ადგილია,
+     სადაც ჯავშანი ჩნდება. ცალკე `update` და არა `batch`, რადგან მისი
+     ჩავარდნა ჯავშანს არ უნდა აუქმებდეს: სტატისტიკა მოთხოვნაზე ნაკლებად
+     მნიშვნელოვანია. ვენდორის დოკუმენტი შეიძლება წაშლილი იყოს, ამიტომაც
+     კატჩი და არა შემოწმება. */
+  const month = monthKey(now);
+  const vendorRef = adminDb.collection(COLLECTIONS.vendors).doc(service.vendorId);
+  const vendorSnap = await vendorRef.get().catch(() => null);
+  const vendor = vendorSnap?.exists ? (vendorSnap.data() as Vendor) : null;
+  await vendorRef
+    .update({
+      bookingsTotal: FieldValue.increment(1),
+      [`bookingsByMonth.${month}`]: FieldValue.increment(1),
+      updatedAt: now,
+    })
+    .catch(() => {});
+
   /* ჯერ ჩაწერა, მერე შეტყობინება. შეტყობინების ჩავარდნამ მოთხოვნა უკან არ
      უნდა დააბრუნოს: ვენდორს ის პანელშიც ხვდება. */
   await notify([
@@ -70,10 +90,60 @@ export async function createBooking(
       title: "ახალი ჯავშნის მოთხოვნა",
       body: `„${service.name}": ${input.customerName}, ${input.customerPhone}`,
       href: "/vendor/bookings",
+      ...(booking.note ? { lines: [`კომენტარი: ${booking.note}`] } : {}),
+    },
+    /* მშობელს დასტური (დანართი 2.2). ჯავშანი გადახდა არ არის, ანუ საიტზე
+       მას კვალი თითქმის არ რჩება: შემდეგი ნაბიჯი ვენდორის ზარია და ის
+       შეიძლება ხვალ იყოს. წერილი სწორედ ის ერთადერთი ქაღალდია, რომელზეც
+       წერია, რას დაელოდოს და ვისგან.
+
+       შემსრულებლის კონტაქტიც შიგნითაა: მშობელს ხშირად ერთი კითხვა აქვს და
+       ლოდინის ნაცვლად თავად დარეკავს. ეს ჯავშანს არ ცვლის, ის მაინც
+       ვენდორის პანელშია. */
+    {
+      uid: customerUid,
+      type: "booking.status",
+      title: STATUS_NOTICE.new.title,
+      body: `„${service.name}": ${STATUS_NOTICE.new.body}`,
+      href: `/services/${service.slug}`,
+      lines: bookingReceipt(service, vendor, booking),
     },
   ]);
 
   return ref.id;
+}
+
+/**
+ * რა წერია მშობლის დასტურში.
+ *
+ * მხოლოდ ის, რაც ამ მოთხოვნას ეხება: რას დაჯავშნა, ვისთან, რა ნომერი
+ * დატოვა და როგორ დაუკავშირდეს თავად. ფასი „საორიენტაციო" წარწერით მოდის
+ * იმავე მიზეზით, რითაც სერვისის გვერდზე: თანხა ადგილზე თანხმდება და
+ * წერილში დაწერილი ციფრი დაპირებად აღიქმება.
+ */
+function bookingReceipt(
+  service: Service,
+  vendor: Vendor | null,
+  booking: Omit<BookingRequest, "id">
+): string[] {
+  const lines = [`სერვისი: ${service.name}`];
+  if (vendor?.businessName) lines.push(`შემსრულებელი: ${vendor.businessName}`);
+  if (service.priceInfo) {
+    lines.push(`საორიენტაციო ფასი: ${service.priceInfo}`);
+  }
+  lines.push(`თქვენი ნომერი: ${booking.customerPhone}`);
+  if (booking.note) lines.push(`კომენტარი: ${booking.note}`);
+
+  /* შემსრულებლის არხები იმავე წესით, რითაც სერვისის გვერდზე ღილაკები.
+     წერილში ბმული ზედმეტია: ნომერი ტელეფონში ისედაც აიკრიფება, სახელი კი
+     იმას ამბობს, სად ეძებოს. */
+  if (vendor) {
+    const channels = contactLinks(vendor.contacts)
+      .map((link) => (link.channel === "phone" ? `ტელეფონი ${link.label}` : link.label))
+      .join(", ");
+    if (channels) lines.push(`შემსრულებლის კონტაქტი: ${channels}`);
+  }
+  return lines;
 }
 
 /** რას ხედავს მშობელი, როცა ვენდორი სტატუსს შეცვლის */

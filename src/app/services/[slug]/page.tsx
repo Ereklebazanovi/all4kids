@@ -2,15 +2,18 @@ import { Fragment } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight, ImageOff, MapPin, Phone, Store, Users } from "lucide-react";
+import { ChevronRight, ImageOff, MapPin, Store, Users } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
+import JsonLd from "@/components/JsonLd";
 import BookingForm from "@/components/services/BookingForm";
+import ServiceContacts from "@/components/services/ServiceContacts";
 import ReviewList from "@/components/reviews/ReviewList";
 import Stars from "@/components/reviews/Stars";
 import { getServiceBySlug } from "@/lib/server/services-catalog";
 import { getVendorPublic } from "@/lib/server/catalog";
 import { getReviews } from "@/lib/server/reviews";
 import { Container } from "@/components/ui/Surface";
+import { breadcrumbJsonLd, serviceJsonLd } from "@/lib/jsonld";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import { photoTintFor } from "@/lib/photo-tint";
 
@@ -69,6 +72,17 @@ export default async function ServicePage({ params }: Props) {
 
   return (
     <Container className="py-8">
+      <JsonLd
+        data={[
+          serviceJsonLd(service, vendor),
+          breadcrumbJsonLd([
+            { name: "მთავარი", path: "/" },
+            { name: "სერვისები", path: "/services" },
+            { name: service.name, path: `/services/${service.slug}` },
+          ]),
+        ]}
+      />
+
       <nav className="mb-6 flex items-center gap-1.5 text-sm text-gray-500">
         <Link href="/services" className="hover:text-gray-800">
           სერვისები
@@ -180,28 +194,21 @@ export default async function ServicePage({ params }: Props) {
 
           {vendor && (
             <div className="flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-md bg-secondary-50 text-secondary-600">
-                    <Store size={18} />
-                  </span>
-                  <div>
-                    <p className="label-caps text-gray-500">შემსრულებელი</p>
-                    <p className="font-medium text-gray-900">
-                      {vendor.businessName}
-                    </p>
-                  </div>
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-md bg-secondary-50 text-secondary-600">
+                  <Store size={18} />
+                </span>
+                <div>
+                  <p className="label-caps text-gray-500">შემსრულებელი</p>
+                  <p className="font-medium text-gray-900">
+                    {vendor.businessName}
+                  </p>
                 </div>
-                {vendor.contacts.phone && (
-                  <a
-                    href={`tel:${vendor.contacts.phone}`}
-                    className="tnum flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-400 hover:bg-gray-50"
-                  >
-                    <Phone size={14} />
-                    {vendor.contacts.phone}
-                  </a>
-                )}
               </div>
+
+              {/* ღილაკები ცალკე რიგში და არა სახელის გვერდით: ერთი ნომერი
+                  იქ ეტეოდა, ხუთი არხი კი მწკრივს ტეხს ვიწრო ეკრანზე. */}
+              <ServiceContacts contacts={vendor.contacts} />
 
               {vendorDetails.length > 0 && (
                 <dl className="grid gap-x-6 gap-y-2 border-t border-gray-200 pt-4 text-sm sm:grid-cols-[max-content_1fr]">

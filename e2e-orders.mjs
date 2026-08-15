@@ -979,6 +979,10 @@ async function scenarioPayout({ customerToken, adminToken }) {
   });
   check("გატარება გავიდა", done.status, 200);
   check("ჟურნალში სწორი თანხა ჩაიწერა", done.data.payout?.amount, 90);
+  /* ამონაწერისთვის (დანართი 2.3): თანხის გვერდით უნდა ეწეროს, რამდენი
+     შეკვეთა დაიხურა. ვენდორი წერილს სწორედ ამ რიცხვით ადარებს თავის
+     ჟურნალს. */
+  check("დახურული შეკვეთების რიცხვი ჩაიწერა", done.data.payout?.orderCount, 1);
   check("ბალანსი დაბრუნდა ნულზე", await readVendorBalance(vendorId), 0);
 
   /* ფული გაგზავნილია და ვენდორმა ეს უნდა გაიგოს. ადრე ბალანსი უბრალოდ

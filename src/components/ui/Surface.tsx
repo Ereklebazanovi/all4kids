@@ -116,7 +116,10 @@ export function EmptyState({
   return (
     <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-gray-300 bg-white/60 px-6 py-14 text-center">
       {art}
-      <p className="font-display text-lg font-semibold text-gray-800">{title}</p>
+      {/* სათაური `h2`-ია და არა აბზაცი: ცარიელი მდგომარეობა გვერდის
+          სექციაა და ეკრანის წამკითხველი მას სწორედ სათაურით პოულობს.
+          `h1` განზრახ არა, რადგან გვერდს თავისი სათაური ისედაც აქვს. */}
+      <h2 className="font-display text-lg font-semibold text-gray-800">{title}</h2>
       {description && (
         <p className="max-w-sm text-sm text-gray-600">{description}</p>
       )}

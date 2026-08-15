@@ -136,13 +136,20 @@ export default function CartPage() {
   }
 
   if (items.length === 0) {
+    /* სათაური ცარიელ კალათაზეც რჩება. მის გარეშე გვერდს ერთადერთი
+       სათაურიც კი არ ჰქონდა: ბრაუზერით გავლისას აღმოჩნდა, რომ ცარიელი
+       კალათა `h1`-ის გარეშე იხატებოდა, ანუ ეკრანის წამკითხველისთვის და
+       ძებნისთვის ეს გვერდი უსახელო იყო. */
     return (
-      <Container size="narrow" className="py-16">
-        <EmptyState
-          title="კალათა ცარიელია"
-          description="დაათვალიერეთ პროდუქტები და დაამატეთ ის, რაც მოგეწონებათ."
-          action={<ButtonLink href="/products">პროდუქტების ნახვა</ButtonLink>}
-        />
+      <Container size="narrow" className="py-10">
+        <div className="flex flex-col gap-8">
+          <h1 className="font-display text-3xl font-bold text-gray-900">კალათა</h1>
+          <EmptyState
+            title="კალათა ცარიელია"
+            description="დაათვალიერეთ პროდუქტები და დაამატეთ ის, რაც მოგეწონებათ."
+            action={<ButtonLink href="/products">პროდუქტების ნახვა</ButtonLink>}
+          />
+        </div>
       </Container>
     );
   }

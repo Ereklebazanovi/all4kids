@@ -47,7 +47,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <Container size="form" className="py-16">
         <EmptyState
           title="წვდომა შეზღუდულია"
-          description="ეს განყოფილება მხოლოდ ადმინისტრატორისთვისაა."
+          /* ბმული შეტყობინების წერილიდანაც მოდის, ანუ აქ ადვილად ხვდება ის,
+             ვინც სხვა ანგარიშითაა შესული. ტექსტმა უნდა თქვას, რა ქნას. */
+          description="ეს განყოფილება მხოლოდ ადმინისტრატორისთვისაა. თუ ადმინისტრატორი ხართ, შედით შესაბამისი ანგარიშით."
           action={<ButtonLink href="/">მთავარ გვერდზე</ButtonLink>}
         />
       </Container>

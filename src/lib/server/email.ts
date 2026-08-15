@@ -65,6 +65,24 @@ function isTestAddress(to: string): boolean {
   return TEST_DOMAINS.some((suffix) => address.endsWith(suffix));
 }
 
+/**
+ * სატესტო შიგთავსი.
+ *
+ * მისამართის გაფილტვრა საკმარისი არ აღმოჩნდა და ეს ცოცხლად გამოჩნდა.
+ * e2e სკრიპტები სატესტო მაღაზიებსა და შეკვეთებს ქმნის, ადმინისთვის
+ * განკუთვნილი შეტყობინება კი **ყველა** ადმინთან მიდის, მათ შორის ნამდვილთან.
+ * შედეგად ნამდვილ ყუთში ცვიოდა „ახალი პროდუქტი მოდერაციაზე [e2e] მაღაზია 1".
+ * შეტყობინებას სასუფთავებელი შლის, გაგზავნილ წერილს კი ვერავინ დააბრუნებს.
+ *
+ * `[e2e]` მთელ პროექტში სატესტო მონაცემის ნიშანია: სწორედ მას ეძებს
+ * სასუფთავებელიც. ანუ ეს არ არის ცალკე შეთანხმება, არამედ იმავე ნიშნის
+ * გამოყენება იმ ერთადერთ არხზე, რომელსაც უკან დაბრუნება არ აქვს.
+ */
+function isTestContent({ subject, body, lines }: EmailMessage): boolean {
+  // ჩამონათვალიც მოწმდება: სატესტო შეკვეთის ქვითარში ნივთების სახელები დგას
+  return [subject, body, ...(lines ?? [])].some((part) => part.includes("[e2e]"));
+}
+
 export interface EmailMessage {
   to: string;
   /** სათაური. იგივე, რაც შეტყობინების სათაური */
@@ -148,6 +166,13 @@ export async function sendEmail(message: EmailMessage): Promise<boolean> {
   }
 
   if (isTestAddress(message.to)) return false;
+  /* ჟურნალში ჩანს განზრახ: „წერილი რატომ არ მოვიდა" ყველაზე ძნელი
+     გასარკვევია მაშინ, როცა სისტემა ჩუმად ტოვებს. პროდაქშენში ეს ხაზი
+     ვერასდროს გაჩნდება, რადგან იქ `[e2e]` ტექსტი არ არსებობს. */
+  if (isTestContent(message)) {
+    console.info("email skipped (test content):", message.subject);
+    return false;
+  }
 
   try {
     const response = await fetch("https://api.resend.com/emails", {

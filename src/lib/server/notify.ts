@@ -1,8 +1,10 @@
 import "server-only";
 
+import { after } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import { sendEmail } from "@/lib/server/email";
 import type { NotificationType, User } from "@/types";
 
 export interface NotifyEntry {
@@ -44,6 +46,14 @@ export async function notify(entries: NotifyEntry[]): Promise<void> {
       snaps.filter((snap) => snap.exists).map((snap) => snap.id)
     );
 
+    /* ფოსტის მისამართები იმავე წაკითხვიდან: მიმღების დოკუმენტი ისედაც
+       ხელთაა, ანუ მეორე არხი დამატებით არც ერთ წაკითხვას არ ღირს. */
+    const emails = new Map<string, string>();
+    for (const snap of snaps) {
+      const email = snap.exists ? (snap.data() as User).email?.trim() : "";
+      if (email) emails.set(snap.id, email);
+    }
+
     const batch = adminDb.batch();
     const now = Date.now();
     let written = 0;
@@ -71,6 +81,37 @@ export async function notify(entries: NotifyEntry[]): Promise<void> {
     }
 
     if (written > 0) await batch.commit();
+
+    /* ფოსტა პასუხის შემდეგ იგზავნება (`after`), რომ გადახდის ან შენახვის
+       მოთხოვნა უცხო სერვისს არ დაელოდოს. ჩაწერა უკვე დასრულებულია, ანუ
+       წერილის ჩავარდნა მხოლოდ წერილს კარგავს.
+
+       ყველა ტიპი მიდის ფოსტითაც და არა მხოლოდ ნაწილი. ორი მიზეზი: ტექსტი
+       ერთია და არჩევანი ნიშნავდა მეორე ცხრილს, რომელიც დროთა განმავლობაში
+       მოვლენების სიას ჩამორჩება, ხოლო დღევანდელი მოცულობა ისეთია, რომ
+       „ზედმეტი წერილი" პრობლემა არ არის. თუ ოდესმე გახდა, გაფილტვრის
+       ადგილი სწორედ აქაა და არა გამომძახებლებში. */
+    const posts = entries
+      .filter((entry) => known.has(entry.uid) && emails.has(entry.uid))
+      .map((entry) => ({
+        to: emails.get(entry.uid)!,
+        subject: entry.title,
+        body: entry.body,
+        href: entry.href,
+      }));
+
+    if (posts.length > 0) {
+      const send = async () => {
+        await Promise.allSettled(posts.map((post) => sendEmail(post)));
+      };
+      try {
+        after(send);
+      } catch {
+        /* `after` მოთხოვნის კონტექსტს მოითხოვს. სკრიპტიდან ან სხვა
+           არასაბრაუზერო გამოძახებიდან ის არ არსებობს, მაშინ უბრალოდ ველოდებით. */
+        await send();
+      }
+    }
   } catch (error) {
     console.error("notify failed", error);
   }

@@ -20,6 +20,7 @@ import {
   notifyModerationQueue,
   sellingVendor,
 } from "@/lib/server/listings";
+import { refreshCatalog } from "@/lib/server/cache";
 import { notify } from "@/lib/server/notify";
 import type { Category, Gender, Product } from "@/types";
 
@@ -99,6 +100,11 @@ export async function moderateProduct(
   if (action === "approve") {
     await rememberBrand(product.brand, product.parentCategoryId);
   }
+
+  /* კატალოგი მაშინვე უნდა შეიცვალოს. დამტკიცების შემდეგ ადმინი ნივთს
+     საიტზე ეძებს და თუ ის ხუთ წუთს არ ჩანს, დამტკიცება გატეხილად
+     გამოიყურება. უარყოფაზეც იგივე: ნივთი მაშინვე უნდა გაქრეს. */
+  refreshCatalog();
 
   await notify([
     {
@@ -361,6 +367,11 @@ export async function updateVendorProduct(
     // ცნობილ დაწერილობაზე მოყვანილი ბრენდი და არა ის, რაც ვენდორმა აკრიფა
     await rememberBrand(fields.brand, category.parentId);
   }
+
+  /* კატალოგი მხოლოდ მაშინ განახლდება, თუ ცვლილება მასში ჩანს: ან ნივთი
+     გამოქვეყნებულია (ახალი ფასი, ახალი მარაგი), ან სწორედ ახლა მოიხსნა.
+     მოდერაციაზე მდგარი ნივთის რედაქტირება კატალოგს არ ეხება. */
+  if (before.status === "approved") refreshCatalog();
 
   if (backToModeration) {
     await notifyModerationQueue({

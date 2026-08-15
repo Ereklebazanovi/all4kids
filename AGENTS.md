@@ -166,6 +166,17 @@ inside the catalog once a parent is selected.
   `status`, `vendorId` and every denormalized field are now written by the
   server, so the request body cannot claim them. `src/lib/listing-input.ts`
   holds the form contract both sides read.
+- **`notify()` is the only entry point, and it owns the channels.** Every event
+  writes one notification, and the recipient's channels are decided in that one
+  function: in-app always, email through Resend (`src/lib/server/email.ts`)
+  whenever `RESEND_API_KEY` is set, and SMS later in the same place. Never send
+  a message from a route handler directly, or the two channels start telling
+  different stories about the same event. Email goes out inside `after()` so a
+  slow provider cannot delay a payment or a save, it reuses the user document
+  `notify()` has already read, and a missing key is a silent no-op rather than
+  an error. Every type is emailed on purpose: choosing a subset means a second
+  table that drifts behind the event list, and today's volume makes the extra
+  mail harmless. If that changes, filter it there and nowhere else.
 - **Never read a whole collection to render a page.** Firestore bills documents
   read, not queries. Filtering must happen in the query (`where` + `limit` +
   `offset`), counts must use `count()` aggregation (one aggregation bills as one
@@ -188,9 +199,19 @@ inside the catalog once a parent is selected.
   already the cheapest query. Cache keys must name every input that changes
   the answer, because `unstable_cache` does not see closed-over variables, and
   cached values must survive JSON, so a `Map` is cached as entries and rebuilt
-  outside. Nothing calls `revalidateTag("catalog")` yet, but the hook now
-  exists: products and services are saved and moderated on the server, so
-  there is a real moment to attach it to.
+  outside.
+- **The lifetime protects the cost, `refreshCatalog()` protects the truth.**
+  Five minutes is a fine answer for data that ages on its own and a bad one for
+  something that just happened, so anything that changes what the catalog shows
+  calls `refreshCatalog()` (`src/lib/server/cache.ts`) right after the write:
+  moderation both ways, vendor suspend and restore, and an edit to an already
+  approved listing. A sale deliberately does not, because invalidating on every
+  order means no cache at all, and a sold out item lingering for five minutes is
+  the cheaper mistake: the cart and the checkout read stock from the database
+  anyway. It passes `{ expire: 0 }` and not `"max"`, because `"max"` serves the
+  stale answer once more while it refetches, and that one visitor is usually the
+  admin who just pressed approve. `updateTag` is the newer API for this and it
+  is Server Actions only, so it does not apply here.
 - **Firestore only filters fields that physically exist on the document.**
   Computed values are denormalized on write in `src/lib/server/products.ts`:
   `parentCategoryId` (so filtering a section is one equality, not an `in`),

@@ -10,6 +10,7 @@ import {
   listingTotal,
   type ListingCounts,
 } from "@/lib/listing-count";
+import { refreshCatalog } from "@/lib/server/cache";
 import { notify } from "@/lib/server/notify";
 import type {
   LegalType,
@@ -222,6 +223,10 @@ export async function approveVendor(vendorId: string): Promise<ListingCounts> {
   await batch.commit();
 
   const restored = await moveListings(vendorId, "suspended", "approved");
+  /* ერთი მაღაზიის ნივთები მთელ კატალოგში იფანტება, ანუ ქეშის ნაწილობრივი
+     განახლება არ არსებობს: ან ყველაფერი ახლდება, ან მაღაზია ხუთ წუთს
+     ნახევრად საიტზეა. */
+  if (listingTotal(restored) > 0) refreshCatalog();
 
   await notify([
     {
@@ -262,6 +267,10 @@ export async function setVendorStatus(
   await ref.update({ status, updatedAt: Date.now() });
   const hidden = await moveListings(vendorId, "approved", "suspended");
   const hiddenText = listingSummary(hidden);
+
+  /* შეჩერებული მაღაზიის ნივთი საიტზე ერთი წუთითაც არ უნდა დარჩეს: სწორედ
+     ამიტომ ჩერდება მაღაზია და მშობელი ამ დროს ყიდვას არ უნდა ახერხებდეს. */
+  if (listingTotal(hidden) > 0) refreshCatalog();
 
   /* მიზეზი ტექსტში მიდის და არა მხოლოდ პანელში: ვენდორმა უნდა იცოდეს, რა
      გამოასწოროს, თორემ იგივე განაცხადს ხელახლა გამოგზავნის. */

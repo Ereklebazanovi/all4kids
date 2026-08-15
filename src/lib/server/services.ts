@@ -19,6 +19,7 @@ import {
   notifyModerationQueue,
   sellingVendor,
 } from "@/lib/server/listings";
+import { refreshCatalog } from "@/lib/server/cache";
 import { notify } from "@/lib/server/notify";
 import type { Category, Service } from "@/types";
 
@@ -54,6 +55,9 @@ export async function moderateService(
       ? { status: "approved", updatedAt: now }
       : { status: "rejected", rejectionReason: reason!.trim(), updatedAt: now }
   );
+
+  // სერვისების კატალოგიც მაშინვე, იმავე მიზეზით რაც პროდუქტზე
+  refreshCatalog();
 
   await notify([
     {
@@ -231,6 +235,9 @@ export async function updateVendorService(
       : {}),
     updatedAt: Date.now(),
   });
+
+  // მხოლოდ მაშინ, თუ ცვლილება კატალოგში ჩანს (იხ. `products.ts`)
+  if (before.status === "approved") refreshCatalog();
 
   if (backToModeration) {
     await notifyModerationQueue({

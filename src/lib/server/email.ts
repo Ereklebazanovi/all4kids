@@ -72,6 +72,17 @@ export interface EmailMessage {
   body: string;
   /** ფარდობითი გზა საიტზე. წერილში ის აბსოლუტური ხდება */
   href?: string;
+  /** ჩამონათვალი ტექსტის ქვემოთ: შეკვეთის ნივთები და ჯამი */
+  lines?: string[];
+}
+
+/** `&`, `<` და ბრჭყალი, რომ სახელმა თეგი არ გატეხოს */
+function escape(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 /**
@@ -81,25 +92,43 @@ export interface EmailMessage {
  * აბზაცი და ერთი ბმული ყველა კლიენტში ერთნაირად იხატება, მათ შორის ტელეფონზე
  * და ბნელ თემაზე. ფერი მხოლოდ ბმულზეა, დანარჩენი ტექსტია.
  */
-function html({ subject, body, href }: EmailMessage): string {
+function html({ subject, body, href, lines }: EmailMessage): string {
   const link = href
     ? `<p style="margin:24px 0 0"><a href="${absoluteUrl(href)}" style="color:#5c24bc;font-weight:600">გახსენით საიტზე</a></p>`
     : "";
 
+  /* ჩამონათვალი ჩარჩოში: წერილში სწორედ ეს არის ის ნაწილი, რომელსაც ადამიანი
+     მოგვიანებით უბრუნდება, ანუ ის ტექსტისგან უნდა გამოირჩეოდეს. */
+  const list = lines?.length
+    ? `<div style="margin:20px 0 0;padding:14px 16px;background:#f8fafc;border-radius:8px">${lines
+        .map(
+          (line) =>
+            `<div style="padding:3px 0;font-size:14px">${escape(line)}</div>`
+        )
+        .join("")}</div>`
+    : "";
+
   return [
     `<div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.6;max-width:520px">`,
-    `<h1 style="font-size:18px;margin:0 0 12px">${subject}</h1>`,
-    `<p style="margin:0">${body}</p>`,
+    `<h1 style="font-size:18px;margin:0 0 12px">${escape(subject)}</h1>`,
+    `<p style="margin:0">${escape(body)}</p>`,
+    list,
     link,
     `<p style="margin:32px 0 0;font-size:13px;color:#64748b">all4kids.ge</p>`,
     `</div>`,
   ].join("");
 }
 
-function text({ subject, body, href }: EmailMessage): string {
-  return href
-    ? `${subject}\n\n${body}\n\n${absoluteUrl(href)}\n\nall4kids.ge`
-    : `${subject}\n\n${body}\n\nall4kids.ge`;
+function text({ subject, body, href, lines }: EmailMessage): string {
+  return [
+    subject,
+    "",
+    body,
+    ...(lines?.length ? ["", ...lines] : []),
+    ...(href ? ["", absoluteUrl(href)] : []),
+    "",
+    "all4kids.ge",
+  ].join("\n");
 }
 
 /**

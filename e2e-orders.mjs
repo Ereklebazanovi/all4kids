@@ -1277,6 +1277,16 @@ async function scenarioNotifications({
   check("წაუკითხავების მრიცხველი გაიზარდა", (await unread(vendorId)) - before, 1);
   check("წაუკითხავად იწერება", vendorNotes[0]?.read, false);
 
+  /* მყიდველსაც უნდა მისვლოდეს ქვითარი. აქამდე გადახდის შემდეგ მას არაფერი
+     მისდიოდა, ანუ სტუმარს ხელში არაფერი რჩებოდა. */
+  const paidNotes = await inbox(customerUid);
+  check("მყიდველს ქვითარი მისვლია", paidNotes[0]?.type, "order.paid");
+  check("სათაური მყიდველის ენაზეა", paidNotes[0]?.title, "შეკვეთა მიღებულია");
+  check("ბმული შეკვეთებზეა", paidNotes[0]?.href, "/orders");
+  /* ნივთების სია მხოლოდ წერილშია და ბაზაში არ იწერება: ზარის ჩამონათვალში
+     ის უადგილოა და დოკუმენტსაც ტყუილად ბერავს. */
+  check("ნივთების სია ბაზაში არ ჩაწერილა", paidNotes[0]?.lines, undefined);
+
   const vendorToken = await idTokenFor(vendorId);
   await api("/api/vendor/orders/status", {
     token: vendorToken,

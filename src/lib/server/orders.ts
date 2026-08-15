@@ -5,6 +5,7 @@ import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getPlatformSettings } from "@/lib/server/settings";
 import { vendorDeliveryFee } from "@/lib/delivery";
+import { gel } from "@/lib/format";
 import { CITIES, cityIn, zoneFor } from "@/lib/regions";
 import {
   FULFILLMENT_LABEL,
@@ -546,9 +547,14 @@ export async function applyPaymentResult(
      გროვდება. `=` და არა `push`: ტრანზაქცია შეიძლება ხელახლა გაეშვას და
      დაგროვება დუბლიკატებს მოგვცემდა. */
   let paidVendors: { vendorId: string; earnings: number }[] = [];
+  /* მყიდველის ქვითრისთვის საჭირო მონაცემი. ტრანზაქციის შიგნით ისედაც
+     იკითხება, ანუ ცალკე წაკითხვა არ სჭირდება. მასივია და არა ცალკე ცვლადი,
+     იმავე მიზეზით რაც ზემოთ: ხელახლა გაშვება არაფერს აგროვებს. */
+  let receipts: { uid: string; email: string; lines: string[] }[] = [];
 
   await adminDb.runTransaction(async (tx) => {
     paidVendors = [];
+    receipts = [];
 
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists) throw new CheckoutError("შეკვეთა ვერ მოიძებნა");
@@ -604,6 +610,33 @@ export async function applyPaymentResult(
           earnings: sub.vendorEarnings,
         });
       }
+
+      /* ქვითრის სტრიქონები: ნივთები ყველა მაღაზიიდან ერთად, ბოლოს ჯამი.
+         მყიდველისთვის შეკვეთა ერთია, თუნდაც ის სამ მაღაზიაზე იყოს
+         გაყოფილი, ამიტომ ჩამონათვალიც ერთია. */
+      const lines: string[] = [];
+      let delivery = 0;
+      for (const sub of subOrders) {
+        if (sub.status === "cancelled") continue;
+        for (const item of sub.items) {
+          lines.push(`${item.name} x${item.quantity}: ${gel(item.price * item.quantity)}`);
+        }
+        delivery += sub.deliveryFee;
+      }
+      /* მიტანა ცალკე სტრიქონია, თორემ ქვითარი არ ჯამდება: ნივთების ჯამსა და
+         გადახდილ თანხას შორის სხვაობა რჩება და მყიდველი სწორედ მას შეამჩნევს.
+         ტარიფი თითო მაღაზიაზეა, ამიტომ ერთ შეკვეთაში ის შეიძლება რამდენიმე
+         მაღაზიის ჯამი იყოს. */
+      if (delivery > 0) lines.push(`მიტანა: ${gel(delivery)}`);
+      lines.push(`სულ გადახდილი: ${gel(order.totalAmount)}`);
+
+      receipts = [
+        {
+          uid: order.customerUid,
+          email: order.customerEmail ?? "",
+          lines,
+        },
+      ];
       return;
     }
 
@@ -627,6 +660,30 @@ export async function applyPaymentResult(
       title: "ახალი შეკვეთა",
       body: `გადახდა დადასტურდა, თქვენი წილი ${earnings} ლარი. დაადასტურეთ და გააგზავნეთ.`,
       href: "/vendor/orders",
+    }))
+  );
+
+  /* მყიდველის ქვითარი.
+
+     აქამდე გადახდის შემდეგ მას არაფერი მისდიოდა. რეგისტრირებული მყიდველი
+     შეკვეთას მაინც ხედავდა `/orders`-ზე, სტუმარს კი ხელში არაფერი რჩებოდა:
+     სწორედ ის ადამიანი, ვისაც ყველაზე მეტად სჭირდება დადასტურება, ვერაფერს
+     იღებდა. მისამართი ყოველთვის გვაქვს, რადგან გადახდის ფორმა მას
+     სავალდებულოდ ითხოვს.
+
+     `email` პირდაპირ მიდის სწორედ სტუმრის გამო: მისი `users/{uid}`
+     დოკუმენტი არ არსებობს და ანგარიშიდან წაკითხვა ვერაფერს დააბრუნებდა.
+     ზარი მას არც დასჭირდება, ის ისედაც არ შედის. */
+  await notify(
+    receipts.map((paid) => ({
+      uid: paid.uid,
+      email: paid.email,
+      type: "order.paid" as const,
+      title: "შეკვეთა მიღებულია",
+      body: "გადახდა დადასტურდა. მაღაზიები შეკვეთას დაადასტურებენ და გამოგზავნიან, სტატუსს ყოველ ეტაპზე შეგატყობინებთ.",
+      lines: paid.lines,
+      // ცალკე შეკვეთის გვერდი არ არსებობს, სია კი ორივესთვის იხსნება
+      href: "/orders",
     }))
   );
 }
@@ -738,9 +795,12 @@ export async function setSubOrderStatus(
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
 
   let customerUid: string | null = null;
+  // სტუმარს ანგარიში არ აქვს, ანუ მისამართი მხოლოდ შეკვეთაშია
+  let customerEmail = "";
 
   await adminDb.runTransaction(async (tx) => {
     customerUid = null;
+    customerEmail = "";
 
     const snap = await tx.get(subRef);
     if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
@@ -776,9 +836,11 @@ export async function setSubOrderStatus(
     }
 
     const orderSnap = await tx.get(orderRef);
-    customerUid = orderSnap.exists
-      ? ((orderSnap.data() as Order).customerUid ?? null)
-      : null;
+    if (orderSnap.exists) {
+      const order = orderSnap.data() as Order;
+      customerUid = order.customerUid ?? null;
+      customerEmail = order.customerEmail ?? "";
+    }
 
     tx.update(subRef, update);
   });
@@ -796,6 +858,8 @@ export async function setSubOrderStatus(
     await notify([
       {
         uid: customerUid,
+        // სტუმარმაც უნდა გაიგოს, რომ ამანათი გზაშია
+        email: customerEmail,
         type: "order.status",
         title: said[status],
         body:

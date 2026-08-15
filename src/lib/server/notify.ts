@@ -14,6 +14,23 @@ export interface NotifyEntry {
   title: string;
   body: string;
   href?: string;
+  /**
+   * ფოსტა პირდაპირ, ანგარიშის გვერდის ავლით.
+   *
+   * სტუმრად ყიდვისას `users/{uid}` არ არსებობს, ანუ მისამართი ვერსაიდან
+   * წაიკითხება. შეკვეთაში კი ის წერია და სავალდებულოც არის. ასეთ ადამიანს
+   * წერილი **ერთადერთი** კვალია, რაც შესყიდვისგან რჩება: საიტზე შეკვეთების
+   * გვერდი მას არ აქვს.
+   */
+  email?: string;
+  /**
+   * დამატებითი სტრიქონები მხოლოდ წერილისთვის.
+   *
+   * ზარის სიაში გრძელი ჩამონათვალი უადგილოა, წერილში კი სწორედ ის არის
+   * საჭირო: მყიდველს უნდა ეწეროს, რა იყიდა. სათაური და ტექსტი ორივე არხზე
+   * ერთი და იგივე რჩება, ანუ ეს გაგრძელებაა და არა მეორე შეტყობინება.
+   */
+  lines?: string[];
 }
 
 /**
@@ -92,13 +109,16 @@ export async function notify(entries: NotifyEntry[]): Promise<void> {
        „ზედმეტი წერილი" პრობლემა არ არის. თუ ოდესმე გახდა, გაფილტვრის
        ადგილი სწორედ აქაა და არა გამომძახებლებში. */
     const posts = entries
-      .filter((entry) => known.has(entry.uid) && emails.has(entry.uid))
       .map((entry) => ({
-        to: emails.get(entry.uid)!,
+        /* პირდაპირ მითითებული მისამართი ჯობია ანგარიშისას: შეკვეთაში
+           ჩაწერილი ფოსტა სწორედ ის არის, რომელსაც ამ შესყიდვაზე ელოდება. */
+        to: entry.email?.trim() || emails.get(entry.uid) || "",
         subject: entry.title,
         body: entry.body,
         href: entry.href,
-      }));
+        lines: entry.lines,
+      }))
+      .filter((post) => post.to.length > 0);
 
     if (posts.length > 0) {
       const send = async () => {

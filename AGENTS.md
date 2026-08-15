@@ -278,6 +278,20 @@ inside the catalog once a parent is selected.
   URL break routing and look broken when shared.
 - `CldImage` is a client component. Server pages must use `@/components/CloudImage`.
 
+## What was actually agreed
+
+`docs/xelshekruleba.md` is the service contract and `docs/teqnikuri-shetavazeba.md`
+is its annex, the technical and commercial proposal. Together they define what
+"finished" means, and the annex is the one that lists the features. Read them
+before promising work or calling a stage complete: a few items in there
+(PWA install, blog with an admin editor, the FAQ chatbot, the community board)
+are part of the agreed MVP and are not built yet, while a good deal of what
+exists (server-side money, the notification chain, Georgian search) was never
+in the document at all. The deadline in the contract is the end of September
+2026 and the deliverable transfers to the client on full payment, which is why
+third-party licences matter: clause 4.3 says nothing bundled may limit that
+transfer.
+
 ## Verifying
 
 Run `npm run build` after any change: it type-checks the whole project.

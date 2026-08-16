@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Bell, Smartphone, Zap } from "lucide-react";
 import InstallGuide from "@/components/pwa/InstallGuide";
+import PushToggle from "@/components/pwa/PushToggle";
 import { Container } from "@/components/ui/Surface";
 import { SITE_URL } from "@/lib/site";
 
@@ -60,8 +61,14 @@ export default function AppPage() {
         ადგილს თითქმის არ იკავებს.
       </p>
 
-      <div className="mt-8">
+      <div className="mt-8 flex flex-col gap-4">
         <InstallGuide url={SITE_URL.replace(/^https?:\/\//, "")} />
+
+        {/* ჩამრთველი დაყენების ქვემოთ და არა ცალკე გვერდზე: ჩართვა
+            ზუსტად მაშინ არის ბუნებრივი, როცა ადამიანი აპლიკაციას ახლა
+            აწყობს. იგივე ჩამრთველი ზარის სიაშიც დგას, მათთვის, ვინც
+            ამ გვერდზე აღარ დაბრუნდება. */}
+        <PushToggle variant="card" />
       </div>
 
       <ul className="mt-10 flex flex-col gap-6 border-t border-gray-200 pt-8">

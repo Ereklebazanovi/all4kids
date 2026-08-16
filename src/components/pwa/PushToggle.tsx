@@ -1,8 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { Bell, BellOff, Loader2 } from "lucide-react";
-import { stable } from "@/components/pwa/install-state";
+import { useAuth } from "@/context/AuthContext";
+import { Button } from "@/components/ui/Button";
+import {
+  readPlatform,
+  readStandalone,
+  stable,
+  subscribeToDisplayMode,
+} from "@/components/pwa/install-state";
 import {
   PushError,
   disablePush,
@@ -29,7 +37,29 @@ import {
    მიუთითებს.
    ========================================================================== */
 
-export default function PushToggle() {
+export default function PushToggle({
+  variant = "menu",
+}: {
+  /**
+   * `menu` ზარის სიის ბოლოსთვის, `card` აპლიკაციის გვერდისთვის.
+   *
+   * ორი ადგილი განზრახ: ზარი იმას ხვდება, ვინც შეტყობინებებს ისედაც
+   * უყურებს, გვერდი კი იმას, ვინც აპლიკაციას ახლა აყენებს. სწორედ
+   * დაყენების მომენტია ის, როცა ჩართვა ყველაზე ბუნებრივია.
+   */
+  variant?: "menu" | "card";
+}) {
+  const { isSignedIn } = useAuth();
+
+  /* დაინსტალირებულია თუ არა და რომელი მოწყობილობაა: ორივე მხოლოდ
+     ბარათისთვის სჭირდება, iPhone-ის ასახსნელად. */
+  const standalone = useSyncExternalStore(
+    subscribeToDisplayMode,
+    readStandalone,
+    () => false
+  );
+  const platform = useSyncExternalStore(stable, readPlatform, () => "desktop" as const);
+
   /* ნებართვა ბრაუზერის მდგომარეობაა და რენდერზე იკითხება, ანუ მისთვის
      ეფექტი არ არის საჭირო. სერვერზე „unsupported": იქ `Notification`
      არ არსებობს და ჩამრთველიც არაფრით გამოდგება. */
@@ -92,22 +122,124 @@ export default function PushToggle() {
     }
   }, [subscribed]);
 
+  const card = variant === "card";
+
+  /* --- ბარათის საკუთარი შემთხვევები ---
+     ზარის სიაში ეს ორივე ჩუმად იმალება: იქ ადგილი ცოტაა და ახსნა
+     უადგილოა. გვერდზე კი პირიქით, ახსნის გარეშე ადამიანი ფიქრობს, რომ
+     ფუნქცია გატეხილია. */
+  if (card && !isSignedIn) {
+    return (
+      <div className="flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-5">
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-500">
+          <BellOff size={17} />
+        </span>
+        <div>
+          <p className="font-medium text-gray-900">შეტყობინებები ტელეფონზე</p>
+          <p className="mt-1 text-sm leading-relaxed text-gray-600">
+            ჩართვა ანგარიშზე შესვლის შემდეგ შეგიძლიათ: შეტყობინება
+            კონკრეტულ შეკვეთას ან ჯავშანს ეხება.
+          </p>
+          <Link
+            href="/login?next=/app"
+            className="mt-3 inline-flex text-sm font-medium text-primary-700 hover:underline"
+          >
+            შესვლა
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  /* iPhone-ზე შეტყობინებები მხოლოდ დაყენებულ აპლიკაციაში მუშაობს: Safari
+     ბრაუზერში ამ შესაძლებლობას საერთოდ არ იძლევა (iOS 16.4-იდან, მხოლოდ
+     ეკრანზე დამატებულისთვის). ამიტომ იქ `Notification` არც არსებობს და
+     ჩამრთველი უბრალოდ გაქრებოდა, ადამიანს კი ეგონებოდა, რომ რაღაც
+     გატეხილია. */
+  if (card && permission === "unsupported" && platform === "ios" && !standalone) {
+    return (
+      <div className="flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-5">
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-500">
+          <Bell size={17} />
+        </span>
+        <div>
+          <p className="font-medium text-gray-900">შეტყობინებები ტელეფონზე</p>
+          <p className="mt-1 text-sm leading-relaxed text-gray-600">
+            iPhone-ზე შეტყობინებები აპლიკაციის ეკრანზე დაყენების შემდეგ
+            ირთვება. დაამატეთ ზემოთ აღწერილი ნაბიჯებით, გახსენით ხატულადან
+            და ჩამრთველი აქვე გამოჩნდება.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (permission === "unsupported") return null;
 
   if (permission === "denied" || deniedNow) {
-    return (
+    const text =
+      "შეტყობინებები ამ ბრაუზერში დაბლოკილია. ჩართვა მისამართის ზოლში მდებარე ხატულადან შეგიძლიათ.";
+    return card ? (
+      <div className="flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-5">
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-500">
+          <BellOff size={17} />
+        </span>
+        <div>
+          <p className="font-medium text-gray-900">შეტყობინებები ტელეფონზე</p>
+          <p className="mt-1 text-sm leading-relaxed text-gray-600">{text}</p>
+        </div>
+      </div>
+    ) : (
       <div className="flex items-start gap-2.5 border-t border-gray-200 px-4 py-3">
         <BellOff size={15} className="mt-0.5 shrink-0 text-gray-400" />
-        <p className="text-xs leading-relaxed text-gray-600">
-          შეტყობინებები ამ ბრაუზერში დაბლოკილია. ჩართვა მისამართის ზოლში
-          მდებარე ხატულადან შეგიძლიათ.
-        </p>
+        <p className="text-xs leading-relaxed text-gray-600">{text}</p>
       </div>
     );
   }
 
   // ჯერ არ ვიცით: ცარიელი ადგილი ჯობია ერთწამიან არასწორ ტექსტს
   if (subscribed === null) return null;
+
+  if (card) {
+    return (
+      <div className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5">
+        <div className="flex items-start gap-3">
+          <span
+            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${
+              subscribed ? "bg-mint-50 text-mint-700" : "bg-primary-50 text-primary-600"
+            }`}
+          >
+            {subscribed ? <Bell size={17} /> : <BellOff size={17} />}
+          </span>
+          <div>
+            <p className="font-medium text-gray-900">
+              {subscribed
+                ? "შეტყობინებები ჩართულია"
+                : "შეტყობინებები ტელეფონზე"}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-gray-600">
+              {subscribed
+                ? "შეკვეთისა და ჯავშნის ამბები ამ მოწყობილობაზე მოგივათ."
+                : "შეკვეთისა და ჯავშნის ამბები მაშინვე მოგივათ, საიტზე შესვლის გარეშე."}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Button
+            size="sm"
+            variant={subscribed ? "outline" : "primary"}
+            onClick={toggle}
+            disabled={busy}
+          >
+            {busy && <Loader2 size={14} className="animate-spin" />}
+            {subscribed ? "გამორთვა" : "ჩართვა"}
+          </Button>
+          {error && <p className="text-sm text-sale-700">{error}</p>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="border-t border-gray-200 px-4 py-3">

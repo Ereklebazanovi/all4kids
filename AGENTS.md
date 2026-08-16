@@ -169,14 +169,29 @@ inside the catalog once a parent is selected.
 - **`notify()` is the only entry point, and it owns the channels.** Every event
   writes one notification, and the recipient's channels are decided in that one
   function: in-app always, email through Resend (`src/lib/server/email.ts`)
-  whenever `RESEND_API_KEY` is set, and SMS later in the same place. Never send
-  a message from a route handler directly, or the two channels start telling
-  different stories about the same event. Email goes out inside `after()` so a
-  slow provider cannot delay a payment or a save, it reuses the user document
-  `notify()` has already read, and a missing key is a silent no-op rather than
-  an error. Every type is emailed on purpose: choosing a subset means a second
-  table that drifts behind the event list, and today's volume makes the extra
-  mail harmless. If that changes, filter it there and nowhere else.
+  whenever `RESEND_API_KEY` is set, web push (`src/lib/server/push.ts`) to
+  whoever turned it on, and SMS later in the same place. Never send a message
+  from a route handler directly, or the channels start telling different
+  stories about the same event. Email and push both go out inside `after()` so
+  a slow provider cannot delay a payment or a save, email reuses the user
+  document `notify()` has already read, and a missing key is a silent no-op
+  rather than an error. Every type is emailed on purpose: choosing a subset
+  means a second table that drifts behind the event list, and today's volume
+  makes the extra mail harmless. If that changes, filter it there and nowhere
+  else.
+- **Push is opt-in per device, and a dead subscription must be deleted.** The
+  browser cancels a subscription when the permission is revoked or the app is
+  removed, and nobody tells us: the only signal is a 404 or 410 at send time,
+  so `notify()` drops the record right there. Subscriptions live in
+  `users/{uid}/pushSubscriptions`, closed to the client in `firestore.rules`,
+  and not as a field on the user document: that document is client-writable by
+  its owner and is streamed to the browser by `AuthContext`, so keys would both
+  leak into a hot path and be erasable by a careless profile save. The protocol
+  itself (RFC 8291 encryption, RFC 8292 VAPID) is hand-written in
+  `src/lib/push-protocol.mjs` with Node's own crypto, for the same reason
+  Resend was picked over an SDK, and it is plain `.mjs` so `push-check.mjs`
+  tests the real code against the standard's published vectors rather than a
+  copy of it.
 - **Never read a whole collection to render a page.** Firestore bills documents
   read, not queries. Filtering must happen in the query (`where` + `limit` +
   `offset`), counts must use `count()` aggregation (one aggregation bills as one
@@ -297,3 +312,14 @@ transfer.
 Run `npm run build` after any change: it type-checks the whole project.
 For money-related changes, write a throwaway end-to-end script that exercises the
 real API, asserts the balances, and cleans up the test data afterwards.
+
+Anything that only exists in a browser needs a browser, and `npm run build` will
+never catch it. `pwa-check.mjs` and `push-check.mjs` drive real Chrome over the
+DevTools protocol; both start and stop their own server, so they need a build
+first and a free port 3100. Two lessons are baked into them and worth keeping in
+mind when writing the next one: a check that cannot tell "the thing failed" from
+"my harness failed" is worse than no check (the offline test passed for three
+rounds against a server that was never actually stopped, and against a stale
+Chrome left on the debug port), and where a real dependency cannot be reached
+from a test machine, test against the standard's published vectors instead of
+faking the dependency.

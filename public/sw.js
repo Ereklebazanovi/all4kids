@@ -58,6 +58,65 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+/* ==========================================================================
+   ტელეფონის შეტყობინებები.
+
+   worker აქ იმიტომ არის საჭირო, რომ შეტყობინება მაშინაც უნდა მივიდეს,
+   როცა საიტი გახსნილი არ არის. ეს არის ერთადერთი კოდი, რომელიც ბრაუზერს
+   დახურული ჩანართის შემთხვევაშიც გაუშვია.
+
+   ტექსტი სერვერზე იწერება და აქ მხოლოდ იხატება: ერთი მოვლენა ერთსა და
+   იმავეს უნდა ამბობდეს ზარშიც, ფოსტაშიც და ეკრანზეც.
+   ========================================================================== */
+
+self.addEventListener("push", (event) => {
+  if (!event.data) return;
+
+  let payload;
+  try {
+    payload = event.data.json();
+  } catch {
+    return;
+  }
+  if (!payload?.title) return;
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body ?? "",
+      icon: "/icons/192",
+      badge: "/icons/192",
+      /* ერთი ტიპის შეტყობინება ერთმანეთს ანაცვლებს: სამი „ახალი შეკვეთა"
+         ერთმანეთის ქვეშ ეკრანს ავსებს, სია კი პანელში ისედაც არის. */
+      tag: payload.tag ?? "all4kids",
+      data: { href: payload.href ?? "/" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const href = event.notification.data?.href ?? "/";
+
+  /* უკვე გახსნილი ფანჯარა ჯობია ახალს: ვენდორს პანელი ხშირად ისედაც
+     უდგას, და ყოველი შეტყობინება ახალ ჩანართს რომ ხსნიდეს, ისინი
+     დღის ბოლოს ათობით იქნებოდა. */
+  event.waitUntil(
+    (async () => {
+      const clients = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      for (const client of clients) {
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        await client.focus();
+        if ("navigate" in client) await client.navigate(href);
+        return;
+      }
+      await self.clients.openWindow(href);
+    })()
+  );
+});
+
 /** ქეშირებადია მხოლოდ ჰეშიანი სტატიკა ჩვენივე დომენიდან */
 function isImmutableAsset(url) {
   return url.origin === self.location.origin && url.pathname.startsWith("/_next/static/");

@@ -8,6 +8,7 @@ import {
   getNotifications,
   markAllRead,
 } from "@/services/notifications";
+import PushToggle from "@/components/pwa/PushToggle";
 import { formatDateTime } from "@/lib/format";
 import type { AppNotification } from "@/types";
 
@@ -131,6 +132,10 @@ export default function NotificationBell() {
               })}
             </ul>
           )}
+
+          {/* ჩამრთველი სიის ბოლოშია და არა ცალკე გვერდზე: შეტყობინებებზე
+              ადამიანი ზუსტად მაშინ ფიქრობს, როცა ამ სიას ხსნის. */}
+          <PushToggle />
         </div>
       )}
     </div>

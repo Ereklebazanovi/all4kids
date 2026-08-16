@@ -2,6 +2,7 @@
 export const COLLECTIONS = {
   users: "users",
   notifications: "notifications", // subcollection: users/{uid}/notifications
+  pushSubscriptions: "pushSubscriptions", // subcollection: users/{uid}/pushSubscriptions
   vendors: "vendors",
   payouts: "payouts", // subcollection: vendors/{id}/payouts
   categories: "categories",

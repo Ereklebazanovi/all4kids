@@ -5,6 +5,11 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { sendEmail } from "@/lib/server/email";
+import { pushEnabled, sendPush } from "@/lib/server/push";
+import {
+  dropPushSubscription,
+  getPushSubscriptions,
+} from "@/lib/server/push-store";
 import type { NotificationType, User } from "@/types";
 
 export interface NotifyEntry {
@@ -120,9 +125,23 @@ export async function notify(entries: NotifyEntry[]): Promise<void> {
       }))
       .filter((post) => post.to.length > 0);
 
-    if (posts.length > 0) {
+    /* ტელეფონის შეტყობინება იმავე ადგილიდან და იმავე ტექსტით.
+
+       მესამე არხი, რომელიც ფოსტას არ ცვლის, არამედ ავსებს: ფოსტას
+       ადამიანი დღეში ერთხელ თუ ხსნის, ტელეფონის შეტყობინებას კი მაშინვე
+       ხედავს. ვენდორისთვის სწორედ ეს განსხვავებაა მნიშვნელოვანი.
+
+       მიდის მხოლოდ იმას, ვინც ნებართვა თავად დართო: გამოწერის გარეშე
+       სია ცარიელია და აქ არაფერი ხდება. ჩვენი მხრიდან არჩევანი არ არის
+       და არც უნდა იყოს, თორემ არხების ცხრილი ორად გაიყოფა. */
+    const pushable = written > 0 ? entries.filter((entry) => known.has(entry.uid)) : [];
+
+    if (posts.length > 0 || pushable.length > 0) {
       const send = async () => {
-        await Promise.allSettled(posts.map((post) => sendEmail(post)));
+        await Promise.allSettled([
+          ...posts.map((post) => sendEmail(post)),
+          ...pushable.map((entry) => pushTo(entry)),
+        ]);
       };
       try {
         after(send);
@@ -134,6 +153,45 @@ export async function notify(entries: NotifyEntry[]): Promise<void> {
     }
   } catch (error) {
     console.error("notify failed", error);
+  }
+}
+
+/**
+ * ერთი მიმღების ყველა მოწყობილობა.
+ *
+ * ცალკე ფუნქციაა, რომ `notify()` არ გაიბეროს, და გამოწერების წაკითხვა
+ * `after()`-ის შიგნით ხდება: ეს დამატებითი მოთხოვნაა Firestore-ზე და
+ * გადახდის ან შენახვის პასუხს არ უნდა აყოვნებდეს.
+ *
+ * მკვდარი ჩანაწერი იქვე იშლება. სხვა შესაძლებლობა არ არსებობს: გამოწერის
+ * გაუქმებაზე ჩვენ არავინ გვატყობინებს, ვიგებთ მხოლოდ იმ წამს, როცა
+ * გაგზავნა 410-ით ბრუნდება.
+ */
+async function pushTo(entry: NotifyEntry): Promise<void> {
+  if (!pushEnabled()) return;
+
+  const subscriptions = await getPushSubscriptions(entry.uid);
+  if (subscriptions.length === 0) return;
+
+  const payload = {
+    title: entry.title,
+    body: entry.body,
+    href: entry.href,
+    /* ერთი ტიპის შეტყობინება ერთმანეთს ანაცვლებს: სამი „ახალი შეკვეთა"
+       ერთმანეთის ქვეშ ეკრანს ავსებს და ვენდორს პანელში მაინც სია
+       ხვდება. */
+    tag: entry.type,
+  };
+
+  const results = await Promise.all(
+    subscriptions.map(async (subscription) => ({
+      id: subscription.id,
+      result: await sendPush(subscription, payload),
+    }))
+  );
+
+  for (const { id, result } of results) {
+    if (result === "gone") await dropPushSubscription(entry.uid, id);
   }
 }
 

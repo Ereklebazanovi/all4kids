@@ -10,6 +10,7 @@ import { useAuth } from "@/context/AuthContext";
 import { authErrorMessage, saveGuestAccount } from "@/services/auth";
 import { getOrderParts, type CustomerOrderPart } from "@/services/orders";
 import KidArt from "@/components/KidArt";
+import PushAsk from "@/components/pwa/PushAsk";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Card, Container, Notice, Skeleton } from "@/components/ui/Surface";
@@ -77,6 +78,17 @@ export default function OrderResultPage({
             იგივე თხოვნა მას უბრალოდ აბრკოლებდა. */}
         {paid && isGuest && order && (
           <SaveAccountCard email={order.customerEmail} name={order.customerName} />
+        )}
+
+        {/* შეტყობინებების თხოვნა იმავე ლოგიკით, რითიც ანგარიშის შეთავაზება
+            ზემოთ: ყიდვის შემდეგ შემდეგი კითხვა ყოველთვის „როდის მოვა" არის,
+            ანუ პასუხი სწორედ ის არის, რასაც ვთავაზობთ. სტუმარს არ ჩნდება,
+            რადგან შეტყობინება ანგარიშს მიბმული. */}
+        {paid && (
+          <PushAsk
+            className="w-full text-left"
+            reason="შეკვეთის სტატუსის შეცვლისას, გაგზავნიდან ჩაბარებამდე, მაშინვე გაცნობებთ."
+          />
         )}
 
         {order && (

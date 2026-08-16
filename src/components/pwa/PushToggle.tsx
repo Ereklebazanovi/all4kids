@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Bell, BellOff, Loader2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -11,13 +11,7 @@ import {
   stable,
   subscribeToDisplayMode,
 } from "@/components/pwa/install-state";
-import {
-  PushError,
-  disablePush,
-  enablePush,
-  pushPermission,
-  pushSubscribed,
-} from "@/services/push";
+import { usePush } from "@/components/pwa/use-push";
 
 /* ==========================================================================
    ტელეფონის შეტყობინებების ჩამრთველი.
@@ -60,67 +54,14 @@ export default function PushToggle({
   );
   const platform = useSyncExternalStore(stable, readPlatform, () => "desktop" as const);
 
-  /* ნებართვა ბრაუზერის მდგომარეობაა და რენდერზე იკითხება, ანუ მისთვის
-     ეფექტი არ არის საჭირო. სერვერზე „unsupported": იქ `Notification`
-     არ არსებობს და ჩამრთველიც არაფრით გამოდგება. */
-  const permission = useSyncExternalStore(
-    stable,
-    pushPermission,
-    () => "unsupported" as const
+  /* მდგომარეობა საერთო ჰუკიდან: იმავეს კონტექსტური თხოვნაც (`PushAsk`)
+     ითხოვს, და ორი ასლი ერთ დღეს აუცილებლად დაშორდებოდა. */
+  const { supported, blocked, subscribed, busy, error, enable, disable } = usePush();
+
+  const toggle = useCallback(
+    () => (subscribed ? disable() : enable()),
+    [subscribed, disable, enable]
   );
-
-  /* გამოწერა კი მხოლოდ დაპირებით მოდის, ამიტომ ის ეფექტშია. `null`
-     ნიშნავს „ჯერ არ ვიცით" და არა „გამორთულია": სხვა შემთხვევაში სია
-     ერთი წამით არასწორ ტექსტს აჩვენებდა. */
-  const [subscribed, setSubscribed] = useState<boolean | null>(null);
-  const [deniedNow, setDeniedNow] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (permission !== "granted" && permission !== "default") return;
-
-    /* `alive` იმიტომ, რომ სია დახურვადია: პასუხის მოსვლამდე კომპონენტი
-       შეიძლება უკვე აღარ იყოს ეკრანზე. */
-    let alive = true;
-    pushSubscribed()
-      .then((value) => {
-        if (alive) setSubscribed(value);
-      })
-      .catch(() => {
-        if (alive) setSubscribed(false);
-      });
-
-    return () => {
-      alive = false;
-    };
-  }, [permission]);
-
-  const toggle = useCallback(async () => {
-    setBusy(true);
-    setError("");
-    try {
-      if (subscribed) {
-        await disablePush();
-        setSubscribed(false);
-      } else {
-        await enablePush();
-        setSubscribed(true);
-      }
-    } catch (caught) {
-      if (caught instanceof PushError) {
-        setError(caught.message);
-        /* ნებართვის უარყოფა ცალკე მდგომარეობაა და არა უბრალოდ შეცდომა:
-           ღილაკის ხელახლა ჩვენება იმის დაპირება იქნებოდა, რასაც ბრაუზერი
-           აღარ უშვებს. */
-        if (pushPermission() === "denied") setDeniedNow(true);
-      } else {
-        setError("ვერ მოხერხდა. სცადეთ ხელახლა.");
-      }
-    } finally {
-      setBusy(false);
-    }
-  }, [subscribed]);
 
   const card = variant === "card";
 
@@ -156,7 +97,7 @@ export default function PushToggle({
      ეკრანზე დამატებულისთვის). ამიტომ იქ `Notification` არც არსებობს და
      ჩამრთველი უბრალოდ გაქრებოდა, ადამიანს კი ეგონებოდა, რომ რაღაც
      გატეხილია. */
-  if (card && permission === "unsupported" && platform === "ios" && !standalone) {
+  if (card && !supported && platform === "ios" && !standalone) {
     return (
       <div className="flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-5">
         <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-500">
@@ -174,9 +115,9 @@ export default function PushToggle({
     );
   }
 
-  if (permission === "unsupported") return null;
+  if (!supported) return null;
 
-  if (permission === "denied" || deniedNow) {
+  if (blocked) {
     const text =
       "შეტყობინებები ამ ბრაუზერში დაბლოკილია. ჩართვა მისამართის ზოლში მდებარე ხატულადან შეგიძლიათ.";
     return card ? (

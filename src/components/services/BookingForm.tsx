@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarCheck, Check } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import PushAsk from "@/components/pwa/PushAsk";
 import { requestBooking } from "@/services/bookings";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
@@ -90,6 +91,13 @@ export default function BookingForm({
           შემსრულებელმა თქვენი კონტაქტი მიიღო და დაგიკავშირდებათ. თანხას
           მასთან შეთანხმებით, ადგილზე გადაიხდით.
         </p>
+
+        {/* ჯავშნის შემდეგ ადამიანი პასუხს ელოდება და სწორედ ეს ლოდინია
+            ის მომენტი, როცა შეტყობინებას აზრი აქვს. */}
+        <PushAsk
+          className="mt-2"
+          reason="როგორც კი შემსრულებელი მოთხოვნას უპასუხებს, მაშინვე გაცნობებთ."
+        />
       </div>
     );
   }

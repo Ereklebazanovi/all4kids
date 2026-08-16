@@ -7,6 +7,7 @@ import { getVendorOrders } from "@/services/orders";
 import { getVendorProfile } from "@/services/finance";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import ReadinessGate from "@/components/vendor/ReadinessGate";
+import PushAsk from "@/components/pwa/PushAsk";
 import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState, Skeleton } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
@@ -49,6 +50,13 @@ export default function VendorHomePage() {
       />
 
       <ReadinessGate />
+
+      {/* ვენდორისთვის ეს ყველაზე ღირებული არხია: ახალი შეკვეთის ან
+          ჯავშნის დაგვიანებით გაგება პირდაპირ დაკარგული გაყიდვაა. ფოსტა
+          მიდის, მაგრამ ფოსტას დღეში ერთხელ თუ ხსნიან. */}
+      <div className="mb-6">
+        <PushAsk reason="ახალი შეკვეთა და ჯავშნის მოთხოვნა მაშინვე გაიგეთ, პანელის გახსნის გარეშე." />
+      </div>
 
       {!stats ? (
         <div className="grid gap-4 sm:grid-cols-3">

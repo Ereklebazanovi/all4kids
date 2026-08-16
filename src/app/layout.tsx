@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { Geist_Mono, Noto_Sans_Georgian, Noto_Serif_Georgian } from "next/font/google";
 import "./globals.css";
@@ -6,6 +6,8 @@ import { AuthProvider } from "@/context/AuthContext";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ScrollToTop from "@/components/ScrollToTop";
+import InstallPrompt from "@/components/pwa/InstallPrompt";
+import ServiceWorker from "@/components/pwa/ServiceWorker";
 import { IS_INDEXABLE, SITE_URL } from "@/lib/site";
 
 const notoSansGe = Noto_Sans_Georgian({
@@ -64,6 +66,33 @@ export const metadata: Metadata = {
      ინდექსში მოხვედრას. სხვა საიტიდან მოსული ბმული პირველს გვერდს უვლის,
      Google-მა შეიძლება გვერდი საერთოდ არ წაიკითხოს და მაინც აჩვენოს. */
   ...(IS_INDEXABLE ? {} : { robots: { index: false, follow: false } }),
+
+  /* --- დაინსტალირებული აპლიკაცია (ხელშეკრულება 1.1, დანართი 2.1) ---
+
+     მანიფესტს Next თავად აბამს (`app/manifest.ts`), მაგრამ iOS მას
+     ნაწილობრივ კითხულობს: სათაურსა და სტატუს-ზოლის რეჟიმს სწორედ ამ
+     ორი მეტა-თეგიდან იღებს. მათ გარეშე iPhone-ზე დაყენებულ აპლიკაციას
+     ხატულის ქვეშ მთელი გვერდის სათაური ეწერება. */
+  applicationName: "all4kids",
+  appleWebApp: {
+    capable: true,
+    title: "all4kids",
+    /* `default` და არა `black-translucent`: გამჭვირვალე ზოლის დროს
+       შიგთავსი მის ქვეშ ეშვება და ჰედერი ნაწილობრივ იმალება. */
+    statusBarStyle: "default",
+  },
+};
+
+/**
+ * ბრაუზერის ინტერფეისის ფერი.
+ *
+ * `viewport`-ში და არა `metadata`-ში: Next-ის ახალ ვერსიაში `themeColor`
+ * მეტამონაცემებიდან ამოღებულია და იქ დატოვება გაფრთხილებას იძლევა.
+ * თეთრია, რადგან ჰედერიც თეთრია: სხვა ფერი ტელეფონზე აპლიკაციის თავზე
+ * უცხო ზოლს დახატავდა.
+ */
+export const viewport: Viewport = {
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({
@@ -94,6 +123,11 @@ export default function RootLayout({
           <Header />
           <main className="min-w-0 flex-1">{children}</main>
           <Footer />
+          {/* ორივე ინტერფეისს არაფერს უმატებს, სანამ საჭირო არ გახდება:
+              worker რეგისტრაციაა ხატვის გარეშე, ბანერი კი მხოლოდ მაშინ
+              ჩნდება, როცა ბრაუზერმა ინსტალაცია შემოგვთავაზა. */}
+          <ServiceWorker />
+          <InstallPrompt />
         </AuthProvider>
       </body>
     </html>

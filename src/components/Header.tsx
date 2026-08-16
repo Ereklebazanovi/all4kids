@@ -21,6 +21,7 @@ import NotificationBell from "@/components/NotificationBell";
 import CatalogMenu from "@/components/CatalogMenu";
 import SearchBar from "@/components/SearchBar";
 import Logo from "@/components/Logo";
+import InstallLink from "@/components/pwa/InstallLink";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Surface";
 
@@ -78,12 +79,22 @@ export default function Header() {
               </span>
             </div>
 
-            <Link
-              href="/become-partner"
-              className="font-medium text-accent-300 transition-colors hover:text-accent-200"
-            >
-              გაყიდეთ all4kids-ზე
-            </Link>
+            <div className="flex items-center gap-5">
+              {/* აპლიკაციის შესასვლელი ზედა ზოლში და არა მთავარ ნავიგაციაში:
+                  ის ყველა გვერდზე ჩანს, მაგრამ ყიდვის გზას არ ეჯიბრება.
+                  დაინსტალირებულ აპლიკაციაში თავისით ქრება. */}
+              <InstallLink
+                withIcon
+                className="hidden items-center gap-1.5 transition-colors hover:text-white sm:flex"
+              />
+
+              <Link
+                href="/become-partner"
+                className="font-medium text-accent-300 transition-colors hover:text-accent-200"
+              >
+                გაყიდეთ all4kids-ზე
+              </Link>
+            </div>
           </div>
         </Container>
       </div>
@@ -231,6 +242,16 @@ export default function Header() {
               >
                 {panel ? panel.label : "გახდით პარტნიორი"}
               </Link>
+
+              {/* მობილურ მენიუში ზედა ზოლის ბმული დამალულია, აპლიკაცია კი
+                  სწორედ ტელეფონზეა საჭირო. */}
+              <InstallLink
+                withIcon
+                iconSize={16}
+                className="flex items-center gap-2 rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
+              >
+                აპლიკაციის დაყენება
+              </InstallLink>
 
               <div className="my-2 border-t border-gray-200" />
 

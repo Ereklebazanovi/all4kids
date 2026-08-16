@@ -349,6 +349,58 @@ try {
     back.text.includes("ინტერნეტთან კავშირი არ არის"),
     false
   );
+
+  /* --- 6. დაყენების გვერდი მოწყობილობის მიხედვით ---
+
+     Chrome-ის მისამართის ზოლში მდგარი ხატულა პრაქტიკულად უხილავია,
+     ამიტომ `/app` არის ის ადგილი, სადაც ადამიანი რჩევას ეძებს. აქ ერთი
+     ტექსტი ყველასთვის არასწორია: iPhone-ზე ღილაკი არ არსებობს, ხოლო
+     Instagram-ის შიდა ბრაუზერში დაყენება საერთოდ შეუძლებელია.
+
+     რას **ვერ** ამოწმებს ეს ნაწილი და რატომ: Chrome-ს ჩვენი მანიფესტი
+     ვალიდურად მიაჩნია და ინსტალაციას სთავაზობს headless რეჟიმშიც კი, ანუ
+     ღილაკიანი განშტოება ყოველთვის იმარჯვებს. iOS-ის და Android-ის ხელით
+     ინსტრუქციები მხოლოდ იმ ბრაუზერებში ჩნდება, რომლებიც ასეთ შეთავაზებას
+     არ იძლევიან, და მათ Chrome-ით ვერ გავიმეორებთ. ამიტომ აქ ორი რამ
+     მოწმდება: რომ ღილაკი მართლა ჩნდება, როცა ბრაუზერი ამის საშუალებას
+     იძლევა, და რომ შიდა ბრაუზერი ამ ღილაკზე მაღლა დგას. სწორედ ეს რიგი
+     არის ის ადგილი, სადაც შეცდომა რეალურად დაჯდებოდა: iPhone-ის
+     Instagram-ს ორივე ნიშანი აქვს ერთდროულად. */
+  console.log("\n6. დაყენების გვერდი მოწყობილობების მიხედვით");
+
+  const agents = [
+    {
+      label: "iPhone Safari",
+      ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
+      expect: "ერთი შეხებით",
+    },
+    {
+      label: "Android Chrome",
+      ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
+      expect: "ერთი შეხებით",
+    },
+    {
+      label: "კომპიუტერი",
+      ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+      expect: "ერთი შეხებით",
+    },
+    {
+      /* ყველაზე მნიშვნელოვანი: ამ სააგენტოს „iPhone"-იც აწერია და
+         „Instagram"-იც. თუ რიგი აირევა, მომხმარებელი ისეთ ინსტრუქციას
+         წაიკითხავს, რომლის შესრულებაც შიდა ბრაუზერში შეუძლებელია. */
+      label: "iPhone-ის Instagram",
+      ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 302.0.0.23.113",
+      expect: "ჩვეულებრივ ბრაუზერში",
+    },
+  ];
+
+  for (const agent of agents) {
+    await send(ws, "Emulation.setUserAgentOverride", { userAgent: agent.ua });
+    await goto(ws, "/app");
+    const state = await pageState(ws);
+    check(`${agent.label}: სწორი ინსტრუქცია`, state.text.includes(agent.expect), true);
+  }
+  await send(ws, "Emulation.setUserAgentOverride", { userAgent: "" });
 } finally {
   if (ws) ws.close();
   if (chrome) chrome.kill();

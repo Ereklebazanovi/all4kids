@@ -201,9 +201,14 @@ async function setup() {
     updatedAt: stamp,
   });
 
+  const adminToken = await idTokenFor(admin.uid);
+  /* გასუფთავებას ეს ტოკენი სჭირდება, რომ წაშლა API-ს გაიაროს და ბლოგის
+     ქეში განახლდეს. იხ. `sweep`. */
+  sweepToken = adminToken;
+
   return {
     adminUid: admin.uid,
-    adminToken: await idTokenFor(admin.uid),
+    adminToken,
     customerToken: await idTokenFor(customer.uid),
   };
 }
@@ -532,12 +537,43 @@ async function listScenario(slug) {
 
 /* ---------- გასუფთავება ---------- */
 
+/**
+ * ბოლო ადმინის ტოკენი, გასუფთავებისთვის.
+ *
+ * `setup()` ავსებს. მისი გარეშე გასუფთავება ბაზას პირდაპირ მიმართავს, რაც
+ * ორფანებისთვის აუცილებელია (ჩავარდნილმა გაშვებამ შეიძლება ტოკენამდე ვერც
+ * მიაღწიოს), მაგრამ ჩვეულებრივ გზად არ გამოდგება. იხ. `sweep`.
+ */
+let sweepToken = null;
+
 async function sweep(label) {
   let removed = 0;
 
   const posts = await db.collection("blogPosts").limit(200).get();
   for (const doc of posts.docs) {
     if (!String(doc.data().title ?? "").includes(TAG)) continue;
+
+    /* წაშლა API-ით და არა პირდაპირ ბაზიდან.
+
+       ეს არ არის სისუფთავის საკითხი, ეს ნამდვილი ხარვეზი იყო: Admin SDK
+       დოკუმენტს შლის, მაგრამ `refreshBlog()` არ ეშვება, ანუ ბლოგის ქეში
+       წაშლილ სტატიას კიდევ ხუთი წუთი აჩვენებდა. სია სატესტო სათაურს
+       აჩვენებდა, დაწკაპუნება კი 404-ს აბრუნებდა. სწორედ ამ ნაგავს წააწყდა
+       დამკვეთი პირველივე გამოყენებაზე.
+
+       დამატებით ეს ნამდვილ წაშლის გზასაც ამოწმებს, და არა მხოლოდ ბაზას. */
+    if (sweepToken) {
+      const { status } = await api("/api/admin/blog", {
+        token: sweepToken,
+        method: "DELETE",
+        body: { id: doc.id },
+      }).catch(() => ({ status: 0 }));
+      if (status === 200) {
+        removed += 1;
+        continue;
+      }
+    }
+
     await doc.ref.delete();
     removed += 1;
   }

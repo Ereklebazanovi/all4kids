@@ -123,7 +123,7 @@ export default function BlogPostForm({ post }: Props) {
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             maxLength={TITLE_MAX}
-            placeholder="მაგალითად, როგორ ავირჩიოთ ველოსიპედი ხუთი წლის ბავშვს"
+            placeholder="მაგალითად, როგორ ავურჩიოთ ველოსიპედი ხუთი წლის ბავშვს"
           />
         </Field>
 

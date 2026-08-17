@@ -275,6 +275,26 @@ if (getApps().length === 0) {
 const db = getFirestore();
 const auth = getAuth();
 
+/** ნამდვილი idToken, რომ გასუფთავებამ API-ს მიმართოს და ქეში განაახლოს */
+async function idTokenFor(uid) {
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  if (!apiKey) return null;
+
+  const customToken = await auth.createCustomToken(uid);
+  const data = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${apiKey}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: customToken, returnSecureToken: true }),
+    }
+  )
+    .then((response) => response.json())
+    .catch(() => ({}));
+
+  return data.idToken ?? null;
+}
+
 async function makeAdmin() {
   const stamp = Date.now();
   const email = `e2e-editor-${stamp}@example.com`;
@@ -290,14 +310,42 @@ async function makeAdmin() {
     updatedAt: stamp,
   });
 
+  sweepToken = await idTokenFor(user.uid);
   return { uid: user.uid, email, password };
 }
+
+/** ბოლო ადმინის ტოკენი, გასუფთავებისთვის. `makeAdmin()` ავსებს */
+let sweepToken = null;
 
 async function sweep() {
   let posts = 0;
   const snap = await db.collection("blogPosts").limit(200).get();
   for (const doc of snap.docs) {
     if (!String(doc.data().title ?? "").includes(TAG)) continue;
+
+    /* წაშლა API-ით, სანამ სერვერი ჯერ დგას.
+
+       პირდაპირ ბაზიდან წაშლა `refreshBlog()`-ს გვერდს უვლის, ანუ ბლოგის ქეში
+       წაშლილ სტატიას კიდევ ხუთი წუთი აჩვენებდა: სია სატესტო სათაურს, ბმული კი
+       404-ს. `.next/cache` dev სერვერსაც იმავე საქაღალდიდან ემსახურება, ანუ
+       ეს ნაგავი შემოწმების დასრულების შემდეგაც რჩებოდა. */
+    if (sweepToken && server) {
+      const ok = await fetch(`${BASE_URL}/api/admin/blog`, {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sweepToken}`,
+        },
+        body: JSON.stringify({ id: doc.id }),
+      })
+        .then((response) => response.ok)
+        .catch(() => false);
+      if (ok) {
+        posts += 1;
+        continue;
+      }
+    }
+
     await doc.ref.delete();
     posts += 1;
   }
@@ -685,6 +733,13 @@ main()
       /* დახურვა უკვე მოხდა */
     }
     chrome?.kill();
+
+    /* გასუფთავება სერვერის გაჩერებამდე: წაშლა API-ს გადის, რომ ბლოგის ქეში
+       განახლდეს, ხოლო გაჩერებული სერვერი ამას ვეღარ გააკეთებდა. */
+    await sweep().catch((error) =>
+      console.error("გასუფთავება ვერ დასრულდა:", error.message)
+    );
+
     await stopServer().catch((error) => {
       console.error(error.message);
       failed += 1;
@@ -696,8 +751,5 @@ main()
         /* Windows ფაილს ხანდახან ჯერ ინახავს, პროფილი დროებითი საქაღალდეშია */
       }
     }
-    await sweep().catch((error) =>
-      console.error("გასუფთავება ვერ დასრულდა:", error.message)
-    );
     process.exit(failed > 0 ? 1 : 0);
   });

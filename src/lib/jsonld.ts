@@ -1,5 +1,5 @@
 import { absoluteUrl, SITE_URL } from "@/lib/site";
-import type { Product, Service, VendorPublic } from "@/types";
+import type { BlogPost, Product, Service, VendorPublic } from "@/types";
 
 /* ==========================================================================
    სტრუქტურირებული მონაცემები (schema.org, JSON-LD).
@@ -201,5 +201,45 @@ export function serviceJsonLd(
       worstRating: 1,
     };
   }
+  return node;
+}
+
+/**
+ * ბლოგის სტატია.
+ *
+ * `BlogPosting` და არა `Article`: ორივე მოქმედია, მაგრამ პირველი უფრო ზუსტია
+ * და Google-ს ეუბნება, რომ ეს სიახლე არ არის და თარიღი მისი ღირებულებას არ
+ * ჭამს (`NewsArticle` სწორედ პირიქითაა).
+ *
+ * `dateModified` მაშინაც იწერება, როცა ცვლილება არ ყოფილა: მისი გამოტოვება
+ * ნიშნავს, რომ Google-ს ბოლო რედაქტირების თარიღი აღარ აქვს და ის სტატიას
+ * უფრო ძველად კითხულობს, ვიდრე არის. ეს ერთადერთი ველია, რომელიც ორივე
+ * თარიღის ერთნაირობის შემთხვევაშიც ღირს.
+ *
+ * ავტორი `Person`-ია და არა `Organization`: სტატიას ადამიანი წერს და Google
+ * ავტორის სახელს შედეგში აჩვენებს.
+ */
+export function articleJsonLd(post: BlogPost): JsonLdNode {
+  const url = absoluteUrl(`/blog/${post.slug}`);
+  const published = post.publishedAt ?? post.createdAt;
+
+  const node: JsonLdNode = {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: post.title,
+    description: post.metaDescription ?? post.excerpt,
+    url,
+    /* `mainEntityOfPage` ცხადად ამბობს, რომელი მისამართია სტატიის სახლი.
+       ამის გარეშე იმავე ტექსტის ორ მისამართზე მოხვედრა (მაგალითად
+       პარამეტრით) დუბლიკატად იკითხება. */
+    mainEntityOfPage: { "@type": "WebPage", "@id": url },
+    inLanguage: "ka-GE",
+    datePublished: new Date(published).toISOString(),
+    dateModified: new Date(post.updatedAt).toISOString(),
+    author: { "@type": "Person", name: post.authorName },
+    publisher: { "@id": ORG_ID },
+  };
+
+  if (post.coverImage) node.image = images([post.coverImage]);
   return node;
 }

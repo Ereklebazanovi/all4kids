@@ -226,6 +226,132 @@
   text-transform: uppercase;
 }
 
+/* --- ბლოგის სტატიის ტექსტი ---
+
+   ერთადერთი ადგილი, სადაც სტილი ტეგზე ეკიდება და არა კლასზე. მიზეზი მარტივია:
+   ამ მარკირებას რედაქტორი აწყობს და არა კომპონენტი, ანუ `<p>`-ს კლასს ვერავინ
+   მიაწერს. სწორედ ამიტომ არსებობს Tailwind-ის `typography` მოდული, და სწორედ
+   ამიტომ არ არის ის აქ: ჩვენ მისი ერთი პროცენტი გვჭირდება, ტეგების სია კი
+   ზუსტად ის თოთხმეტია, რასაც `html-sanitize.mjs` გამოტოვებს.
+
+   ერთი უტილიტა და ორი მომხმარებელი: გამოქვეყნებული სტატია და რედაქტორის
+   სამუშაო არე. სწორედ ეს ორივეგან გამოყენება აქცევს რედაქტორს ნამდვილ
+   „რასაც ხედავ, ის მიიღეო": ცალკე სტილი რედაქტორისთვის ნიშნავს, რომ ადმინი
+   ერთს წერს და მეორეს აქვეყნებს. */
+@utility article-body {
+  color: var(--color-gray-700);
+  font-size: 1.0625rem;
+  line-height: 1.75;
+
+  & > * + * {
+    margin-top: 1.25em;
+  }
+
+  /* სათაურის ზემოთ სივრცე ორჯერ მეტია, ვიდრე ქვემოთ: სექცია მომდევნო
+     ტექსტს ეკუთვნის და არა წინას. */
+  & h2,
+  & h3,
+  & h4 {
+    color: var(--color-gray-900);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  & > h2 + *,
+  & > h3 + *,
+  & > h4 + * {
+    margin-top: 0.6em;
+  }
+  & > * + h2,
+  & > * + h3,
+  & > * + h4 {
+    margin-top: 2em;
+  }
+
+  & h2 {
+    font-size: 1.5rem;
+  }
+  & h3 {
+    font-size: 1.25rem;
+  }
+  & h4 {
+    font-size: 1.0625rem;
+  }
+
+  & strong {
+    color: var(--color-gray-900);
+    font-weight: 600;
+  }
+
+  & a {
+    color: var(--color-secondary-700);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+    transition: color 150ms;
+  }
+  & a:hover {
+    color: var(--color-secondary-800);
+  }
+
+  & ul,
+  & ol {
+    padding-left: 1.5rem;
+  }
+  & ul {
+    list-style: disc;
+  }
+  & ol {
+    list-style: decimal;
+  }
+  & li + li {
+    margin-top: 0.4em;
+  }
+  & li::marker {
+    color: var(--color-gray-400);
+  }
+
+  /* ციტატა მარცხენა ხაზით და არა ბრჭყალით: ბრჭყალის ხატულა ქართულ ტექსტში
+     უცხო ნიშანია, ხოლო ფონი ციტატას ბარათად აქცევს და კითხვას წყვეტს. */
+  & blockquote {
+    border-left: 3px solid var(--color-primary-200);
+    padding-left: 1rem;
+    color: var(--color-gray-600);
+    font-style: normal;
+  }
+
+  & code {
+    background: var(--color-gray-100);
+    border-radius: 0.25rem;
+    padding: 0.125em 0.375em;
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+
+  & pre {
+    background: var(--color-gray-900);
+    border-radius: 0.5rem;
+    padding: 1rem;
+    overflow-x: auto;
+  }
+  & pre code {
+    background: none;
+    padding: 0;
+    color: var(--color-gray-100);
+  }
+
+  & hr {
+    border: 0;
+    border-top: 1px solid var(--color-gray-200);
+    margin-block: 2em;
+  }
+
+  & img {
+    border-radius: 0.5rem;
+    max-width: 100%;
+    height: auto;
+  }
+}
+
 /* --- გვერდის გახსნის ანიმაცია ---
    თანმიმდევრული გამოჩენა, რომ hero "გაიღვიძოს" და არა ერთბაშად გამოჩნდეს. */
 @keyframes rise {

@@ -274,6 +274,30 @@ inside the catalog once a parent is selected.
   Firestore has to prove from the query alone that every result belongs to the
   caller. Both halves are covered by `rules-order-check.mjs`, which found this
   the only way it can be found: with a real vendor token against the live rules.
+- **`contentHtml` is the only string in the project that becomes markup, and it
+  is filtered on the way in.** The blog is the one place where something read
+  from Firestore is handed to `dangerouslySetInnerHTML`; everything else goes
+  through React, which escapes it. `sanitizeHtml`
+  (`src/lib/html-sanitize.mjs`) runs in `src/lib/server/blog.ts` before the
+  write, so the database only ever holds the fourteen tags the editor can
+  produce. Filtering on read was the tempting alternative and it is the wrong
+  one: one forgotten page, one new component, or one API that returns the same
+  field walks around the barrier, whereas there is exactly one way in. That is
+  also why `firestore.rules` closes `blogPosts` to client writes **including
+  the admin's**: rules cannot inspect tags, so an open write is an open
+  bypass. The filter is plain `.mjs` for the same reason the push protocol is,
+  and `blog-sanitize-check.mjs` runs the OWASP and DOMPurify evasion vectors
+  against the real file. It found two holes worth remembering: `indexOf(">")`
+  ends a tag early when a quoted attribute contains `>`, and a bare `<` in
+  prose swallowed the next real tag. Both were parser disagreements with the
+  browser, which is where sanitizers usually fail.
+- **An article's URL is frozen once it is published.** `updateBlogPost` only
+  recomputes the slug while `publishedAt` is null. Editing a title is common,
+  and changing a live URL sends every external link and every indexed result to
+  a 404, which is precisely what the blog exists to earn. Drafts have no
+  audience, so their slug follows the title freely. `publishedAt` is separate
+  from `createdAt` because the list is ordered by it: a piece started in
+  January and published in March belongs at the top, not in January.
 - **A new query needs a new composite index.** Add it to
   `firestore.indexes.json` and deploy with
   `firebase deploy --only firestore:indexes`. Without the index the query throws
@@ -298,14 +322,16 @@ inside the catalog once a parent is selected.
 `docs/xelshekruleba.md` is the service contract and `docs/teqnikuri-shetavazeba.md`
 is its annex, the technical and commercial proposal. Together they define what
 "finished" means, and the annex is the one that lists the features. Read them
-before promising work or calling a stage complete: a few items in there
-(PWA install, blog with an admin editor, the FAQ chatbot, the community board)
-are part of the agreed MVP and are not built yet, while a good deal of what
-exists (server-side money, the notification chain, Georgian search) was never
-in the document at all. The deadline in the contract is the end of September
-2026 and the deliverable transfers to the client on full payment, which is why
-third-party licences matter: clause 4.3 says nothing bundled may limit that
-transfer.
+before promising work or calling a stage complete: two items in there (the FAQ
+chatbot and the community board) are part of the agreed MVP and are not built
+yet, a third (the TBC merchant) is blocked on the client, and a good deal of
+what exists (server-side money, the notification chain, Georgian search) was
+never in the document at all. The deadline in the contract is the end of
+September 2026 and the deliverable transfers to the client on full payment,
+which is why third-party licences matter: clause 4.3 says nothing bundled may
+limit that transfer. Every runtime dependency is MIT today, Tiptap and its
+`prosemirror-*` tree included; check a new one before adding it, and keep away
+from anything that needs a licence key at runtime.
 
 ## Verifying
 
@@ -314,9 +340,19 @@ For money-related changes, write a throwaway end-to-end script that exercises th
 real API, asserts the balances, and cleans up the test data afterwards.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
-never catch it. `pwa-check.mjs` and `push-check.mjs` drive real Chrome over the
-DevTools protocol; both start and stop their own server, so they need a build
-first and a free port 3100. Two lessons are baked into them and worth keeping in
+never catch it. `pwa-check.mjs`, `push-check.mjs` and `blog-editor-check.mjs`
+drive real Chrome over the DevTools protocol; all three start and stop their own
+server, so they need a build first and a free port 3100.
+
+`blog-editor-check.mjs` is the only check that signs a real user in through the
+UI, and three things it learned are worth reusing. React 19 no longer exposes
+`__reactProps$` on DOM nodes, so there is no hydration signal to wait for: the
+answer is to repeat the action until it takes and fail loudly when it never
+does, because a form submitted before hydration performs a native GET and
+leaves a page that looks fine and does nothing. `document.querySelector("form")`
+finds the header's search bar, not the form on screen, so reach the form through
+a field inside it. And `Input` omits `type` unless it is passed, so
+`input[type=text]` matches nothing. Two lessons are baked into them and worth keeping in
 mind when writing the next one: a check that cannot tell "the thing failed" from
 "my harness failed" is worse than no check (the offline test passed for three
 rounds against a server that was never actually stopped, and against a stale

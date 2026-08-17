@@ -8,6 +8,7 @@ import {
   getServiceCategories,
   getSitemapServices,
 } from "@/lib/server/services-catalog";
+import { getSitemapBlogPosts } from "@/lib/server/blog-catalog";
 import { absoluteUrl } from "@/lib/site";
 
 /**
@@ -32,6 +33,9 @@ const STATIC_PAGES: { path: string; priority: number; changeFrequency: "daily" |
   { path: "/", priority: 1, changeFrequency: "daily" },
   { path: "/products", priority: 0.9, changeFrequency: "daily" },
   { path: "/services", priority: 0.8, changeFrequency: "weekly" },
+  /* ბლოგის სია სერვისებზე ოდნავ დაბლა: ორგანულ ტრაფიკს თითოეული სტატია
+     მოაქვს და არა სია, ანუ სიის ღირებულება ბმულების გადაცემაშია. */
+  { path: "/blog", priority: 0.7, changeFrequency: "weekly" },
   { path: "/become-partner", priority: 0.6, changeFrequency: "monthly" },
   { path: "/terms", priority: 0.2, changeFrequency: "yearly" },
   { path: "/privacy", priority: 0.2, changeFrequency: "yearly" },
@@ -39,12 +43,14 @@ const STATIC_PAGES: { path: string; priority: number; changeFrequency: "daily" |
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [categories, products, serviceCategories, services] = await Promise.all([
-    getProductCategories(),
-    getSitemapProducts(),
-    getServiceCategories(),
-    getSitemapServices(),
-  ]);
+  const [categories, products, serviceCategories, services, posts] =
+    await Promise.all([
+      getProductCategories(),
+      getSitemapProducts(),
+      getServiceCategories(),
+      getSitemapServices(),
+      getSitemapBlogPosts(),
+    ]);
 
   const now = new Date();
 
@@ -89,6 +95,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.6,
   }));
 
+  /* სტატია პროდუქტზე მაღლა დგას და ეს განზრახაა: ბლოგი სწორედ ის კარია,
+     რომლითაც მშობელი ძიებიდან შემოდის, ხოლო ტექსტი პროდუქტის ბარათზე მეტ
+     საკვანძო სიტყვას ატარებს. `lastModified` რედაქტირების თარიღია: სტატია
+     ჩვეულებრივ ცოცხალი დოკუმენტია და მისი განახლება Google-სთვის სიგნალია. */
+  const blogEntries = posts.map((post) => ({
+    url: absoluteUrl(`/blog/${post.slug}`),
+    lastModified: new Date(post.updatedAt),
+    changeFrequency: "monthly" as const,
+    priority: 0.7,
+  }));
+
   /* ჭერს რომ მივაღწიეთ, ეს ჩუმად არ უნდა გავიდეს: რუკა არასრულია და
      ძველი პროდუქტები ინდექსში ვეღარ ხვდება. ერთადერთი ადგილი, სადაც ამის
      დანახვა შეიძლება, ბილდის ჟურნალია. */
@@ -105,5 +122,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...productEntries,
     ...serviceCategoryEntries,
     ...serviceEntries,
+    ...blogEntries,
   ];
 }

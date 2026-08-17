@@ -6,6 +6,7 @@ import {
   ConciergeBell,
   FolderTree,
   LayoutDashboard,
+  Newspaper,
   PackageCheck,
   Settings,
   ShoppingBag,
@@ -26,6 +27,9 @@ const navItems: PanelNavItem[] = [
   { href: "/admin/services", label: "სერვისები", icon: ConciergeBell },
   { href: "/admin/categories", label: "კატეგორიები", icon: FolderTree },
   { href: "/admin/reviews", label: "შეფასებები", icon: Star },
+  /* ბლოგი მოდერაციისა და შეკვეთების ზღვარზე დგას განზრახ: ის არც რიგია და
+     არც ფინანსი, არამედ ერთადერთი განყოფილება, სადაც ადმინი თავად წერს. */
+  { href: "/admin/blog", label: "ბლოგი", icon: Newspaper },
   { href: "/admin/orders", label: "შეკვეთები", icon: ShoppingBag },
   { href: "/admin/payouts", label: "ანგარიშსწორება", icon: Banknote },
   { href: "/admin/settings", label: "პარამეტრები", icon: Settings },

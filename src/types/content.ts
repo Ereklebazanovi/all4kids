@@ -18,12 +18,29 @@ export interface BlogPost {
   id: string;
   title: string;
   slug: string;
-  /** rich-text HTML რედაქტორიდან */
+  /**
+   * rich-text HTML რედაქტორიდან, **სერვერზე გაფილტრული**.
+   *
+   * ეს ველი გვერდზე `dangerouslySetInnerHTML`-ით ჩაისმება, ანუ ის ერთადერთი
+   * ადგილია მთელ პროექტში, სადაც ბაზიდან წაკითხული ტექსტი მარკირებად იქცევა.
+   * ამიტომ მას `sanitizeHtml` ჩაწერამდე ატარებს და ბაზაში მხოლოდ ნებადართული
+   * ტეგები ხვდება: გაფილტვრა წაკითხვაზე იმას ნიშნავდა, რომ ერთი დავიწყებული
+   * გვერდი საკმარისი იყო.
+   */
   contentHtml: string;
+  /** სიაში და გაზიარებისას ჩანს. აღწერის ველიც ესაა, თუ `metaDescription` ცარიელია */
   excerpt: string;
   coverImage?: string;
   authorName: string;
   published: boolean;
+  /**
+   * როდის გამოქვეყნდა პირველად. სია სწორედ ამით ეწყობა და არა `createdAt`-ით:
+   * იანვარში დაწყებული და მარტში გამოქვეყნებული სტატია სიის თავში უნდა იყოს
+   * და არა იანვრის ადგილას. სანამ სტატია დამალულია, `null`-ია.
+   */
+  publishedAt: number | null;
+  /** კითხვის დრო წუთებში. ტექსტიდან ჩაწერისას ითვლება, გვერდზე არა */
+  readMinutes: number;
   /** SEO */
   metaTitle?: string;
   metaDescription?: string;

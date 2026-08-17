@@ -236,6 +236,16 @@ export default function Header() {
                 სერვისები
               </Link>
 
+              {/* ბლოგი მენიუშია და არა ზედა ზოლში: ზოლი ვიწრო ეკრანზე ისედაც
+                  სავსეა, ხოლო ბლოგში მშობელი ჩვეულებრივ Google-იდან შემოდის
+                  და არა ნავიგაციით. */}
+              <Link
+                href="/blog"
+                className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
+              >
+                ბლოგი
+              </Link>
+
               <Link
                 href={panel ? panel.href : "/become-partner"}
                 className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"

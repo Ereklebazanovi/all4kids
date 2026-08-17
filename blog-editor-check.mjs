@@ -13,7 +13,13 @@
  *   4. ხელსაწყოს ღილაკები მუშაობს: მსხვილი, სათაური, სია
  *   5. `article-body` კლასი რედაქტორზეა, ანუ სტილი ისეთია, როგორიც გვერდზე
  *   6. ხელსაწყოში `h1` არ არსებობს
- *   7. ჩანახატის შენახვა გადის და მისამართი რედაქტირებაზე გადადის
+ *   7. ატვირთვის ვიჯეტების ფენები დასვენებისას უხილავია და გვერდს არ ფარავს
+ *   8. ჩანახატის შენახვა გადის და მისამართი რედაქტირებაზე გადადის
+ *   9. არსებული სტატიის გახსნისას სიმბოლოების მრიცხველი ნული არ არის
+ *
+ * მეშვიდე და მეცხრე ორ ნამდვილ ბაგს იცავს, რომლებიც დამკვეთმა იპოვა და
+ * არც ბილდი და არც API-ს შემოწმება მათ ვერ ხედავდა. იხ.
+ * `src/components/UploadWidget.tsx` და `onCreate` რედაქტორში.
  *
  * გაშვება (**ბილდის შემდეგ**, პორტი 3100 თავისუფალი უნდა იყოს):
  *   npm run build
@@ -438,7 +444,6 @@ async function main() {
   const raw = send;
   const bound = (method, params) => raw(method, params, sessionId);
   globalThis.__send = bound;
-  // eslint-disable-next-line no-func-assign
   send = bound;
 
   await send("Page.enable");
@@ -665,6 +670,75 @@ async function main() {
   );
   await clickTool("ნიშნებიანი სია");
 
+  /* ---------- 5.5. ატვირთვის ვიჯეტი და სქროლი ---------- */
+  console.log("\nატვირთვის ვიჯეტი");
+
+  const scrollState = () =>
+    evaluate(`
+      JSON.stringify({
+        bodyOverflow: document.body.style.overflow,
+        htmlOverflow: document.documentElement.style.overflow,
+        bodyPosition: document.body.style.position,
+        bodyTop: document.body.style.top,
+        computedBody: getComputedStyle(document.body).overflowY,
+        computedHtml: getComputedStyle(document.documentElement).overflowY,
+        bodyClass: document.body.className,
+        htmlClass: document.documentElement.className
+      })
+    `);
+
+  /* ვინ დგას გვერდის შუაგულში. თუ ეს IFRAME-ია, მომხმარებელი ვეღარაფერს
+     აკეთებს: ვერც სქროლს, ვერც დაწკაპუნებას. ეს ერთი ხაზი უფრო ზუსტია,
+     ვიდრე ყველა სტილის შემოწმება ერთად. */
+  const atCenter = () =>
+    evaluate(`
+      (() => {
+        const el = document.elementFromPoint(
+          Math.floor(window.innerWidth / 2),
+          Math.floor(window.innerHeight / 2)
+        );
+        return el ? el.tagName : 'null';
+      })()
+    `);
+
+  /**
+   * ატვირთვის ვიჯეტების ფენები დასვენების მდგომარეობაში.
+   *
+   * ეს არის ის შემოწმება, რომელიც ნამდვილ ბაგს იჭერს. ვიჯეტი სრულეკრანიან
+   * `fixed` iframe-ს ქმნის `z-index: 1000000`-ით და დახურულ მდგომარეობაში ის
+   * უნდა იყოს უხილავი და ნულოვანი ზომის. თუ რომელიმე მათგანი ღიაა მაშინ,
+   * როცა ვიჯეტი არავის გაუხსნია, ეს ნიშნავს, რომ ფენა ობლად დარჩა და
+   * გვერდი დაბლოკილია.
+   */
+  const restingOverlays = () =>
+    evaluate(`
+      JSON.stringify([...document.querySelectorAll('iframe')]
+        .filter(el => (el.src || '').includes('cloudinary'))
+        .map(el => ({
+          visibility: getComputedStyle(el).visibility,
+          w: el.offsetWidth,
+          h: el.offsetHeight
+        })))
+    `);
+
+  const scriptLoaded = await evaluate("typeof window.cloudinary");
+  checkTrue("Cloudinary-ის სკრიპტი ჩაიტვირთა", scriptLoaded === "object");
+
+  /* ორივე ვიჯეტი მიმაგრებულია: ერთი რედაქტორში, ერთი მთავარ ფოტოზე.
+     სწორედ ეს არის შესწორების არსი, რომ ისინი ატვირთვისას აღარ ეშვებიან. */
+  const resting = JSON.parse(await restingOverlays());
+  check("ორივე ატვირთვის ვიჯეტი მიმაგრებულია", resting.length, 2);
+  check(
+    "დასვენებისას ფენები უხილავია",
+    resting.every((item) => item.visibility === "hidden" && item.w === 0),
+    true
+  );
+  check("გვერდის ცენტრი თავისუფალია", await atCenter() !== "IFRAME", true);
+
+  /* სქროლი: ვიჯეტი body-ს არ ეხება და ეს ასეც უნდა დარჩეს */
+  const scroll = JSON.parse(await scrollState());
+  check("body-ს სქროლი დაკეტილი არ არის", scroll.computedBody, "visible");
+
   /* ---------- 6. შენახვა ---------- */
   console.log("\nშენახვა");
 
@@ -717,6 +791,35 @@ async function main() {
     checkTrue("ფორმატირება ჩაიწერა", html.includes("<strong>"));
     check("ჩანახატია", saved.docs[0].data().published, false);
   }
+
+  /* ---------- 7. არსებული სტატიის გახსნა ---------- */
+  console.log("\nარსებულის გახსნა");
+
+  /* შენახვის შემდეგ ვართ რედაქტირების გვერდზე, ანუ ტექსტი უკვე გარედან
+     მოვიდა. სწორედ აქ იმალებოდა ბაგი: მრიცხველი ნულზე რჩებოდა, რადგან
+     `onUpdate` არ ეშვება მაშინ, როცა ტექსტი თავიდანვე მოცემულია, და
+     „ცვლილების გამოქვეყნება" უარს ამბობდა სრულიად ნორმალურ სტატიაზე. */
+  await navigate(await evaluate("location.href"));
+  await waitFor(
+    "document.querySelector('.ProseMirror')",
+    "რედაქტორი არ აეწყო არსებულ სტატიაზე",
+    25_000
+  );
+  await waitFor(
+    "document.body.innerText.includes('სიმბოლო')",
+    "სიმბოლოების მრიცხველი არ გამოჩნდა"
+  );
+
+  const counter = await evaluate(`
+    (document.body.innerText.match(/(\\d+)\\s+სიმბოლო/) || [])[1] ?? 'არ მოიძებნა'
+  `);
+  check("არსებულ სტატიაზე მრიცხველი ნული არ არის", counter !== "0", true);
+  checkTrue(
+    "ტექსტი რედაქტორში ჩაიტვირთა",
+    (await evaluate("document.querySelector('.ProseMirror').textContent")).includes(
+      "პირველი აბზაცი"
+    )
+  );
 
   console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
 }

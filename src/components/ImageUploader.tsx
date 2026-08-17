@@ -1,7 +1,8 @@
 "use client";
 
-import { CldImage, CldUploadWidget } from "next-cloudinary";
+import { CldImage } from "next-cloudinary";
 import { ImagePlus, X } from "lucide-react";
+import UploadWidget from "@/components/UploadWidget";
 
 interface Props {
   images: string[];
@@ -45,29 +46,29 @@ export default function ImageUploader({
         </div>
       ))}
 
-      {images.length < max && (
-        <CldUploadWidget
-          uploadPreset={process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET}
-          options={{ multiple: true, maxFiles: max - images.length }}
-          onSuccess={(result) => {
-            const info = result?.info;
-            if (info && typeof info === "object" && "public_id" in info) {
-              onAdd(info.public_id as string);
-            }
-          }}
-        >
-          {({ open }) => (
+      {/* ვიჯეტი ყოველთვის მიმაგრებულია, ღილაკი კი ლიმიტზე ქრება.
+
+          ადრე მთელი ვიჯეტი იხსნებოდა პირობით, ანუ ბოლო ფოტოს ატვირთვა მას
+          სწორედ მაშინ ხსნიდა, როცა მისი ფენა ღია იყო. შედეგად გვერდზე რჩებოდა
+          უხილავი, სრულეკრანიანი iframe: სქროლი კვდებოდა და დაწკაპუნებები
+          ფენას ხვდებოდა. იხ. `src/components/UploadWidget.tsx`. */}
+      <UploadWidget
+        maxFiles={Math.max(1, max - images.length)}
+        onUploaded={(asset) => onAdd(asset.publicId)}
+      >
+        {(open) =>
+          images.length >= max ? null : (
             <button
               type="button"
-              onClick={() => open()}
+              onClick={open}
               className="flex h-24 w-24 flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-gray-300 text-xs text-gray-500 transition-colors hover:border-primary-400 hover:bg-primary-50 hover:text-primary-600"
             >
               <ImagePlus size={20} />
               ატვირთვა
             </button>
-          )}
-        </CldUploadWidget>
-      )}
+          )
+        }
+      </UploadWidget>
     </div>
   );
 }

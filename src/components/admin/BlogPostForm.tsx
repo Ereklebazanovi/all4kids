@@ -2,9 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CldImage, CldUploadWidget } from "next-cloudinary";
+import { CldImage } from "next-cloudinary";
 import { ExternalLink, Eye, EyeOff, ImagePlus, Save, X } from "lucide-react";
 import RichTextEditor from "@/components/admin/RichTextEditor";
+import UploadWidget from "@/components/UploadWidget";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Badge, Card, Notice, SectionHeading } from "@/components/ui/Surface";
@@ -87,12 +88,22 @@ export default function BlogPostForm({ post }: Props) {
         await updateBlogPost(post.id, input);
       } else {
         const created = await createBlogPost(input);
-        /* ახალი სტატია რედაქტირების მისამართზე გადადის და არა სიაში: შენახვის
-           შემდეგ ადმინი ხშირად აგრძელებს წერას, სიაში გადაგდება კი მას
-           აიძულებდა, თავიდან გახსნას. */
-        router.replace(`/admin/blog/${created.id}`);
-        router.refresh();
-        return;
+
+        /* ჩანახატი რედაქტირების გვერდზე რჩება: ადმინი წერას აგრძელებს და
+           სიაში გადაგდება მას თავიდან გახსნას აიძულებდა.
+
+           გამოქვეყნება კი სიაში გადადის, დანარჩენი შენახვების მსგავსად. ადრე
+           ორივე შემთხვევა რედაქტირებაზე რჩებოდა და შედეგი დამაბნეველი იყო:
+           ადამიანი „გამოქვეყნებას" აჭერდა და იმავე გვერდზე რჩებოდა, ღილაკზე
+           კი უკვე „ცვლილების გამოქვეყნება" ეწერა, თითქოს რაღაც ცვლილებაზე
+           ელაპარაკებოდნენ, რომელიც მას არ გაუკეთებია. სიაში სტატია მწვანე
+           ნიშნით დგას და გვერდით საიტზე გადასვლის ბმულია, ანუ პასუხი
+           „გამოქვეყნდა?" კითხვაზე იქ თვალსაჩინოა. */
+        if (!published) {
+          router.replace(`/admin/blog/${created.id}`);
+          router.refresh();
+          return;
+        }
       }
       router.push("/admin/blog");
       router.refresh();
@@ -198,7 +209,7 @@ export default function BlogPostForm({ post }: Props) {
               მთავარი ფოტო
             </span>
             <div className="flex flex-wrap items-start gap-3">
-              {coverImage ? (
+              {coverImage && (
                 <div className="relative">
                   <CldImage
                     src={coverImage}
@@ -217,31 +228,26 @@ export default function BlogPostForm({ post }: Props) {
                     <X size={12} />
                   </button>
                 </div>
-              ) : (
-                <CldUploadWidget
-                  uploadPreset={
-                    process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET
-                  }
-                  options={{ multiple: false }}
-                  onSuccess={(result) => {
-                    const info = result?.info;
-                    if (info && typeof info === "object" && "public_id" in info) {
-                      setCoverImage(info.public_id as string);
-                    }
-                  }}
-                >
-                  {({ open }) => (
+              )}
+
+              {/* ვიჯეტი ყოველთვის მიმაგრებულია და ტერნარის მეორე მხარეს
+                  აღარაა: ატვირთვის შემდეგ მისი მოხსნა სწორედ ის იყო, რაც
+                  გვერდზე უხილავ ფენას ტოვებდა და სქროლს კლავდა. ახლა მხოლოდ
+                  ღილაკი ქრება. */}
+              <UploadWidget onUploaded={(asset) => setCoverImage(asset.publicId)}>
+                {(open) =>
+                  coverImage ? null : (
                     <button
                       type="button"
-                      onClick={() => open()}
+                      onClick={open}
                       className="flex h-24 w-42 flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-gray-300 text-xs text-gray-500 transition-colors hover:border-primary-400 hover:bg-primary-50 hover:text-primary-600"
                     >
                       <ImagePlus size={20} />
                       ატვირთვა
                     </button>
-                  )}
-                </CldUploadWidget>
-              )}
+                  )
+                }
+              </UploadWidget>
               <p className="max-w-xs text-xs text-gray-500">
                 სიაშიც ჩანს და Facebook-ზე გაზიარებისასაც. ჰორიზონტალური ფოტო
                 უკეთესია: ბარათი განივია.

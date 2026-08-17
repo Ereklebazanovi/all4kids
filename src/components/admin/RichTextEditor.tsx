@@ -5,7 +5,7 @@ import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
 import Image from "@tiptap/extension-image";
-import { CldUploadWidget } from "next-cloudinary";
+import UploadWidget from "@/components/UploadWidget";
 import {
   Bold,
   Code,
@@ -218,26 +218,21 @@ function Toolbar({ editor }: { editor: Editor }) {
       </ToolButton>
 
       {/* სურათი პირდაპირ Cloudinary-ზე. სხვა ჰოსტიდან ჩასმულს ფილტრი
-          ისედაც არ გამოტოვებს, ანუ ატვირთვა ერთადერთი გზაა. */}
-      <CldUploadWidget
-        uploadPreset={process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET}
-        options={{ multiple: false }}
-        onSuccess={(result) => {
-          const info = result?.info;
-          if (!info || typeof info !== "object" || !("secure_url" in info)) return;
-          editor
-            .chain()
-            .focus()
-            .setImage({ src: info.secure_url as string })
-            .run();
-        }}
+          ისედაც არ გამოტოვებს, ანუ ატვირთვა ერთადერთი გზაა.
+
+          სრული მისამართი და არა იდენტიფიკატორი: `<img src>`-ს ის სჭირდება,
+          და სწორედ ეს მისამართი მოწმდება `html-sanitize.mjs`-ში. */}
+      <UploadWidget
+        onUploaded={(asset) =>
+          editor.chain().focus().setImage({ src: asset.url }).run()
+        }
       >
-        {({ open }) => (
-          <ToolButton label="სურათი" onClick={() => open()}>
+        {(open) => (
+          <ToolButton label="სურათი" onClick={open}>
             <ImagePlus size={16} />
           </ToolButton>
         )}
-      </CldUploadWidget>
+      </UploadWidget>
 
       <Divider />
 
@@ -293,6 +288,16 @@ export default function RichTextEditor({
            სწორედ ეს აქცევს რედაქტორს ნამდვილ „რასაც ხედავ, ის მიიღეო". */
         class: "article-body min-h-80 px-4 py-4 focus:outline-none",
       },
+    },
+    /* სიგრძე შექმნისთანავე უნდა ითქვას და არა მხოლოდ ცვლილებაზე.
+
+       ამის გარეშე არსებული სტატიის გახსნა ფორმას ნულოვან სიგრძეს აჩვენებდა:
+       ეკრანზე ხუთი აბზაცი ეწერა, ქვემოთ კი „0 სიმბოლო, გამოსაქვეყნებლად
+       საჭიროა 200", და ხელახლა გამოქვეყნება უარს იღებდა მანამ, სანამ ადმინი
+       რამეს არ აკრეფდა. `onUpdate` მაშინ არ ეშვება, როცა ტექსტი თავიდანვე
+       მოცემულია, ხოლო ქვემოთა ეფექტი მხოლოდ განსხვავებისას მუშაობს. */
+    onCreate: ({ editor: current }) => {
+      onTextLengthChange?.(current.getText().trim().length);
     },
     onUpdate: ({ editor: current }) => {
       onChange(current.getHTML());

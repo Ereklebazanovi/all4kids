@@ -21,6 +21,7 @@ import {
   Quote,
   Redo2,
   Strikethrough,
+  TextCursorInput,
   Undo2,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -94,6 +95,30 @@ function ToolButton({
 
 function Divider() {
   return <span className="mx-0.5 h-6 w-px shrink-0 bg-gray-200" />;
+}
+
+/**
+ * სურათის აღწერა (`alt`).
+ *
+ * ჩვეულებრივ საიტზე ეს წვრილმანია, ბლოგზე კი არა. ბლოგი მთლიანად ძიებისთვის
+ * დგას, Google კი სურათს სწორედ `alt`-ით კითხულობს: აღწერის გარეშე ფოტო მისთვის
+ * ცარიელი ადგილია. იმავე ტექსტს კითხულობს ეკრანის წამკითხველიც, ანუ უსინათლო
+ * მკითხველისთვის აღწერის გარეშე სურათი საერთოდ არ არსებობს.
+ *
+ * `prompt` და არა ჩვენი ფანჯარა, იმავე მიზეზით რითაც ბმულზე: ერთი ველია, ერთ
+ * პანელში, რომელსაც მხოლოდ ადმინი ხედავს.
+ *
+ * ცარიელი პასუხი ნებადართულია და ეს შეცდომა არაა: წმინდა დეკორატიულ სურათს
+ * `alt` არ სჭირდება და ცარიელი `alt` სწორედ ამას ეუბნება წამკითხველს.
+ */
+function askImageAlt(editor: Editor) {
+  const current = (editor.getAttributes("image").alt as string | undefined) ?? "";
+  const alt = window.prompt(
+    "სურათის მოკლე აღწერა. ამას კითხულობს Google და ეკრანის წამკითხველი. ცარიელი დატოვეთ, თუ სურათი მხოლოდ დეკორატიულია.",
+    current
+  );
+  if (alt === null) return;
+  editor.chain().focus().updateAttributes("image", { alt: alt.trim() }).run();
 }
 
 function Toolbar({ editor }: { editor: Editor }) {
@@ -217,15 +242,33 @@ function Toolbar({ editor }: { editor: Editor }) {
         <Link2Off size={16} />
       </ToolButton>
 
+      {/* სურათის აღწერის შესწორება. მოქმედია მხოლოდ მაშინ, როცა კურსორი
+          სურათზე დგას: ატვირთვისას აღწერას ისედაც ვეკითხებით, ეს კი იმ
+          შემთხვევისთვისაა, როცა ადმინი მოგვიანებით ასწორებს ან ავსებს. */}
+      <ToolButton
+        label="სურათის აღწერა"
+        onClick={() => askImageAlt(editor)}
+        disabled={!editor.isActive("image")}
+      >
+        <TextCursorInput size={16} />
+      </ToolButton>
+
       {/* სურათი პირდაპირ Cloudinary-ზე. სხვა ჰოსტიდან ჩასმულს ფილტრი
           ისედაც არ გამოტოვებს, ანუ ატვირთვა ერთადერთი გზაა.
 
           სრული მისამართი და არა იდენტიფიკატორი: `<img src>`-ს ის სჭირდება,
           და სწორედ ეს მისამართი მოწმდება `html-sanitize.mjs`-ში. */}
       <UploadWidget
-        onUploaded={(asset) =>
-          editor.chain().focus().setImage({ src: asset.url }).run()
-        }
+        onUploaded={(asset) => {
+          /* აღწერას ატვირთვისთანავე ვეკითხებით და არა მოგვიანებით.
+
+             ცალკე ღილაკი ისედაც არსებობს, მაგრამ თუ კითხვა არავის დაუსვამს,
+             პასუხიც არავის ეცოდინება: ბლოგი დაიწერება, სურათები აღწერის
+             გარეშე დარჩება და ამას ვერავინ შეამჩნევს, სანამ ვინმე Google-ის
+             შედეგებს არ გადახედავს. გამოტოვება Enter-ით შეიძლება. */
+          editor.chain().focus().setImage({ src: asset.url }).run();
+          askImageAlt(editor);
+        }}
       >
         {(open) => (
           <ToolButton label="სურათი" onClick={open}>

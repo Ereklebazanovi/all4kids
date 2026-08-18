@@ -598,6 +598,16 @@ async function main() {
   checkTrue("სათაურის ღილაკი არსებობს", labels.includes("სათაური"));
   checkTrue("ბმულის ღილაკი არსებობს", labels.includes("ბმული"));
   checkTrue("სურათის ღილაკი არსებობს", labels.includes("სურათი"));
+  checkTrue("სურათის აღწერის ღილაკი არსებობს", labels.includes("სურათის აღწერა"));
+  /* აღწერა მხოლოდ სურათზე მოქმედებს: ტექსტში ის უაზროა და ჩართული ღილაკი
+     ადმინს აიძულებდა, გამოეცადა და მიეხვედრა. */
+  check(
+    "სურათის აღწერა ტექსტში გამორთულია",
+    await evaluate(
+      `document.querySelector('button[aria-label="სურათის აღწერა"]').disabled`
+    ),
+    true
+  );
   /* `h1` არ უნდა იყოს: სტატიის სათაური გვერდის `h1`-ია */
   check(
     "h1-ის ღილაკი არ არსებობს",
@@ -721,8 +731,31 @@ async function main() {
         })))
     `);
 
-  const scriptLoaded = await evaluate("typeof window.cloudinary");
-  checkTrue("Cloudinary-ის სკრიპტი ჩაიტვირთა", scriptLoaded === "object");
+  /* სკრიპტი გარედან მოდის და `next/script`-ით ჩაიტვირთება, ანუ მისი დაცდა
+     აუცილებელია: ერთხელ გაზომვამ აქ ცრუ ჩავარდნა მოგვცა მხოლოდ იმიტომ, რომ
+     იმ წამს ის ჯერ გზაში იყო. ხმამაღლა ვარდება და ჩუმად არ გვერდდება:
+     ჩატვირთვის ჩავარდნა ან ქსელია, ან ვიჯეტი აღარ არის, და ორივე უნდა ჩანდეს. */
+  try {
+    await waitFor(
+      "typeof window.cloudinary === 'object'",
+      "Cloudinary-ის სკრიპტი",
+      30_000
+    );
+    check("Cloudinary-ის სკრიპტი ჩაიტვირთა", true, true);
+  } catch {
+    check(
+      "Cloudinary-ის სკრიპტი ჩაიტვირთა (შეამოწმე ქსელი)",
+      await evaluate("typeof window.cloudinary"),
+      "object"
+    );
+  }
+
+  /* iframe-ებს სკრიპტი ქმნის, ანუ ისინიც ჩნდებიან დაგვიანებით */
+  await waitFor(
+    `[...document.querySelectorAll('iframe')].filter(el => (el.src || '').includes('cloudinary')).length === 2`,
+    "ორივე ატვირთვის ვიჯეტი",
+    20_000
+  ).catch(() => {});
 
   /* ორივე ვიჯეტი მიმაგრებულია: ერთი რედაქტორში, ერთი მთავარ ფოტოზე.
      სწორედ ეს არის შესწორების არსი, რომ ისინი ატვირთვისას აღარ ეშვებიან. */
@@ -820,6 +853,40 @@ async function main() {
       "პირველი აბზაცი"
     )
   );
+
+  /* ---------- 8. ჩანახატის წინასწარი ნახვა ---------- */
+  console.log("\nწინასწარი ნახვა");
+
+  const editUrl = await evaluate("location.pathname");
+  await navigate(`${BASE_URL}${editUrl}/preview`);
+  await waitFor(
+    "document.querySelector('article')",
+    "წინასწარი ნახვა არ აიწყო",
+    25_000
+  );
+
+  const previewText = await evaluate("document.body.innerText");
+  checkTrue(
+    "ჩანახატი ღიად წერია, რომ გამოქვეყნებული არ არის",
+    previewText.includes("ჯერ გამოქვეყნებული არ არის")
+  );
+  checkTrue("სათაური ნახვაშია", previewText.includes("ბრაუზერიდან დაწერილი"));
+  checkTrue("ტექსტი ნახვაშია", previewText.includes("პირველი აბზაცი"));
+  /* იგივე უტილიტა, რითაც საჯარო გვერდი ხატავს: სწორედ ეს იცავს ნახვას
+     ნამდვილისგან დაშორებისგან. */
+  checkTrue(
+    "ტექსტი იმავე სტილით იხატება",
+    await evaluate("Boolean(document.querySelector('article .article-body'))")
+  );
+
+  /* ჩანახატის საჯარო მისამართი კი ისევ დახურულია */
+  const draftSlug = saved.empty ? "" : saved.docs[0].data().slug;
+  if (draftSlug) {
+    const publicStatus = await fetch(`${BASE_URL}/blog/${draftSlug}`).then(
+      (response) => response.status
+    );
+    check("ჩანახატის საჯარო მისამართი ისევ 404-ია", publicStatus, 404);
+  }
 
   console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
 }

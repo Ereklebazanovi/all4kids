@@ -189,6 +189,20 @@ export default function BlogPostForm({ post }: Props) {
                 სათაურთან ერთად შეიცვლება, სანამ სტატია გამოქვეყნებული არ არის
               </span>
             )}
+
+            {/* წინასწარი ნახვა ორივე მდგომარეობაზე: ჩანახატს საჯარო
+                მისამართი არ აქვს, გამოქვეყნებულს კი შენახვამდე ნახვა
+                სჭირდება. ბმულია და არა ღილაკი, რომ ახალ ჩანართში გაიხსნას
+                და ფორმა ხელუხლებელი დარჩეს. */}
+            <a
+              href={`/admin/blog/${post.id}/preview`}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex items-center gap-1 text-secondary-700 hover:text-secondary-800"
+            >
+              <Eye size={14} />
+              წინასწარი ნახვა
+            </a>
           </div>
         )}
       </div>

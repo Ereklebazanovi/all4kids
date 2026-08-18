@@ -1,10 +1,10 @@
-import { Fragment } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight, Clock } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
 import JsonLd from "@/components/JsonLd";
+import ArticleView from "@/components/blog/ArticleView";
 import {
   getBlogPostBySlug,
   getMoreBlogPosts,
@@ -12,7 +12,6 @@ import {
 import { ButtonLink } from "@/components/ui/Button";
 import { Card, Container } from "@/components/ui/Surface";
 import { articleJsonLd, breadcrumbJsonLd } from "@/lib/jsonld";
-import { formatDate } from "@/lib/format";
 
 /* ==========================================================================
    ბლოგის სტატია.
@@ -90,63 +89,10 @@ export default async function BlogPostPage({ params }: Props) {
         <span className="truncate text-gray-800">{post.title}</span>
       </nav>
 
-      {/* `<article>` და არა `<div>`: სტატია დამოუკიდებელი ერთეულია და
-          წამკითხველი პროგრამა მას სწორედ ამ ტეგით პოულობს. */}
-      <article className="flex flex-col gap-6">
-        <header className="flex flex-col gap-3">
-          <h1 className="font-display text-3xl leading-tight font-bold text-gray-900 sm:text-4xl">
-            {post.title}
-          </h1>
-          {/* ავტორი მხოლოდ მაშინ ჩანს, როცა ის ნამდვილად შეიყვანეს.
-
-              გამყოფი წერტილიც მასთან ერთად ქრება: ცარიელი ხელმოწერა ადრე
-              „· 18.08.2026"-ს ტოვებდა, ანუ სტრიქონი გატეხილად გამოიყურებოდა.
-              სწორედ ამიტომ ეწყობა ის სიად და არა ხელით. */}
-          <p className="tnum flex flex-wrap items-center gap-2 text-sm text-gray-500">
-            {[
-              post.authorName ? <span key="author">{post.authorName}</span> : null,
-              /* `<time>` მანქანისთვისაც იკითხება, ადამიანისთვისაც */
-              <time
-                key="date"
-                dateTime={new Date(post.publishedAt ?? post.createdAt).toISOString()}
-              >
-                {formatDate(post.publishedAt ?? post.createdAt)}
-              </time>,
-              <span key="read" className="inline-flex items-center gap-1">
-                <Clock size={14} />
-                {post.readMinutes} წუთი
-              </span>,
-            ]
-              .filter((item) => item !== null)
-              .map((item, index) => (
-                <Fragment key={item.key}>
-                  {index > 0 && <span aria-hidden>·</span>}
-                  {item}
-                </Fragment>
-              ))}
-          </p>
-        </header>
-
-        {post.coverImage && (
-          <CloudImage
-            src={post.coverImage}
-            width={1280}
-            height={720}
-            crop="fill"
-            alt=""
-            priority
-            className="aspect-video w-full rounded-lg border border-gray-200 object-cover"
-          />
-        )}
-
-        {/* გაფილტრული HTML. `article-body` იგივე უტილიტაა, რომლითაც რედაქტორი
-            ხატავს ტექსტს ადმინის პანელში: ერთი სტილი ორივეგან, თორემ ადმინი
-            ერთს ხედავს და მეორეს აქვეყნებს. */}
-        <div
-          className="article-body"
-          dangerouslySetInnerHTML={{ __html: post.contentHtml }}
-        />
-      </article>
+      {/* სტატიის სხეული ცალკე კომპონენტშია, რადგან მას ადმინის წინასწარი
+          ნახვაც ხატავს. ორი ასლი ერთ დღეს დაშორდებოდა და ნახვა ტყუილს
+          იტყოდა. იხ. `src/components/blog/ArticleView.tsx`. */}
+      <ArticleView post={post} />
 
       {/* შემდეგი სტატიები. ეს არა მხოლოდ მოხერხებულობაა: შიდა ბმული სწორედ ის
           სიგნალია, რომლითაც Google ახალ სტატიას პოულობს, ხოლო ჩიხში დარჩენილი

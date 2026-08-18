@@ -11,6 +11,7 @@ import {
   FileText,
   Pencil,
   Plus,
+  ScanEye,
   Trash2,
 } from "lucide-react";
 import {
@@ -196,6 +197,16 @@ export default function AdminBlogPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {/* ჩანახატს საჯარო მისამართი არ აქვს, ანუ ერთადერთი გზა
+                      მისი დანახვისა წინასწარი ნახვაა. */}
+                  <Link
+                    href={`/admin/blog/${post.id}/preview`}
+                    className="rounded-md p-2 text-gray-500 transition-colors hover:bg-secondary-50 hover:text-secondary-700"
+                    aria-label={`${post.title} წინასწარი ნახვა`}
+                  >
+                    <ScanEye size={15} />
+                  </Link>
+
                   {post.published && (
                     <a
                       href={`/blog/${post.slug}`}

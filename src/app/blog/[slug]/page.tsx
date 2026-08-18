@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -96,18 +97,33 @@ export default async function BlogPostPage({ params }: Props) {
           <h1 className="font-display text-3xl leading-tight font-bold text-gray-900 sm:text-4xl">
             {post.title}
           </h1>
+          {/* ავტორი მხოლოდ მაშინ ჩანს, როცა ის ნამდვილად შეიყვანეს.
+
+              გამყოფი წერტილიც მასთან ერთად ქრება: ცარიელი ხელმოწერა ადრე
+              „· 18.08.2026"-ს ტოვებდა, ანუ სტრიქონი გატეხილად გამოიყურებოდა.
+              სწორედ ამიტომ ეწყობა ის სიად და არა ხელით. */}
           <p className="tnum flex flex-wrap items-center gap-2 text-sm text-gray-500">
-            <span>{post.authorName}</span>
-            <span aria-hidden>·</span>
-            {/* `<time>` მანქანისთვისაც იკითხება, ადამიანისთვისაც */}
-            <time dateTime={new Date(post.publishedAt ?? post.createdAt).toISOString()}>
-              {formatDate(post.publishedAt ?? post.createdAt)}
-            </time>
-            <span aria-hidden>·</span>
-            <span className="inline-flex items-center gap-1">
-              <Clock size={14} />
-              {post.readMinutes} წუთი
-            </span>
+            {[
+              post.authorName ? <span key="author">{post.authorName}</span> : null,
+              /* `<time>` მანქანისთვისაც იკითხება, ადამიანისთვისაც */
+              <time
+                key="date"
+                dateTime={new Date(post.publishedAt ?? post.createdAt).toISOString()}
+              >
+                {formatDate(post.publishedAt ?? post.createdAt)}
+              </time>,
+              <span key="read" className="inline-flex items-center gap-1">
+                <Clock size={14} />
+                {post.readMinutes} წუთი
+              </span>,
+            ]
+              .filter((item) => item !== null)
+              .map((item, index) => (
+                <Fragment key={item.key}>
+                  {index > 0 && <span aria-hidden>·</span>}
+                  {item}
+                </Fragment>
+              ))}
           </p>
         </header>
 

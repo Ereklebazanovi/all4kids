@@ -217,7 +217,10 @@ export function serviceJsonLd(
  * თარიღის ერთნაირობის შემთხვევაშიც ღირს.
  *
  * ავტორი `Person`-ია და არა `Organization`: სტატიას ადამიანი წერს და Google
- * ავტორის სახელს შედეგში აჩვენებს.
+ * ავტორის სახელს შედეგში აჩვენებს. ხელმოწერის გარეშე ის საერთოდ არ იწერება
+ * და არა „all4kids.ge"-თი ივსება: ამ ფაილის პირველი წესი ისაა, რომ აქ მხოლოდ
+ * ის წერია, რაც გვერდზე ადამიანსაც უწერია, ხოლო გამომცემელს `publisher`
+ * ისედაც აცხადებს.
  */
 export function articleJsonLd(post: BlogPost): JsonLdNode {
   const url = absoluteUrl(`/blog/${post.slug}`);
@@ -236,10 +239,12 @@ export function articleJsonLd(post: BlogPost): JsonLdNode {
     inLanguage: "ka-GE",
     datePublished: new Date(published).toISOString(),
     dateModified: new Date(post.updatedAt).toISOString(),
-    author: { "@type": "Person", name: post.authorName },
     publisher: { "@id": ORG_ID },
   };
 
+  if (post.authorName) {
+    node.author = { "@type": "Person", name: post.authorName };
+  }
   if (post.coverImage) node.image = images([post.coverImage]);
   return node;
 }

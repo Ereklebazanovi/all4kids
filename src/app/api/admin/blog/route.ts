@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getUidFromRequest } from "@/lib/server/auth";
-import { getSuperAdmin } from "@/lib/server/roles";
+import { isSuperAdmin } from "@/lib/server/roles";
 import {
   BlogError,
   createBlogPost,
@@ -18,8 +18,10 @@ import type { BlogPostInput } from "@/lib/blog-input";
    მარკირებად იქცევა და მისი გაფილტვრა ჩაწერის ერთადერთ გზაზე უნდა იდგეს.
    ბრაუზერში გაფილტვრა არაფერს იცავს, `firestore.rules` კი ტეგებს ვერ ამოწმებს.
 
-   მეორე მიზეზი უფრო ჩვეულებრივია: `slug`, `authorName`, `publishedAt` და
-   `readMinutes` სერვერზე ივსება, ანუ მოთხოვნის ტანს მათი კარნახი არ შეუძლია.
+   მეორე მიზეზი უფრო ჩვეულებრივია: `slug`, `publishedAt` და `readMinutes`
+   სერვერზე ივსება, ანუ მოთხოვნის ტანს მათი კარნახი არ შეუძლია. `authorName`
+   მათ შორის განზრახ არ არის: ის სტატიის ხელმოწერაა და არა ის, ვინც სისტემაშია
+   შესული, ანუ ჩვეულებრივი, არჩევითი ველია ფორმაში.
    ========================================================================== */
 
 /** ველების ჭერი. გრძელს `validateBlogPost` აჩერებს, აქ მხოლოდ ტიპი მოწმდება */
@@ -35,6 +37,9 @@ function readInput(body: unknown): BlogPostInput | null {
     title: raw.title,
     contentHtml: raw.contentHtml,
     excerpt: typeof raw.excerpt === "string" ? raw.excerpt : "",
+    /* ხელმოწერა ფორმიდან მოდის და ეს სწორია: ის ტექსტის ავტორია და არა
+       ის, ვინც სისტემაშია შესული. */
+    ...(typeof raw.authorName === "string" ? { authorName: raw.authorName } : {}),
     published: raw.published === true,
     ...(typeof raw.coverImage === "string" && raw.coverImage
       ? { coverImage: raw.coverImage }
@@ -49,8 +54,7 @@ function readInput(body: unknown): BlogPostInput | null {
 /** ახალი სტატია */
 export async function POST(request: Request) {
   const uid = await getUidFromRequest(request);
-  const admin = uid ? await getSuperAdmin(uid) : null;
-  if (!admin) {
+  if (!uid || !(await isSuperAdmin(uid))) {
     return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
   }
 
@@ -63,10 +67,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    /* ავტორი ანგარიშიდან და არა ფორმიდან. სახელის გარეშე დარჩენილი ანგარიშისთვის
-       ნაგულისხმევი მაინც სჭირდება: სტატიის ბოლოს ცარიელი ავტორი გატეხილად ჩანს. */
-    const post = await createBlogPost(input, admin.displayName || "რედაქცია");
-    return NextResponse.json(post);
+    return NextResponse.json(await createBlogPost(input));
   } catch (error) {
     if (error instanceof BlogError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
  */
 export async function PATCH(request: Request) {
   const uid = await getUidFromRequest(request);
-  if (!uid || !(await getSuperAdmin(uid))) {
+  if (!uid || !(await isSuperAdmin(uid))) {
     return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
   }
 
@@ -125,7 +126,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   const uid = await getUidFromRequest(request);
-  if (!uid || !(await getSuperAdmin(uid))) {
+  if (!uid || !(await isSuperAdmin(uid))) {
     return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
   }
 

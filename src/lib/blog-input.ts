@@ -19,6 +19,8 @@ export interface BlogPostInput {
   /** ცარიელი შეიძლება: მაშინ სერვერი მას ტექსტის დასაწყისიდან აწყობს */
   excerpt: string;
   coverImage?: string;
+  /** ხელმოწერა. ცარიელი ნიშნავს, რომ სტატიაზე ავტორი საერთოდ არ ჩანს */
+  authorName?: string;
   published: boolean;
   metaTitle?: string;
   metaDescription?: string;
@@ -26,6 +28,8 @@ export interface BlogPostInput {
 
 export const TITLE_MIN = 4;
 export const TITLE_MAX = 120;
+/** ხელმოწერის ჭერი. სახელი, ან „all4kids-ის რედაქცია" ტიპის დასახელება */
+export const AUTHOR_MAX = 60;
 /** ანოტაციის ჭერი 200-ია და არა 160: სიაში ის სრულად ჩანს და არა Google-ში */
 export const EXCERPT_MAX = 200;
 export const META_TITLE_MAX = 70;
@@ -63,6 +67,11 @@ export function validateBlogPost(
 
   if (input.excerpt.trim().length > EXCERPT_MAX) {
     return `ანოტაცია ${EXCERPT_MAX} სიმბოლოზე გრძელია.`;
+  }
+  /* სიგრძის გარდა არაფერი მოწმდება: ხელმოწერა არჩევითია და ცარიელი
+     სრულიად ნორმალური მდგომარეობაა. */
+  if ((input.authorName ?? "").trim().length > AUTHOR_MAX) {
+    return `ავტორის სახელი ${AUTHOR_MAX} სიმბოლოზე გრძელია.`;
   }
   if ((input.metaTitle ?? "").trim().length > META_TITLE_MAX) {
     return `SEO სათაური ${META_TITLE_MAX} სიმბოლოზე გრძელია.`;

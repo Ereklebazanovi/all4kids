@@ -10,6 +10,7 @@ import { Button, ButtonLink } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Badge, Card, Notice, SectionHeading } from "@/components/ui/Surface";
 import {
+  AUTHOR_MAX,
   CONTENT_MIN_CHARS,
   EXCERPT_MAX,
   META_DESCRIPTION_MAX,
@@ -45,6 +46,7 @@ export default function BlogPostForm({ post }: Props) {
   const [title, setTitle] = useState(post?.title ?? "");
   const [contentHtml, setContentHtml] = useState(post?.contentHtml ?? "");
   const [excerpt, setExcerpt] = useState(post?.excerpt ?? "");
+  const [authorName, setAuthorName] = useState(post?.authorName ?? "");
   const [coverImage, setCoverImage] = useState(post?.coverImage ?? "");
   const [metaTitle, setMetaTitle] = useState(post?.metaTitle ?? "");
   const [metaDescription, setMetaDescription] = useState(
@@ -63,6 +65,9 @@ export default function BlogPostForm({ post }: Props) {
       title,
       contentHtml,
       excerpt,
+      /* ცარიელიც იგზავნება და არა `undefined`: სერვერს უნდა შეეძლოს
+         არსებული ხელმოწერის წაშლა, გამოტოვება კი ძველს დატოვებდა. */
+      authorName,
       published,
       coverImage: coverImage || undefined,
       metaTitle: metaTitle || undefined,
@@ -135,6 +140,25 @@ export default function BlogPostForm({ post }: Props) {
             onChange={(event) => setTitle(event.target.value)}
             maxLength={TITLE_MAX}
             placeholder="მაგალითად, როგორ ავურჩიოთ ველოსიპედი ხუთი წლის ბავშვს"
+          />
+        </Field>
+
+        {/* ხელმოწერა და არა ანგარიშის სახელი. არჩევითია განზრახ: სტატიას
+            შეიძლება ხელს არავინ აწერდეს, და ცარიელი ველი სწორედ ამას
+            ნიშნავს. */}
+        <Field
+          label="ავტორი"
+          hint={
+            authorName
+              ? `${authorName.length}/${AUTHOR_MAX}`
+              : "არჩევითი. ცარიელი დატოვეთ და სტატიაზე ავტორი საერთოდ არ გამოჩნდება."
+          }
+        >
+          <Input
+            value={authorName}
+            onChange={(event) => setAuthorName(event.target.value)}
+            maxLength={AUTHOR_MAX}
+            placeholder="სახელი, ან მაგალითად all4kids-ის რედაქცია"
           />
         </Field>
 

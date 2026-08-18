@@ -1,5 +1,6 @@
 import "server-only";
 
+import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { refreshBlog } from "@/lib/server/cache";
@@ -26,9 +27,13 @@ import type { BlogPost } from "@/types";
    ამოწმებს. ამიტომ `blogPosts` კლიენტისთვის ჩაწერაზე დახურულია და ყველა
    ცვლილება `/api/admin/blog`-ს გადის.
 
-   რა ივსება მხოლოდ აქ და ფორმის შემონატანიდან არასდროს: `slug`, `authorName`,
+   რა ივსება მხოლოდ აქ და ფორმის შემონატანიდან არასდროს: `slug`,
    `publishedAt`, `readMinutes`, `excerpt` (თუ ცარიელია) და `contentHtml`-ის
    გაფილტრული ვერსია. ფორმას ამათგან არცერთის კარნახი არ შეუძლია.
+
+   `authorName` განზრახ **არ** არის ამ სიაში. ის ერთ დროს ადმინის ანგარიშიდან
+   იწერებოდა, რაც არასწორი აღმოჩნდა: ანგარიშს სისტემის მმართველი ხსნის და
+   არა ტექსტის ავტორი. ახლა ის ჩვეულებრივი, არჩევითი ველია ფორმაში.
    ========================================================================== */
 
 export class BlogError extends Error {}
@@ -103,19 +108,33 @@ function prepare(input: BlogPostInput) {
   };
 }
 
+/**
+ * ხელმოწერა.
+ *
+ * ცალკე ფუნქციაა, რადგან შექმნა და რედაქტირება მას სხვადასხვანაირად წერენ.
+ * ახალ დოკუმენტში ცარიელი ველი უბრალოდ არ იწერება, არსებულში კი ის უნდა
+ * **წაიშალოს**: ადმინმა შეიძლება სახელი წაშალოს, და გამოტოვება ძველ
+ * მნიშვნელობას ბაზაში დატოვებდა, ანუ სტატია ისევ ხელმოწერილი გამოჩნდებოდა.
+ * `FieldValue.delete()` კი მხოლოდ `update()`-ში მუშაობს და `add()`-ში
+ * შეცდომას აგდებს, ამიტომ ორი გზა ერთი არ ხდება.
+ */
+function authorFor(input: BlogPostInput): string {
+  return input.authorName?.trim() ?? "";
+}
+
 /** ახალი სტატია. აბრუნებს დოკუმენტის იდენტიფიკატორს */
 export async function createBlogPost(
-  input: BlogPostInput,
-  authorName: string
+  input: BlogPostInput
 ): Promise<{ id: string; slug: string }> {
   const fields = prepare(input);
   const slug = await uniqueSlug(fields.title);
   const now = Date.now();
+  const author = authorFor(input);
 
   const ref = await adminDb.collection(COLLECTIONS.blogPosts).add({
     ...fields,
     slug,
-    authorName,
+    ...(author ? { authorName: author } : {}),
     publishedAt: fields.published ? now : null,
     createdAt: now,
     updatedAt: now,
@@ -157,9 +176,14 @@ export async function updateBlogPost(
     ? existing.slug
     : await uniqueSlug(fields.title, id);
 
+  const author = authorFor(input);
+
   await ref.update({
     ...fields,
     slug,
+    /* ცარიელი ხელმოწერა ველს შლის და არა ცარიელ სტრიქონს წერს: გვერდი
+       „არსებობს თუ არა" კითხვას სვამს და არა „ცარიელია თუ არა". */
+    authorName: author ? author : FieldValue.delete(),
     publishedAt,
     updatedAt: Date.now(),
   });

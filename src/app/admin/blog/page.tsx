@@ -117,7 +117,7 @@ export default function AdminBlogPage() {
         <div className="grid gap-3 sm:grid-cols-2">
           <StatTile label="გამოქვეყნებული" value={String(published.length)} />
           <StatTile
-            label="ჩანახატი"
+            label="გამოუქვეყნებელი"
             value={String(drafts)}
             tone={drafts > 0 ? "warning" : "neutral"}
             hint={drafts > 0 ? "მხოლოდ თქვენ ხედავთ" : undefined}
@@ -173,8 +173,13 @@ export default function AdminBlogPage() {
                     )}
                   </div>
                   <p className="tnum mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
-                    <span>{post.authorName}</span>
-                    <span aria-hidden>·</span>
+                    {/* ავტორი არჩევითია, ანუ გამყოფიც მასთან ერთად ქრება */}
+                    {post.authorName && (
+                      <>
+                        <span>{post.authorName}</span>
+                        <span aria-hidden>·</span>
+                      </>
+                    )}
                     {/* გამოქვეყნების თარიღი ჩანს, თუ არსებობს: ჩანახატზე
                         შექმნის თარიღი ერთადერთი, რაც ვიცით. */}
                     <span>

@@ -234,7 +234,10 @@ async function createScenario(ctx) {
      `[e2e]` ფრჩხილები ტრანსლიტერაციაში ცილდება. */
   checkTrue("მისამართი ლათინურია", /^[a-z0-9-]+$/.test(post.slug));
   checkTrue("მისამართი სათაურს ჰგავს", post.slug.includes("velosiped"));
-  check("ავტორი ანგარიშიდან მოვიდა", post.authorName, `${TAG} რედაქტორი`);
+  /* ხელმოწერა არჩევითია: ცარიელი ველი საერთოდ არ უნდა ჩაიწეროს და არა
+     ცარიელი სტრიქონი დატოვოს. ადრე აქ ადმინის ანგარიშის სახელი იწერებოდა
+     ავტომატურად, რაც არასწორი იყო: ანგარიშს სისტემის მმართველი ხსნის. */
+  check("ხელმოწერის გარეშე ავტორი არ იწერება", post.authorName, undefined);
   check("ჩანახატს გამოქვეყნების თარიღი არ აქვს", post.publishedAt, null);
   check("ჩანახატი გამოქვეყნებული არ არის", post.published, false);
   checkTrue("კითხვის დრო დაითვალა", post.readMinutes >= 1);
@@ -318,9 +321,9 @@ async function trustScenario(ctx) {
     method: "POST",
     body: {
       ...postBody({ title: `${TAG} ნდობის ცდა` }),
-      /* ყველაფერი, რასაც სხეული ცდილობს დაიკარნახოს */
+      /* ყველაფერი, რასაც სხეული ცდილობს დაიკარნახოს. `authorName` აქ
+         განზრახ არ არის: ის ნამდვილად ფორმის ველია და უნდა გაივლიდეს. */
       slug: "gaparuli-misamarti",
-      authorName: "სხვისი სახელი",
       publishedAt: 1,
       readMinutes: 999,
       createdAt: 1,
@@ -331,12 +334,103 @@ async function trustScenario(ctx) {
   const post = await readPost(data.id);
 
   check("მისამართს სხეული ვერ დაიკარნახა", post.slug === "gaparuli-misamarti", false);
-  check("ავტორს სხეული ვერ დაიკარნახა", post.authorName, `${TAG} რედაქტორი`);
   check("გამოქვეყნების თარიღს სხეული ვერ დაიკარნახა", post.publishedAt, null);
   check("კითხვის დროს სხეული ვერ დაიკარნახა", post.readMinutes === 999, false);
   checkTrue("შექმნის თარიღი ნამდვილია", post.createdAt > 1_700_000_000_000);
 
   return data.id;
+}
+
+/* ---------- 4.5. ხელმოწერა ---------- */
+
+async function authorScenario(ctx) {
+  console.log("\nავტორის ველი");
+
+  /* შევსებული ხელმოწერა გვერდზე უნდა ჩანდეს */
+  const named = await api("/api/admin/blog", {
+    token: ctx.adminToken,
+    method: "POST",
+    body: postBody({
+      title: `${TAG} ხელმოწერილი სტატია`,
+      authorName: "ნინო ქავთარაძე",
+      published: true,
+    }),
+  });
+  check("ხელმოწერილი სტატია ინახება", named.status, 200);
+
+  const withAuthor = await readPost(named.data.id);
+  check("ავტორი ჩაიწერა", withAuthor.authorName, "ნინო ქავთარაძე");
+
+  const namedPage = await page(`/blog/${withAuthor.slug}`);
+  checkTrue("ავტორი გვერდზე ჩანს", namedPage.html.includes("ნინო ქავთარაძე"));
+  checkTrue(
+    "ავტორი სტრუქტურირებულ მონაცემებშია",
+    namedPage.html.includes('"Person"')
+  );
+
+  /* ხელმოწერის გარეშე გვერდზე არაფერი უნდა ჩანდეს */
+  const anonymous = await api("/api/admin/blog", {
+    token: ctx.adminToken,
+    method: "POST",
+    body: postBody({ title: `${TAG} ხელმოწერის გარეშე`, published: true }),
+  });
+  const withoutAuthor = await readPost(anonymous.data.id);
+  check("ავტორი არ ჩაწერილა", withoutAuthor.authorName, undefined);
+
+  const anonymousPage = await page(`/blog/${withoutAuthor.slug}`);
+  check("გვერდი იხსნება ავტორის გარეშეც", anonymousPage.status, 200);
+  /* `Person` მაშინაც არ უნდა იყოს: სტრუქტურირებული მონაცემები მხოლოდ იმას
+     ამბობს, რაც გვერდზე ადამიანსაც უწერია. */
+  check(
+    "ავტორი სტრუქტურირებულ მონაცემებში არ არის",
+    anonymousPage.html.includes('"Person"'),
+    false
+  );
+
+  /* რედაქტირებით ხელმოწერის წაშლა: ველი უნდა გაქრეს და არა დაიცალოს */
+  await api("/api/admin/blog", {
+    token: ctx.adminToken,
+    method: "PATCH",
+    body: {
+      id: named.data.id,
+      ...postBody({
+        title: `${TAG} ხელმოწერილი სტატია`,
+        authorName: "",
+        published: true,
+      }),
+    },
+  });
+  check("ხელმოწერა წაიშალა", (await readPost(named.data.id)).authorName, undefined);
+
+  /* და უკან დაბრუნება */
+  await api("/api/admin/blog", {
+    token: ctx.adminToken,
+    method: "PATCH",
+    body: {
+      id: named.data.id,
+      ...postBody({
+        title: `${TAG} ხელმოწერილი სტატია`,
+        authorName: "all4kids-ის რედაქცია",
+        published: true,
+      }),
+    },
+  });
+  check(
+    "ხელმოწერა უკან ემატება",
+    (await readPost(named.data.id)).authorName,
+    "all4kids-ის რედაქცია"
+  );
+
+  /* გრძელი სახელი უარს იღებს */
+  const tooLong = await api("/api/admin/blog", {
+    token: ctx.adminToken,
+    method: "POST",
+    body: postBody({
+      title: `${TAG} გრძელი ავტორი`,
+      authorName: "ა".repeat(61),
+    }),
+  });
+  check("ძალიან გრძელი ავტორი არ გადის", tooLong.status, 400);
 }
 
 /* ---------- 5. გამოქვეყნება და ხილვადობა ---------- */
@@ -378,7 +472,6 @@ async function visibilityScenario(ctx, draftId) {
   check("გამოქვეყნებული გვერდი იხსნება", live.status, 200);
   checkTrue("სათაური გვერდზეა", live.html.includes("როგორ ავირჩიოთ ველოსიპედი"));
   checkTrue("ტექსტი გვერდზეა", live.html.includes("უნაგირზე"));
-  checkTrue("ავტორი გვერდზეა", live.html.includes("რედაქტორი"));
   checkTrue(
     "სტრუქტურირებული მონაცემები გვერდზეა",
     live.html.includes("BlogPosting")
@@ -606,6 +699,7 @@ async function main() {
   const draftId = await createScenario(ctx);
   await sanitizeScenario(ctx);
   const trustId = await trustScenario(ctx);
+  await authorScenario(ctx);
   const slug = await visibilityScenario(ctx, draftId);
   await updateScenario(ctx, draftId, trustId);
   await accessScenario(ctx, draftId);

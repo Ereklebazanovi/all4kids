@@ -311,6 +311,22 @@ inside the catalog once a parent is selected.
   becomes a problem, filter channels inside `notify()`, which is where every such
   decision already lives. The three-active-post limit bounds volume, not
   commercial framing: three ads still fit inside it.
+- **The board carries a third kind, `looking`, and it is the cold-start fix.**
+  The annex names barter and giveaway, both of which are supply: their
+  precondition is that the parent already holds the thing. A new board's only
+  real problem is that it is empty, and supply is the expensive side to seed,
+  because posting a giveaway costs an item, a photo and a description. A wanted
+  post costs one sentence, so it fills the board and, more importantly, gives
+  the parent with a stroller in the hallway a concrete reason to act, which an
+  empty "post something" button never does. It is deliberately included in the
+  default "all" filter as well as its own chip: hiding it behind a chip nobody
+  clicks would remove the only effect it exists for. It has no photo and no
+  `wants` (the item does not exist yet), the server strips both rather than the
+  form merely hiding them, and it is excluded from the "N items found an owner"
+  counter, which counts handovers and not closed posts. Adding a kind means
+  touching `KINDS` in `src/lib/community-input.ts` and nothing else: the one
+  place that duplicated that list instead of reading it silently rejected the
+  new kind while the form happily offered it.
 - **A post expires, and that lifetime is the module, not a detail.** A dead
   listing is the one thing that kills these boards: the item is long gone, the
   post still stands, and the fifth parent to write gets no answer. `expiresAt`

@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CldImage } from "next-cloudinary";
-import { Eye, EyeOff, ExternalLink, Gift, MapPin, Repeat2, Trash2 } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  ExternalLink,
+  Gift,
+  MapPin,
+  Repeat2,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import { Badge, Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
@@ -13,6 +22,7 @@ import {
   setCommunityHidden,
   type CommunityListItem,
 } from "@/services/community";
+import { closedLabel, isLooking, kindBadge } from "@/lib/community-input";
 import { formatDate } from "@/lib/format";
 
 /* ==========================================================================
@@ -116,7 +126,9 @@ export default function AdminCommunityPage() {
                 />
               ) : (
                 <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-primary-50">
-                  {post.kind === "giveaway" ? (
+                  {isLooking(post.kind) ? (
+                    <Search size={20} className="text-accent-600" />
+                  ) : post.kind === "giveaway" ? (
                     <Gift size={20} className="text-primary-300" />
                   ) : (
                     <Repeat2 size={20} className="text-primary-300" />
@@ -126,11 +138,21 @@ export default function AdminCommunityPage() {
 
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={post.kind === "giveaway" ? "success" : "info"}>
-                    {post.kind === "giveaway" ? "ჩუქნის" : "ცვლის"}
+                  <Badge
+                    tone={
+                      isLooking(post.kind)
+                        ? "pending"
+                        : post.kind === "giveaway"
+                          ? "success"
+                          : "info"
+                    }
+                  >
+                    {kindBadge(post.kind)}
                   </Badge>
                   {post.isHidden && <Badge tone="danger">დამალული</Badge>}
-                  {post.status === "taken" && <Badge tone="neutral">გატანილია</Badge>}
+                  {post.status === "taken" && (
+                    <Badge tone="neutral">{closedLabel(post.kind)}</Badge>
+                  )}
                   {post.status === "expired" && (
                     <Badge tone="pending">ვადა გავიდა</Badge>
                   )}

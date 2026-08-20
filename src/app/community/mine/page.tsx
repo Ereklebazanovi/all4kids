@@ -22,7 +22,7 @@ import {
   type CommunityListItem,
 } from "@/services/community";
 import { formatDate } from "@/lib/format";
-import { MAX_ACTIVE_POSTS } from "@/lib/community-input";
+import { MAX_ACTIVE_POSTS, closeAction, closedLabel } from "@/lib/community-input";
 
 /**
  * ჩემი განცხადებები.
@@ -149,7 +149,7 @@ export default function MyCommunityPostsPage() {
                 ) : post.status === "active" ? (
                   <Badge tone="success">აქტიური</Badge>
                 ) : post.status === "taken" ? (
-                  <Badge tone="neutral">გატანილია</Badge>
+                  <Badge tone="neutral">{closedLabel(post.kind)}</Badge>
                 ) : (
                   <Badge tone="pending">ვადა გავიდა</Badge>
                 )}
@@ -174,7 +174,7 @@ export default function MyCommunityPostsPage() {
                         disabled={busy === post.id}
                       >
                         <Check size={14} />
-                        გატანილია
+                        {closeAction(post.kind)}
                       </Button>
                       <Button
                         variant="ghost"

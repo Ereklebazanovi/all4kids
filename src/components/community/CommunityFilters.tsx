@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { AGE_GROUPS } from "@/lib/taxonomy";
 import { CITIES } from "@/lib/regions";
+import { KINDS } from "@/lib/community-input";
 import type { CommunityFilters as Filters } from "@/lib/server/community";
 
 /**
@@ -92,18 +93,18 @@ export default function CommunityFilters({ filters }: { filters: Filters }) {
         >
           ყველა
         </Link>
-        <Link
-          href={hrefWith(filters, { kind: "giveaway" })}
-          className={cn(chip, filters.kind === "giveaway" ? on : off)}
-        >
-          ჩუქნიან
-        </Link>
-        <Link
-          href={hrefWith(filters, { kind: "barter" })}
-          className={cn(chip, filters.kind === "barter" ? on : off)}
-        >
-          ცვლიან
-        </Link>
+        {/* „ყველა" სამივეს აჩვენებს და „ვეძებ" მასში ჩათვლილია: ხმაურის
+            შიშით მისი გამოცალკევება ზუსტად იმ ეფექტს კლავს, რისთვისაც ის
+            არსებობს. მთავაზებელი თხოვნას უთხოვნელად უნდა ხედავდეს. */}
+        {KINDS.map((item) => (
+          <Link
+            key={item.value}
+            href={hrefWith(filters, { kind: item.value })}
+            className={cn(chip, filters.kind === item.value ? on : off)}
+          >
+            {item.badge}
+          </Link>
+        ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

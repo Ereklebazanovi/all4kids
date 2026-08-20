@@ -13,7 +13,8 @@ import {
   type CommunityFilters as Filters,
 } from "@/lib/server/community";
 import { isAgeGroup } from "@/lib/taxonomy";
-import { COMMUNITY_DAYS } from "@/lib/community-input";
+import { COMMUNITY_DAYS, KINDS } from "@/lib/community-input";
+import type { CommunityKind } from "@/types";
 
 /* ==========================================================================
    Community დაფა (დანართი 2.2).
@@ -62,8 +63,8 @@ export default async function CommunityPage({ searchParams }: Props) {
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
 
   const filters: Filters = {
-    ...(params.kind === "giveaway" || params.kind === "barter"
-      ? { kind: params.kind }
+    ...(KINDS.some((item) => item.value === params.kind)
+      ? { kind: params.kind as CommunityKind }
       : {}),
     ...(params.city ? { city: params.city } : {}),
     ...(params.age && isAgeGroup(params.age) ? { ageGroups: [params.age] } : {}),
@@ -108,7 +109,8 @@ export default async function CommunityPage({ searchParams }: Props) {
           </h1>
           <p className="max-w-2xl text-sm leading-relaxed text-gray-600">
             ბავშვი ნივთს სწრაფად უზრდება. რაც თქვენთან დერეფანში დგას, სხვა
-            ოჯახს ჯერ კიდევ სჭირდება. დაფა მშობლებისთვისაა და არა მაღაზიებისთვის.
+            ოჯახს ჯერ კიდევ სჭირდება. აქვე შეგიძლიათ დაწეროთ, თავად რას ეძებთ.
+            დაფა მშობლებისთვისაა და არა მაღაზიებისთვის.
           </p>
         </div>
 
@@ -139,7 +141,7 @@ export default async function CommunityPage({ searchParams }: Props) {
           description={
             hasFilters
               ? "სცადეთ სხვა ასაკი ან ქალაქი. ან თავად დადეთ განცხადება."
-              : "პირველი განცხადება თქვენი იქნება. ნივთი, რომელსაც ბავშვი გაუზარდა, სხვას ჯერ კიდევ სჭირდება."
+              : "პირველი განცხადება თქვენი იქნება. დადეთ ნივთი, რომელსაც ბავშვი გაუზარდა, ან დაწერეთ, რას ეძებთ."
           }
           action={
             <ButtonLink href="/community/new" variant="primary">

@@ -14,6 +14,7 @@ export const COLLECTIONS = {
   subOrders: "subOrders", // subcollection: orders/{id}/subOrders
   bookingRequests: "bookingRequests",
   communityPosts: "communityPosts",
+  contactViews: "contactViews", // ვინ რამდენი ნომერი ნახა დღეს
   blogPosts: "blogPosts",
   settings: "settings",
 } as const;

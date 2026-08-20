@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, MapPin, Repeat2, Gift, Clock } from "lucide-react";
+import { ArrowLeft, MapPin, Repeat2, Gift, Clock, Search } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
 import ContactReveal from "@/components/community/ContactReveal";
 import { Badge, Card, Container, Notice } from "@/components/ui/Surface";
 import { getCommunityPost } from "@/lib/server/community";
 import { ageGroupLabel } from "@/lib/taxonomy";
+import { isLooking, kindBadge } from "@/lib/community-input";
 import { formatDate } from "@/lib/format";
 
 /* ==========================================================================
@@ -45,7 +46,7 @@ export default async function CommunityPostPage({ params }: Props) {
   const post = await getCommunityPost(id);
   if (!post) notFound();
 
-  const isGiveaway = post.kind === "giveaway";
+  const looking = isLooking(post.kind);
 
   return (
     <Container size="narrow" className="py-8">
@@ -60,7 +61,9 @@ export default async function CommunityPostPage({ params }: Props) {
       {post.status === "taken" && (
         <div className="mb-6">
           <Notice tone="success">
-            ეს ნივთი უკვე გატანილია. დაფაზე სხვა განცხადებებია.
+            {looking
+              ? "ავტორმა ნივთი უკვე იპოვა. დაფაზე სხვა განცხადებებია."
+              : "ეს ნივთი უკვე გატანილია. დაფაზე სხვა განცხადებებია."}
           </Notice>
         </div>
       )}
@@ -68,18 +71,19 @@ export default async function CommunityPostPage({ params }: Props) {
       <div className="flex flex-col gap-6">
         <header className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={isGiveaway ? "success" : "info"}>
-              {isGiveaway ? (
-                <>
-                  <Gift size={12} />
-                  ჩუქნის
-                </>
+            <Badge
+              tone={
+                looking ? "pending" : post.kind === "giveaway" ? "success" : "info"
+              }
+            >
+              {looking ? (
+                <Search size={12} />
+              ) : post.kind === "giveaway" ? (
+                <Gift size={12} />
               ) : (
-                <>
-                  <Repeat2 size={12} />
-                  ცვლის
-                </>
+                <Repeat2 size={12} />
               )}
+              {kindBadge(post.kind)}
             </Badge>
             {post.categoryName && <Badge tone="neutral">{post.categoryName}</Badge>}
           </div>
@@ -126,7 +130,7 @@ export default async function CommunityPostPage({ params }: Props) {
         <Card className="flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-2">
             <h2 className="font-display text-base font-semibold text-gray-900">
-              აღწერა
+              {looking ? "რა სჭირდება" : "აღწერა"}
             </h2>
             {/* `whitespace-pre-line` და არა მარკირება: ეს ტექსტი
                 მომხმარებელმა დაწერა და HTML-ად ვერასდროს იქცევა. React
@@ -160,6 +164,12 @@ export default async function CommunityPostPage({ params }: Props) {
             <h2 className="font-display text-base font-semibold text-gray-900">
               დაკავშირება
             </h2>
+            {looking && (
+              <p className="text-sm text-gray-600">
+                თუ ეს ნივთი თქვენთან დგას, დაურეკეთ. სწორედ ასეთი თხოვნაა
+                ყველაზე მარტივი გზა, რომ გამოუყენებელმა ნივთმა პატრონი იპოვოს.
+              </p>
+            )}
             <ContactReveal postId={post.id} authorName={post.authorName} />
           </Card>
         )}

@@ -20,7 +20,8 @@
  *   8. სხვისი განცხადება არც იცვლება და არც იშლება
  *   9. ვადა: ვადაგასული სიიდან ვარდება, გვერდი 404-ს აბრუნებს
  *  10. ძებნა: ბრუნება და სინონიმი დაფაზეც მუშაობს
- *  11. წესები: კლიენტიდან არც ჩაწერა გადის და არც წაკითხვა
+ *  11. „ვეძებ": ფოტო და „სანაცვლოდ" იჭრება, „ყველა"-ში ჩანს, მრიცხველში არა
+ *  12. წესები: კლიენტიდან არც ჩაწერა გადის და არც წაკითხვა
  *
  * გაშვება (dev სერვერი უნდა მუშაობდეს):
  *   npm run dev
@@ -633,6 +634,78 @@ async function searchScenario(ctx) {
   return data.id;
 }
 
+/* ---------- 10a. „ვეძებ" ---------- */
+
+async function lookingScenario(ctx) {
+  console.log(`\n„ვეძებ"`);
+
+  /* ფოტოს და „სანაცვლოს" ვაგზავნით განზრახ: ფორმა მათ არ აჩვენებს, მაგრამ
+     მოთხოვნის ტანი ყველაფრის თქმას შეძლებს, და სერვერმა ორივე უნდა
+     მოაცილოს. თუ ისინი ჩაიწერება, ბარათი ფოტოს დახატავს იმ განცხადებაზე,
+     სადაც ნივთი ჯერ არ არსებობს. */
+  const { status, data } = await api("/api/community", {
+    token: ctx.otherToken,
+    method: "POST",
+    body: postBody({
+      kind: "looking",
+      title: `${TAG} ვეძებ მანეჟს`,
+      description: "პირველი ბავშვისთვის გვჭირდება, ერთი თვით მაინც.",
+      images: ["fake/photo-1", "fake/photo-2"],
+      wants: "არაფერს",
+      contactPhone: "555778899",
+    }),
+  });
+
+  /* შეცდომის ტექსტი პირდაპირ მტკიცებაშია: 400-ის მიზეზი რომ არ ჩანდეს,
+     ჩავარდნილი შემოწმება მხოლოდ იმას ამბობს, რომ „არ გავიდა". */
+  check(`დადება გადის (${data.error ?? ""})`, status, 200);
+  if (status !== 200) return null;
+
+  const post = await readPost(data.id);
+  check("ტიპი შენარჩუნდა", post.kind, "looking");
+  check("ფოტო მოიჭრა", post.images, []);
+  checkTrue(`„სანაცვლოდ" არ ჩაწერილა`, post.wants === undefined);
+  checkTrue("საძიებო თეგები მაინც აეწყო", (post.searchTokens ?? []).length > 0);
+
+  /* „ყველა"-ში ჩანს და ეს არჩევანია და არა შემთხვევითობა: ხმაურის შიშით
+     გამოცალკევება იმ ეფექტს კლავს, რისთვისაც ეს ტიპი არსებობს. */
+  const all = await page("/community");
+  checkTrue(`„ყველა"-ში ჩანს`, all.html.includes(`/community/${data.id}`));
+
+  const chip = await page("/community?kind=looking");
+  checkTrue("თავის ჩიპზე ჩანს", chip.html.includes(`/community/${data.id}`));
+
+  const offers = await page("/community?kind=giveaway");
+  checkTrue(
+    "გაჩუქების ჩიპზე არ ჩანს",
+    !offers.html.includes(`/community/${data.id}`)
+  );
+
+  const detail = await page(`/community/${data.id}`);
+  check("გვერდი იხსნება", detail.status, 200);
+  checkTrue(`გვერდი ამბობს „ეძებს"`, detail.html.includes("ეძებს"));
+
+  /* მრიცხველი გადაცემას ითვლის და არა დახურულ განცხადებებს: დახურული
+     „ვეძებ" შეიძლება იმიტომაც დაიხურა, რომ ავტორმა ნივთი მაღაზიაში იყიდა. */
+  const before = await takenCount();
+  await api("/api/community", {
+    token: ctx.otherToken,
+    method: "PATCH",
+    body: { id: data.id, status: "taken" },
+  });
+  const after = await takenCount();
+  check(`დახურული „ვეძებ" მრიცხველში არ ითვლება`, after, before);
+
+  return data.id;
+}
+
+/** „N ნივთმა პატრონი იპოვა" გვერდიდან. `null` თუ წარწერა არ ჩანს */
+async function takenCount() {
+  const { html } = await page("/community");
+  const match = html.match(/დღეში\s+(\d+)\s+ნივთმა/);
+  return match ? Number(match[1]) : 0;
+}
+
 /* ---------- 11. წესები ---------- */
 
 async function rulesScenario(ctx, postId) {
@@ -745,6 +818,7 @@ async function main() {
   await ownershipScenario(ctx, first);
   const barterId = await searchScenario(ctx);
   await listScenario(barterId);
+  await lookingScenario(ctx);
   await rulesScenario(ctx, first);
   await expiryScenario(ctx, first);
 

@@ -28,9 +28,31 @@ const MONTH_KEY = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
 });
 
+/* დღის ფორმატიორი ცალკეა, რადგან `MONTH_KEY`-ს რიცხვი საერთოდ არ აქვს
+   მითითებული: მისი `format()` „2026-08"-ს აბრუნებს და არა სრულ თარიღს. */
+const DAY_KEY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Tbilisi",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function monthKey(ms: number = Date.now()): string {
   // en-CA აბრუნებს „2026-08-15", თვე პირველი ორი სეგმენტია
   return MONTH_KEY.format(new Date(ms)).slice(0, 7);
+}
+
+/**
+ * დღის გასაღები: „2026-08-20".
+ *
+ * იმავე ფორმატიორს იყენებს, რასაც თვე, და იმავე მიზეზით არის თბილისის
+ * სარტყელზე: სერვერი UTC-ზე დგას, ანუ ქართული შუაღამის შემდეგ გაგზავნილი
+ * მოთხოვნა წინა დღეში ჩაჯდებოდა. დღიური ლიმიტი ამას პირდაპირ გრძნობს:
+ * მშობელი, რომელიც ღამის ერთზე დაფას ათვალიერებს, გუშინდელ ლიმიტს
+ * ჭამდა და ვერ მიხვდებოდა რატომ.
+ */
+export function dayKey(ms: number = Date.now()): string {
+  return DAY_KEY.format(new Date(ms));
 }
 
 /** წინა თვის გასაღები. სტრიქონული არითმეტიკა, რომ სარტყელს არ შეეხოს */

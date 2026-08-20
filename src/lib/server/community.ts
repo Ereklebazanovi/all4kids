@@ -17,12 +17,20 @@ import {
   MAX_ACTIVE_POSTS,
   MAX_IMAGES,
   REMIND_BEFORE_DAYS,
+  isLooking,
+  kindBadge,
   validateCommunityPost,
   type CommunityPostInput,
 } from "@/lib/community-input";
 import { phoneDigits } from "@/lib/phone";
 import { isAgeGroup } from "@/lib/taxonomy";
-import type { AgeGroup, CommunityPost, CommunityStatus, User } from "@/types";
+import type {
+  AgeGroup,
+  CommunityKind,
+  CommunityPost,
+  CommunityStatus,
+  User,
+} from "@/types";
 
 /* ==========================================================================
    Community დაფა: ბარტერი და გაჩუქება (დანართი 2.2).
@@ -119,8 +127,8 @@ async function prepare(input: CommunityPostInput) {
   );
 
   const title = input.title.trim();
-  /* ბარტერის ველი გაჩუქებაზე იგნორირდება: ტიპის შეცვლისას ძველი „სანაცვლოდ"
-     ბაზაში დარჩენილი ტექსტი განცხადებას ეწინააღმდეგებოდა. */
+  /* ბარტერის ველი სხვა ტიპებზე იგნორირდება: ტიპის შეცვლისას ძველი
+     „სანაცვლოდ" ბაზაში დარჩენილი ტექსტი განცხადებას ეწინააღმდეგებოდა. */
   const wants = input.kind === "barter" ? (input.wants ?? "").trim() : "";
 
   return {
@@ -129,7 +137,10 @@ async function prepare(input: CommunityPostInput) {
       kind: input.kind,
       title,
       description: input.description.trim(),
-      images: input.images.slice(0, MAX_IMAGES),
+      /* „ვეძებ"-ს ფოტო არ აქვს: ნივთი ჯერ არ არსებობს. ეს სერვერზე იჭრება
+         და არა მხოლოდ ფორმაზე იმალება, თორემ ტიპის შეცვლის შემდეგ ძველი
+         ფოტოები ბაზაში დარჩებოდა და ბარათი მათ ისევ დახატავდა. */
+      images: isLooking(input.kind) ? [] : input.images.slice(0, MAX_IMAGES),
       city: input.city.trim(),
       ageGroups: input.ageGroups.filter(isAgeGroup),
       parentCategoryId,
@@ -212,9 +223,7 @@ export async function createCommunityPost(
       uid: adminUid,
       type: "community.posted" as const,
       title: "ახალი განცხადება დაფაზე",
-      body: `${authorName}: „${fields.title}" (${
-        fields.kind === "giveaway" ? "გაჩუქება" : "ბარტერი"
-      }, ${fields.city})`,
+      body: `${authorName} ${kindBadge(fields.kind)}: „${fields.title}" (${fields.city})`,
       href: "/admin/community",
     }))
   );
@@ -409,7 +418,11 @@ export async function getContactPhone(id: string): Promise<string | null> {
    ========================================================================== */
 
 export interface CommunityFilters {
-  kind?: "giveaway" | "barter";
+  /* „ყველა" სამივეს აჩვენებს და არა მხოლოდ მთავაზებლებს. დაფაზე ჯერ
+     ორნიშნა რიცხვი განცხადებაა, ანუ გაფილტვრა პრობლემა არ არის, ხმაურის
+     შიშით კი სწორედ ის ეფექტი დაიკარგებოდა, რისთვისაც „ვეძებ" შემოვიდა:
+     მთავაზებელი მას უნდა ხედავდეს უთხოვნელად. */
+  kind?: CommunityKind;
   city?: string;
   ageGroups?: AgeGroup[];
   parentCategoryId?: string;
@@ -591,6 +604,12 @@ export function getCommunityPost(id: string): Promise<CommunityPublic | null> {
  *
  * `count()` აგრეგაცია ათას დოკუმენტს ერთ წაკითხვად ითვლის, ანუ ეს რიცხვი
  * პრაქტიკულად უფასოა.
+ *
+ * „ვეძებ" აქ **არ ითვლება** და ეს არსებითია და არა წვრილმანი. წარწერა
+ * ამბობს, რომ ნივთმა პატრონი იპოვა, ანუ ის გადაცემას ითვლის და არა
+ * დახურულ განცხადებებს. დახურული „ვეძებ" შეიძლება იმიტომაც დაიხურა, რომ
+ * ავტორმა ნივთი მაღაზიაში იყიდა, და ასეთი ჩათვლა რიცხვს ტყუილად აქცევს.
+ * ერთადერთი, რისთვისაც ეს რიცხვი არსებობს, სანდოობაა.
  */
 export function getTakenCount(): Promise<number> {
   return cached(
@@ -599,6 +618,7 @@ export function getTakenCount(): Promise<number> {
     async () => {
       const snap = await adminDb
         .collection(COLLECTIONS.communityPosts)
+        .where("kind", "in", ["giveaway", "barter"])
         .where("status", "==", "taken")
         .where("closedAt", ">=", Date.now() - COMMUNITY_DAYS * DAY_MS)
         .count()

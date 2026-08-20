@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Gift, Repeat2 } from "lucide-react";
+import { Gift, Repeat2, Search } from "lucide-react";
 import CityPicker from "@/components/CityPicker";
 import ImageUploader from "@/components/ImageUploader";
 import PhoneInput from "@/components/ui/PhoneInput";
@@ -14,13 +14,22 @@ import { AGE_GROUPS } from "@/lib/taxonomy";
 import { TBILISI } from "@/lib/regions";
 import {
   DESCRIPTION_MAX,
+  KINDS,
   MAX_IMAGES,
   TITLE_MAX,
   WANTS_MAX,
+  isLooking,
   validateCommunityPost,
   type CommunityPostInput,
 } from "@/lib/community-input";
 import type { AgeGroup, Category, CommunityKind } from "@/types";
+
+/** ხატულა ტიპზე. წარწერები `community-input.ts`-შია, ეს კი მხოლოდ ფორმისაა */
+const KIND_ICON: Record<CommunityKind, typeof Gift> = {
+  giveaway: Gift,
+  barter: Repeat2,
+  looking: Search,
+};
 
 /**
  * განცხადების ფორმა, საერთო დადებისა და რედაქტირებისთვის.
@@ -55,6 +64,8 @@ export default function CommunityForm({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const looking = isLooking(kind);
+
   useEffect(() => {
     /* მხოლოდ მთავარი კატეგორიები და მხოლოდ პროდუქტების ხიდან: დერეფანში
        მდგარი ნივთისთვის ქვე-კატეგორია ზედმეტად წვრილია, სერვისების ხე კი
@@ -84,7 +95,10 @@ export default function CommunityForm({
       title,
       description,
       ...(kind === "barter" ? { wants } : {}),
-      images,
+      /* „ვეძებ"-ზე ფოტოები არ იგზავნება: ტიპის შეცვლამდე ატვირთული ფოტო
+         ეკრანიდან ქრება და მოთხოვნაშიც არ უნდა წავიდეს. სერვერი მას
+         ისედაც აცლის, მაგრამ ორივე მხარეს ერთსა და იმავეს უნდა ხედავდეს. */
+      images: looking ? [] : images,
       city,
       ageGroups,
       parentCategoryId: parentCategoryId || null,
@@ -110,7 +124,7 @@ export default function CommunityForm({
   }
 
   const kindButton =
-    "flex flex-1 flex-col items-center gap-1.5 rounded-lg border px-4 py-3 text-sm transition-colors";
+    "flex flex-1 flex-col items-center gap-1.5 rounded-lg border px-3 py-3 text-sm transition-colors";
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
@@ -122,42 +136,48 @@ export default function CommunityForm({
           რას აკეთებთ?
         </legend>
         <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={() => setKind("giveaway")}
-            className={cn(
-              kindButton,
-              kind === "giveaway"
-                ? "border-primary-500 bg-primary-50 text-primary-800"
-                : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
-            )}
-          >
-            <Gift size={20} />
-            ვჩუქნი
-          </button>
-          <button
-            type="button"
-            onClick={() => setKind("barter")}
-            className={cn(
-              kindButton,
-              kind === "barter"
-                ? "border-primary-500 bg-primary-50 text-primary-800"
-                : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
-            )}
-          >
-            <Repeat2 size={20} />
-            ვცვლი
-          </button>
+          {KINDS.map((item) => {
+            const Icon = KIND_ICON[item.value];
+            return (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => setKind(item.value)}
+                className={cn(
+                  kindButton,
+                  kind === item.value
+                    ? "border-primary-500 bg-primary-50 text-primary-800"
+                    : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                )}
+              >
+                <Icon size={20} />
+                {item.label}
+              </button>
+            );
+          })}
         </div>
+        {looking && (
+          <p className="text-xs text-gray-500">
+            თხოვნა ნივთზეა და არა თანხაზე. ფოტო არ სჭირდება.
+          </p>
+        )}
       </fieldset>
 
-      <Field label="რა ნივთია" required hint={`მაქსიმუმ ${TITLE_MAX} სიმბოლო`}>
+      <Field
+        label={looking ? "რას ეძებთ" : "რა ნივთია"}
+        required
+        hint={`მაქსიმუმ ${TITLE_MAX} სიმბოლო`}
+      >
         <Input
           type="text"
           value={title}
           maxLength={TITLE_MAX}
           onChange={(event) => setTitle(event.target.value)}
-          placeholder="მაგალითად: სასეირნო ეტლი, კარგ მდგომარეობაში"
+          placeholder={
+            looking
+              ? "მაგალითად: სასეირნო ეტლი 0-1 წლის ბავშვისთვის"
+              : "მაგალითად: სასეირნო ეტლი, კარგ მდგომარეობაში"
+          }
         />
       </Field>
 
@@ -180,7 +200,11 @@ export default function CommunityForm({
       <Field
         label="აღწერა"
         required
-        hint="რა მდგომარეობაშია, რამდენი ხანი გამოიყენეთ, აქვს თუ არა დეფექტი."
+        hint={
+          looking
+            ? "რა ზომა, რა ასაკი, რამდენად სასწრაფოა. რაც უფრო კონკრეტულია, მით უფრო ადვილია პასუხის გაცემა."
+            : "რა მდგომარეობაშია, რამდენი ხანი გამოიყენეთ, აქვს თუ არა დეფექტი."
+        }
       >
         <Textarea
           rows={5}
@@ -190,26 +214,32 @@ export default function CommunityForm({
         />
       </Field>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium text-gray-800">
-          ფოტო
-          <span className="ml-2 text-xs font-normal text-gray-500">
-            მაქსიმუმ {MAX_IMAGES}. პირველი ბარათზე ჩანს.
+      {/* ატვირთვის ველი „ვეძებ"-ზე საერთოდ არ იხატება და არა გამორთულია:
+          ნივთი ჯერ არ არსებობს, ანუ გადასაღები არაფერია, ხოლო გამორთული
+          ველი მომხმარებელს აფიქრებინებს, რომ რაღაც აკლია. */}
+      {!looking && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-gray-800">
+            ფოტო
+            <span className="ml-2 text-xs font-normal text-gray-500">
+              მაქსიმუმ {MAX_IMAGES}. პირველი ბარათზე ჩანს.
+            </span>
           </span>
-        </span>
-        <ImageUploader
-          images={images}
-          max={MAX_IMAGES}
-          onAdd={(id) => setImages((current) => [...current, id])}
-          onRemove={(id) =>
-            setImages((current) => current.filter((item) => item !== id))
-          }
-        />
-      </div>
+          <ImageUploader
+            images={images}
+            max={MAX_IMAGES}
+            onAdd={(id) => setImages((current) => [...current, id])}
+            onRemove={(id) =>
+              setImages((current) => current.filter((item) => item !== id))
+            }
+          />
+        </div>
+      )}
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium text-gray-800">
-          რა ასაკს შეეფერება <span className="text-primary-500">*</span>
+          {looking ? "რა ასაკისთვის" : "რა ასაკს შეეფერება"}{" "}
+          <span className="text-primary-500">*</span>
         </legend>
         <div className="flex flex-wrap gap-2">
           {AGE_GROUPS.map((group) => (
@@ -250,7 +280,11 @@ export default function CommunityForm({
       <CityPicker
         value={city}
         onChange={setCity}
-        hint="ნივთი ხელით გადაეცემა, ამიტომ ქალაქი მთავარი ფილტრია."
+        hint={
+          looking
+            ? "სად შეგიძლიათ ნივთის წაღება."
+            : "ნივთი ხელით გადაეცემა, ამიტომ ქალაქი მთავარი ფილტრია."
+        }
       />
 
       <Field

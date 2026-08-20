@@ -28,6 +28,45 @@ export interface CommunityPostInput {
   contactPhone: string;
 }
 
+/**
+ * ტიპების წარწერები, ერთ ადგილას.
+ *
+ * სამივე სიტყვა ხუთ ეკრანზე ჩნდება (ბარათი, ფილტრი, გვერდი, ჩემი სია,
+ * ადმინის პანელი). ხუთ ადგილას ჩაწერილი წარწერა ერთ დღეს აუცილებლად
+ * დაშორდება, და მაშინ ერთი და იგივე განცხადება ორ სხვადასხვა სახელს
+ * ატარებს.
+ */
+export const KINDS: { value: CommunityKind; label: string; badge: string }[] = [
+  { value: "giveaway", label: "ვჩუქნი", badge: "ჩუქნის" },
+  { value: "barter", label: "ვცვლი", badge: "ცვლის" },
+  { value: "looking", label: "ვეძებ", badge: "ეძებს" },
+];
+
+export function kindBadge(kind: CommunityKind): string {
+  return KINDS.find((item) => item.value === kind)?.badge ?? "";
+}
+
+/**
+ * დახურვის სიტყვა.
+ *
+ * ერთი და იგივე `taken` სტატუსი ორ სხვადასხვა ამბავს ჰყვება: ნივთი
+ * გავიდა, თუ ეძებდა და იპოვა. „გატანილია" ძებნის განცხადებაზე უბრალოდ
+ * არასწორია.
+ */
+export function closedLabel(kind: CommunityKind): string {
+  return kind === "looking" ? "ნაპოვნია" : "გატანილია";
+}
+
+/** ღილაკის ტექსტი ავტორის სიაში, იმავე მიზეზით */
+export function closeAction(kind: CommunityKind): string {
+  return kind === "looking" ? "ვიპოვე" : "გატანილია";
+}
+
+/** ეძებს თუ სთავაზობს. ფოტო და „სანაცვლოდ" მხოლოდ მთავაზებელს აქვს */
+export function isLooking(kind: CommunityKind): boolean {
+  return kind === "looking";
+}
+
 export const TITLE_MIN = 4;
 export const TITLE_MAX = 80;
 export const DESCRIPTION_MIN = 10;
@@ -65,6 +104,24 @@ export const MAX_ACTIVE_POSTS = 3;
  */
 export const COMMUNITY_DAYS = 30;
 
+/**
+ * რამდენი ნომრის ნახვა შეიძლება ერთ ანგარიშზე დღეში.
+ *
+ * ავტორიზაციის მოთხოვნა ანონიმურ ბოტს აჩერებს, **რეგისტრირებულს კი არა**.
+ * განცხადებების id-ები საჯარო სიის HTML-შია, ანუ ერთი ნამდვილი ანგარიში
+ * საკმარისი იყო, რომ სკრიპტს მთელი დაფა გადაევლო და ყველა ნომერი
+ * რამდენიმე წუთში აეღო. სამპოსტიანი ლიმიტი აქ არაფერს შველის: ის ჩაწერას
+ * ზღუდავს და არა კითხვას.
+ *
+ * ოცი შეგნებული კომპრომისია. ნამდვილი მშობელი დღეში ხუთამდე განცხადებას
+ * თუ გახსნის, ანუ ჭერს ვერ იგრძნობს, ბოტისთვის კი მთელი დაფის აღება
+ * კვირებად იშლება და ამ დროში ის ადმინის თვალშიც ხვდება.
+ *
+ * ერთი და იმავე განცხადების ხელახლა გახსნა ლიმიტს არ ჭამს: ადამიანი,
+ * რომელიც გვერდს მეორედ ხსნის ან ნომერს კარგავს, დასჯილი არ უნდა იყოს.
+ */
+export const DAILY_CONTACT_VIEWS = 20;
+
 /** რამდენი დღით ადრე შევახსენოთ ავტორს. სამი დღე რეაგირებისთვის საკმარისია */
 export const REMIND_BEFORE_DAYS = 3;
 
@@ -80,8 +137,11 @@ export const DAY_MS = 86_400_000;
 export function validateCommunityPost(
   input: CommunityPostInput
 ): string | null {
-  if (input.kind !== "giveaway" && input.kind !== "barter") {
-    return "აირჩიეთ, ჩუქნით თუ ცვლით.";
+  /* სია `KINDS`-იდან და არა ხელით ჩამოთვლილი: ტიპის დამატებისას ეს ერთი
+     შემოწმება ჩუმად ჩამორჩებოდა და ახალი განცხადება ფორმაზე ჩანდა, სერვერი
+     კი მას უარყოფდა. სწორედ ასე მოხდა „ვეძებ"-ის დამატებისას. */
+  if (!KINDS.some((item) => item.value === input.kind)) {
+    return "აირჩიეთ, ჩუქნით, ცვლით თუ ეძებთ.";
   }
 
   const title = input.title.trim();
@@ -92,7 +152,11 @@ export function validateCommunityPost(
 
   const description = input.description.trim();
   if (description.length < DESCRIPTION_MIN) {
-    return "დაწერეთ, რა მდგომარეობაშია ნივთი. ერთი წინადადებაც კმარა.";
+    /* ტექსტი ტიპზეა მორგებული: „რა მდგომარეობაშია" იმას, ვისაც ნივთი ჯერ
+       არ აქვს, უბრალოდ არაფერს ეუბნება. */
+    return isLooking(input.kind)
+      ? "დაწერეთ, რა გჭირდებათ. ერთი წინადადებაც კმარა."
+      : "დაწერეთ, რა მდგომარეობაშია ნივთი. ერთი წინადადებაც კმარა.";
   }
   if (description.length > DESCRIPTION_MAX) {
     return `აღწერა ${DESCRIPTION_MAX} სიმბოლოზე გრძელია.`;
@@ -108,7 +172,12 @@ export function validateCommunityPost(
     }
   }
 
-  if (input.images.length > MAX_IMAGES) {
+  /* „ვეძებ"-ს ფოტო არ ეკუთვნის: ნივთი ჯერ არ არსებობს და გადასაღები
+     არაფერია. სერვერი მას ისედაც აცლის, აქ შეცდომა არ ბრუნდება, რადგან
+     ეს მომხმარებლის შეცდომა არ არის: ფორმაზე ატვირთვის ველი საერთოდ არ
+     ჩანს, ტიპის შეცვლისას კი უკვე ატვირთული ფოტო ჩუმად უნდა გაქრეს და
+     არა ფორმა გააჩეროს. */
+  if (!isLooking(input.kind) && input.images.length > MAX_IMAGES) {
     return `ფოტო მაქსიმუმ ${MAX_IMAGES}-ია.`;
   }
 

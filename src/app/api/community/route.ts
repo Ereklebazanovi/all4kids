@@ -9,9 +9,9 @@ import {
   updateCommunityPost,
 } from "@/lib/server/community";
 import { getMyCommunityPosts } from "@/lib/server/community";
-import { MAX_IMAGES, type CommunityPostInput } from "@/lib/community-input";
+import { KINDS, MAX_IMAGES, type CommunityPostInput } from "@/lib/community-input";
 import { isAgeGroup } from "@/lib/taxonomy";
-import type { AgeGroup } from "@/types";
+import type { AgeGroup, CommunityKind } from "@/types";
 
 /* ==========================================================================
    დაფაზე ჩაწერის ერთადერთი გზა.
@@ -42,13 +42,14 @@ function readInput(body: unknown): CommunityPostInput | null {
   if (!body || typeof body !== "object") return null;
   const raw = body as Record<string, unknown>;
 
-  if (raw.kind !== "giveaway" && raw.kind !== "barter") return null;
+  if (!KINDS.some((item) => item.value === raw.kind)) return null;
+  const kind = raw.kind as CommunityKind;
   if (typeof raw.title !== "string" || typeof raw.description !== "string") {
     return null;
   }
 
   return {
-    kind: raw.kind,
+    kind,
     title: raw.title,
     description: raw.description,
     ...(typeof raw.wants === "string" ? { wants: raw.wants } : {}),

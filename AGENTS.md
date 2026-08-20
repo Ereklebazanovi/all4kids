@@ -291,6 +291,35 @@ inside the catalog once a parent is selected.
   ends a tag early when a quoted attribute contains `>`, and a bare `<` in
   prose swallowed the next real tag. Both were parser disagreements with the
   browser, which is where sanitizers usually fail.
+- **On the community board the phone number is a field that must never reach a
+  response.** `contactPhone` sits on `communityPosts`, and `firestore.rules`
+  cannot split a read into fields: `allow read: if true` would have meant the
+  whole list of numbers is one request away, and revealing it on click would be
+  decoration rather than protection. So that collection is closed to the client
+  for **reads as well as writes**, every page is rendered on the server,
+  `toPublic()` in `src/lib/server/community.ts` strips the field, and the number
+  is issued separately by `/api/community/contact` to a signed-in account with a
+  real `users/{uid}` document (a guest token is as cheap as nothing to a bot).
+  The same rule closed a second hole the old placeholder rule had: the author's
+  unrestricted `update` let them flip `isHidden` back after an admin hid the
+  post, so moderation was an illusion.
+- **The board is post-moderated, and the notification is what makes that safe.**
+  Waiting for approval kills a giveaway board: a parent gives the thing away
+  today, not tomorrow. So a post appears immediately and the only thing standing
+  between an unread stranger's text and the site is `community.posted` reaching
+  the admin. Never remove that notification to reduce noise; if volume ever
+  becomes a problem, filter channels inside `notify()`, which is where every such
+  decision already lives. The three-active-post limit bounds volume, not
+  commercial framing: three ads still fit inside it.
+- **A post expires, and that lifetime is the module, not a detail.** A dead
+  listing is the one thing that kills these boards: the item is long gone, the
+  post still stands, and the fifth parent to write gets no answer. `expiresAt`
+  is 30 days from `bumpedAt`, the nightly sweep in `sweepCommunityPosts()` closes
+  what ran out and reminds the author three days earlier, and `remindedAt` stops
+  that reminder from firing on three consecutive nights. Renewing clears it, or
+  the second cycle would pass in silence. `status` (author and time) and
+  `isHidden` (admin) are deliberately two axes: merged into one, the author
+  reopens what the admin hid.
 - **An article's URL is frozen once it is published.** `updateBlogPost` only
   recomputes the slug while `publishedAt` is null. Editing a title is common,
   and changing a live URL sends every external link and every indexed result to

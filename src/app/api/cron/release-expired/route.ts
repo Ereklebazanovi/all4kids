@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
 import { releaseExpiredOrders } from "@/lib/server/orders";
+import { sweepCommunityPosts } from "@/lib/server/community";
 
 /**
- * ვადაგასული ჯავშნების გასუფთავება განრიგით.
+ * ვადაგასულის გასუფთავება განრიგით.
+ *
+ * ორ საქმეს აკეთებს: ათავისუფლებს მიტოვებული შეკვეთების მარაგს და ხურავს
+ * ვადაგასულ განცხადებებს დაფაზე. ცალკე განრიგი დაფისთვის განზრახ არ
+ * დაემატა: Hobby გეგმაზე cron-ების რაოდენობა შეზღუდულია, ორივე სამუშაო კი
+ * ერთი და იგივე ჯიშისაა და ერთმანეთს არ უშლის.
+ *
+ * 03:00 UTC თბილისში დილის შვიდია. ეს შემთხვევითი დამთხვევაა, მაგრამ
+ * მნიშვნელოვანი: დაფის შეხსენება ფოსტითაც მიდის და push-ითაც, ანუ ღამის
+ * სამზე გაშვებული განრიგი ავტორს ძილში გააღვიძებდა.
  *
  * მთავარი დაცვა checkout-ის შიგნითაა: ვადაგასული შეკვეთები ყოველი ახალი
  * შეკვეთის წინ თავისუფლდება, ანუ დაკავებული მარაგი მაშინ ბრუნდება, როცა ის
@@ -21,8 +31,14 @@ export async function GET(request: Request) {
   }
 
   try {
+    /* თანმიმდევრობით და არა პარალელურად: ორივე ერთსა და იმავე ბაზას წერს
+       და ღამის სამუშაოს სიჩქარე არავის აინტერესებს. */
     const released = await releaseExpiredOrders();
-    return NextResponse.json({ released });
+    const community = await sweepCommunityPosts();
+
+    /* რიცხვები პასუხში ჩანს განზრახ: ჩუმად მომუშავე განრიგი, რომელიც ერთ
+       დღეს შეწყვეტს მუშაობას, არავის შეუმჩნევია. */
+    return NextResponse.json({ released, community });
   } catch (error) {
     console.error("release-expired failed", error);
     return NextResponse.json({ error: "ოპერაცია ვერ შესრულდა" }, { status: 500 });

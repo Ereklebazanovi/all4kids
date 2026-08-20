@@ -12,6 +12,7 @@ import {
   ShoppingBag,
   Star,
   Store,
+  Users,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import PanelShell, { type PanelNavItem } from "@/components/panel/PanelShell";
@@ -30,6 +31,10 @@ const navItems: PanelNavItem[] = [
   /* ბლოგი მოდერაციისა და შეკვეთების ზღვარზე დგას განზრახ: ის არც რიგია და
      არც ფინანსი, არამედ ერთადერთი განყოფილება, სადაც ადმინი თავად წერს. */
   { href: "/admin/blog", label: "ბლოგი", icon: Newspaper },
+  /* დაფა ბლოგის გვერდით დგას და არა მოდერაციის რიგებთან: აქ არაფერი ელოდება
+     დამტკიცებას, განცხადება ისედაც გამოქვეყნებულია და ადმინის საქმე მხოლოდ
+     იმის დამალვაა, რაც არ უნდა იდგეს. */
+  { href: "/admin/community", label: "დაფა", icon: Users },
   { href: "/admin/orders", label: "შეკვეთები", icon: ShoppingBag },
   { href: "/admin/payouts", label: "ანგარიშსწორება", icon: Banknote },
   { href: "/admin/settings", label: "პარამეტრები", icon: Settings },

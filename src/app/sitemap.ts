@@ -36,6 +36,10 @@ const STATIC_PAGES: { path: string; priority: number; changeFrequency: "daily" |
   /* ბლოგის სია სერვისებზე ოდნავ დაბლა: ორგანულ ტრაფიკს თითოეული სტატია
      მოაქვს და არა სია, ანუ სიის ღირებულება ბმულების გადაცემაშია. */
   { path: "/blog", priority: 0.7, changeFrequency: "weekly" },
+  /* მხოლოდ დაფის სია, ცალკეული განცხადება არა: ის თხელი და ვადიანი ტექსტია
+     და ასეთი გვერდების მასა დომენს ასუსტებს. სწორედ ამიტომ აქვს განცხადების
+     გვერდს `noindex`, სიას კი არა. */
+  { path: "/community", priority: 0.5, changeFrequency: "daily" },
   { path: "/become-partner", priority: 0.6, changeFrequency: "monthly" },
   { path: "/terms", priority: 0.2, changeFrequency: "yearly" },
   { path: "/privacy", priority: 0.2, changeFrequency: "yearly" },

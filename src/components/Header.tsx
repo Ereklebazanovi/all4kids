@@ -246,6 +246,15 @@ export default function Header() {
                 ბლოგი
               </Link>
 
+              {/* დაფა იმავე მიზეზით მენიუშია: ის მაღაზიას არ ეცილება და
+                  ზედა ზოლში მისი ადგილი ყიდვის გზას აგრძელებდა. */}
+              <Link
+                href="/community"
+                className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
+              >
+                ბარტერი და გაჩუქება
+              </Link>
+
               <Link
                 href={panel ? panel.href : "/become-partner"}
                 className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"

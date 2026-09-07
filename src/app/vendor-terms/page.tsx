@@ -3,9 +3,9 @@ import LegalDocument from "@/components/legal/LegalDocument";
 import { vendorTerms } from "@/content/legal/vendor";
 
 export const metadata: Metadata = {
-  title: "ვენდორთან თანამშრომლობის წესები",
+  title: "გამყიდველთან თანამშრომლობის წესები",
   description:
-    "საკომისიო, გადარიცხვის ვადა, მიწოდება, დაბრუნება და ვენდორის ვალდებულებები all4kids.ge-ზე.",
+    "საკომისიო, გადარიცხვის ვადა, მიწოდება, დაბრუნება და გამყიდველის ვალდებულებები all4kids.ge-ზე.",
 };
 
 export default function VendorTermsPage() {

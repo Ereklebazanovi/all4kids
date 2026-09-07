@@ -3,6 +3,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { checkTaxId } from "@/lib/identifiers";
+import { makeSlug } from "@/lib/slug";
 import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
 import { VENDOR_TERMS_VERSION } from "@/content/legal/vendor";
 import {
@@ -19,6 +20,36 @@ import type {
   VendorContacts,
   VendorStatus,
 } from "@/types";
+
+/**
+ * მაღაზიის მისამართი დასახელებიდან.
+ *
+ * `makeSlug` ბოლოში ხუთ შემთხვევით სიმბოლოს ამატებს, ანუ შეჯახება
+ * გამორიცხულია და შემოწმებაც ზედმეტია. პროდუქტზე ეს კარგია, მაღაზიაზე კი
+ * არა: ეს ბმული ვენდორს ინსტაგრამის პროფილში უწერია და `bavshvebi-a7f3k`
+ * იქ დაზიანებულად გამოიყურება. ამიტომ ჯერ სუფთა ვარიანტს ვცდით და
+ * შემთხვევით ბოლოს მხოლოდ მაშინ ვამატებთ, როცა ის მართლა დაკავებულია.
+ *
+ * ერთი წაკითხვა თითო დამტკიცებაზე: ეს ის ადგილია, სადაც სუფთა მისამართი
+ * ბევრად მეტად ღირს.
+ */
+async function uniqueVendorSlug(
+  businessName: string,
+  excludeId?: string
+): Promise<string> {
+  const withSuffix = makeSlug(businessName);
+  const base = withSuffix.replace(/-[a-z0-9]{5}$/, "");
+  if (!base) return withSuffix;
+
+  const snap = await adminDb
+    .collection(COLLECTIONS.vendors)
+    .where("slug", "==", base)
+    .limit(1)
+    .get();
+
+  const taken = snap.docs.some((doc) => doc.id !== excludeId);
+  return taken ? withSuffix : base;
+}
 
 export class VendorApplicationError extends Error {}
 export class VendorStatusError extends Error {}
@@ -122,6 +153,10 @@ export async function createVendorApplication(
   const vendor: Vendor = {
     id: uid,
     ownerUid: uid,
+    /* მისამართი განაცხადის მომენტიდანვე არსებობს, მაგრამ ჯერ არ არის
+       გაყინული: დამტკიცებამდე ის ხელახლა გადაითვლება, რადგან განაცხადში
+       დაშვებული შეცდომა ჯერ არავის უნახავს. */
+    slug: await uniqueVendorSlug(businessName),
     businessName,
     contacts,
     legalType: input.legalType,
@@ -222,8 +257,20 @@ export async function approveVendor(vendorId: string): Promise<ListingCounts> {
   const ownerUid = vendor.ownerUid ?? vendorId;
   const now = Date.now();
 
+  /* მისამართი დამტკიცების მომენტში ბოლოჯერ ითვლება და იყინება: სწორედ
+     ახლა ხდება მაღაზია საჯარო. ერთხელ გაყინულს აღარაფერი ცვლის, არც
+     დასახელების რედაქტირება, თორემ ინსტაგრამზე გაზიარებული ბმული და
+     ინდექსში მოხვედრილი ჩანაწერი 404-ზე წავიდოდა. */
+  const slug = vendor.slugLockedAt
+    ? vendor.slug
+    : await uniqueVendorSlug(vendor.businessName, vendorId);
+
   const batch = adminDb.batch();
-  batch.update(ref, { status: "approved", updatedAt: now });
+  batch.update(ref, {
+    status: "approved",
+    ...(vendor.slugLockedAt ? {} : { slug, slugLockedAt: now }),
+    updatedAt: now,
+  });
   batch.update(adminDb.collection(COLLECTIONS.users).doc(ownerUid), {
     role: "vendor",
     updatedAt: now,

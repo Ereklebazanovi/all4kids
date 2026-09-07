@@ -300,6 +300,16 @@ inside the catalog once a parent is selected.
   `toPublic()` in `src/lib/server/community.ts` strips the field, and the number
   is issued separately by `/api/community/contact` to a signed-in account with a
   real `users/{uid}` document (a guest token is as cheap as nothing to a bot).
+  Sign-in alone was not enough and that gap is worth remembering: post ids sit
+  in the public list's HTML, so one real account could walk the board and take
+  every number in minutes, and the three-post limit does nothing about it
+  because it bounds writing, not reading. Hence `DAILY_CONTACT_VIEWS` per
+  account per day, counted in `contactViews/{uid}` inside a transaction on the
+  same path that issues the number. Re-opening a post already seen is free, and
+  the author's own post is free, or the ceiling would punish the people it is
+  meant to serve. That counter is its own collection and not a field on
+  `users/{uid}` for the same reason the push subscriptions are: that document
+  is client-writable by its owner, so the ceiling would be one `delete` away.
   The same rule closed a second hole the old placeholder rule had: the author's
   unrestricted `update` let them flip `isHidden` back after an admin hid the
   post, so moderation was an illusion.
@@ -336,6 +346,20 @@ inside the catalog once a parent is selected.
   the second cycle would pass in silence. `status` (author and time) and
   `isHidden` (admin) are deliberately two axes: merged into one, the author
   reopens what the admin hid.
+- **A shop has a public storefront at `/shops/{slug}`, and that slug is frozen
+  at approval.** Nothing in the annex asks for this page, and it was still
+  missing something the platform needs: a vendor had no link of their own. Their
+  items scatter through the catalog, the shop never appears as a whole, so the
+  vendor cannot bring their own audience, which is exactly what section 4 of the
+  annex asks them to do. The URL cannot use `vendors/{id}` because that id is
+  the owner's auth uid: not readable, not shareable, and not something to
+  publish. `slug` is written from `businessName` at application time and
+  recomputed once more at approval, then `slugLockedAt` freezes it forever, even
+  when the vendor later fixes the name. Same lesson as the blog, one step
+  earlier: before approval nobody has seen the shop, after it the link is in an
+  Instagram bio. `node backfill-vendor-slugs.mjs` fills older vendors and reads
+  the transliteration table out of `src/lib/slug.ts` rather than copying it, so
+  the backfill cannot drift from what the app writes.
 - **An article's URL is frozen once it is published.** `updateBlogPost` only
   recomputes the slug while `publishedAt` is null. Editing a title is common,
   and changing a live URL sends every external link and every indexed result to

@@ -13,6 +13,7 @@ import {
 } from "@/lib/search-tokens.mjs";
 import {
   COMMUNITY_DAYS,
+  DAILY_CONTACT_VIEWS,
   DAY_MS,
   MAX_ACTIVE_POSTS,
   MAX_IMAGES,
@@ -23,6 +24,7 @@ import {
   type CommunityPostInput,
 } from "@/lib/community-input";
 import { phoneDigits } from "@/lib/phone";
+import { dayKey } from "@/lib/format";
 import { isAgeGroup } from "@/lib/taxonomy";
 import type {
   AgeGroup,
@@ -379,16 +381,27 @@ export async function setCommunityHidden(
 }
 
 /**
- * საკონტაქტო ნომერი, მხოლოდ ავტორიზებულს.
+ * საკონტაქტო ნომერი, მხოლოდ ავტორიზებულს და დღიური ჭერით.
  *
  * ცალკე გზა და არა გვერდის ნაწილი: სერვერზე დახატულ HTML-ში ნომერი არ უნდა
  * მოხვდეს, თორემ „მხოლოდ ავტორიზებულს ეჩვენება" კოდის დათვალიერებით
  * გვერდის ავლით შემოვლებადია და მთელი ზომა უაზრდება.
  *
- * ქეშირებული არ არის: ეს ერთი დოკუმენტის წაკითხვაა კონკრეტულ მოქმედებაზე
- * და არა გვერდის ხატვა.
+ * ავტორიზაცია მარტო საკმარისი არ აღმოჩნდა. ის ანონიმურ ბოტს აჩერებს,
+ * რეგისტრირებულს კი არა: განცხადებების id-ები საჯარო სიაშია, ანუ ერთი
+ * ნამდვილი ანგარიშით სკრიპტი მთელ დაფას გადაივლიდა. ამიტომ დღეში
+ * `DAILY_CONTACT_VIEWS` ნომერია და მრიცხველი აქვე, ჩაწერის იმავე გზაზე
+ * ზის: შემოწმება, რომელიც მარშრუტში იწერება, მეორე მარშრუტის გაჩენისთანავე
+ * იკარგება.
+ *
+ * ქეშირებული არ არის: ეს კონკრეტული მოქმედებაა და არა გვერდის ხატვა.
  */
-export async function getContactPhone(id: string): Promise<string | null> {
+export class ContactLimitError extends Error {}
+
+export async function getContactPhone(
+  uid: string,
+  id: string
+): Promise<string | null> {
   const snap = await adminDb
     .collection(COLLECTIONS.communityPosts)
     .doc(id)
@@ -400,7 +413,58 @@ export async function getContactPhone(id: string): Promise<string | null> {
      ჩანს და ბმულის შენახვა ამ წესს არ უნდა უვლიდეს გვერდს. */
   if (post.isHidden || post.status === "expired") return null;
 
-  return post.contactPhone || null;
+  const phone = post.contactPhone || null;
+  if (!phone) return null;
+
+  /* საკუთარ განცხადებას ლიმიტი არ ეხება: ავტორი თავის ნომერს ისედაც
+     იცნობს და მისი დათვლა მხოლოდ ჭერს შეჭამდა. */
+  if (post.authorUid === uid) return phone;
+
+  await chargeContactView(uid, id);
+  return phone;
+}
+
+/**
+ * დღიური მრიცხველი.
+ *
+ * ტრანზაქციაში, რადგან პარალელური მოთხოვნები სწორედ ის შემთხვევაა,
+ * რომლისთვისაც ეს ლიმიტი არსებობს: სკრიპტი მოთხოვნებს ერთდროულად აგზავნის,
+ * ტრანზაქციის გარეშე კი ყველა მათგანი ერთსა და იმავე ძველ რიცხვს წაიკითხავს
+ * და ჭერს გვერდს აუვლის.
+ *
+ * ნანახი id-ები ინახება და არა უბრალო რიცხვი: ერთი და იმავე განცხადების
+ * მეორედ გახსნა უფასოა. მასივი ჭერით შემოსაზღვრულია, ანუ დოკუმენტი ვერ
+ * გაიზრდება.
+ *
+ * ცალკე კოლექციაა და არა ველი `users/{uid}`-ზე, იმავე მიზეზით, რის გამოც
+ * push-ის გამოწერები ცალკე ზის: მომხმარებლის დოკუმენტს `AuthContext`
+ * ბრაუზერში სტრიმავს და მისი მფლობელი მასზე ჩაწერასაც ახერხებს, ანუ
+ * მრიცხველი ერთდროულად გაჟონავდა და წაშლადი იქნებოდა.
+ */
+async function chargeContactView(uid: string, postId: string): Promise<void> {
+  const ref = adminDb.collection(COLLECTIONS.contactViews).doc(uid);
+  const today = dayKey();
+
+  await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const data = snap.exists
+      ? (snap.data() as { day?: string; ids?: string[] })
+      : {};
+
+    /* სხვა დღე ნიშნავს ახალ ფურცელს. ძველი id-ები არ გვჭირდება: ეს
+       მრიცხველია და არა ისტორია. */
+    const ids = data.day === today ? (data.ids ?? []) : [];
+
+    if (ids.includes(postId)) return;
+
+    if (ids.length >= DAILY_CONTACT_VIEWS) {
+      throw new ContactLimitError(
+        `დღეში ${DAILY_CONTACT_VIEWS} ნომრის ნახვა შეიძლება. ლიმიტი შუაღამისას განახლდება.`
+      );
+    }
+
+    tx.set(ref, { day: today, ids: [...ids, postId], updatedAt: Date.now() });
+  });
 }
 
 /* ==========================================================================

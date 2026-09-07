@@ -334,9 +334,23 @@ export default async function ProductPage({ params }: Props) {
                   </span>
                   <div>
                     <p className="label-caps text-gray-500">გამყიდველი</p>
-                    <p className="font-medium text-gray-900">
-                      {vendor.businessName}
-                    </p>
+                    {/* ბმული მაღაზიის ვიტრინაზე: მყიდველი, რომელსაც ერთი
+                        ნივთი მოეწონა, ხშირად იმავე მაღაზიის დანარჩენსაც
+                        ათვალიერებს. ეს არის cross-selling-ის ყველაზე იაფი
+                        ფორმა და ის ერთი ბმულია. ძველ ვენდორებს `slug` არ
+                        აქვთ, ამიტომ სახელი მაშინ უბრალო ტექსტად რჩება. */}
+                    {vendor.slug ? (
+                      <Link
+                        href={`/shops/${vendor.slug}`}
+                        className="font-medium text-gray-900 transition-colors hover:text-primary-700"
+                      >
+                        {vendor.businessName}
+                      </Link>
+                    ) : (
+                      <p className="font-medium text-gray-900">
+                        {vendor.businessName}
+                      </p>
+                    )}
                   </div>
                 </div>
                 {vendor.contacts.phone && (

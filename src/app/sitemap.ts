@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import {
   getProductCategories,
   getSitemapProducts,
+  getSitemapShops,
   SITEMAP_PRODUCT_CAP,
 } from "@/lib/server/catalog";
 import {
@@ -47,13 +48,14 @@ const STATIC_PAGES: { path: string; priority: number; changeFrequency: "daily" |
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [categories, products, serviceCategories, services, posts] =
+  const [categories, products, serviceCategories, services, posts, shops] =
     await Promise.all([
       getProductCategories(),
       getSitemapProducts(),
       getServiceCategories(),
       getSitemapServices(),
       getSitemapBlogPosts(),
+      getSitemapShops(),
     ]);
 
   const now = new Date();
@@ -110,6 +112,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
+  /* მაღაზიის ვიტრინა კატეგორიის დონეზე დგას: ის ერთი ბრენდის სრული
+     ასორტიმენტია და გარე ბმულებსაც სწორედ ის აგროვებს, რადგან ვენდორი მას
+     საკუთარ სოციალურ ქსელში დებს. */
+  const shopEntries = shops.map((shop) => ({
+    url: absoluteUrl(`/shops/${shop.slug}`),
+    lastModified: new Date(shop.updatedAt),
+    changeFrequency: "daily" as const,
+    priority: 0.8,
+  }));
+
   /* ჭერს რომ მივაღწიეთ, ეს ჩუმად არ უნდა გავიდეს: რუკა არასრულია და
      ძველი პროდუქტები ინდექსში ვეღარ ხვდება. ერთადერთი ადგილი, სადაც ამის
      დანახვა შეიძლება, ბილდის ჟურნალია. */
@@ -127,5 +139,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...serviceCategoryEntries,
     ...serviceEntries,
     ...blogEntries,
+    ...shopEntries,
   ];
 }

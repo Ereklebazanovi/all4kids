@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getUidFromRequest } from "@/lib/server/auth";
-import { getContactPhone } from "@/lib/server/community";
+import { ContactLimitError, getContactPhone } from "@/lib/server/community";
 
 /* ==========================================================================
    საკონტაქტო ნომერი, მხოლოდ ავტორიზებულს.
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const phone = await getContactPhone(id);
+    const phone = await getContactPhone(uid, id);
     if (!phone) {
       return NextResponse.json(
         { error: "განცხადება აღარ არის აქტიური" },
@@ -56,6 +56,11 @@ export async function GET(request: Request) {
     }
     return NextResponse.json({ phone });
   } catch (error) {
+    /* 429 და არა 400: ეს მოთხოვნა სწორია, უბრალოდ ძალიან ბევრჯერ მოვიდა.
+       ტექსტი პირდაპირ ეკრანზე გამოსატანია და ამბობს, როდის განახლდება. */
+    if (error instanceof ContactLimitError) {
+      return NextResponse.json({ error: error.message }, { status: 429 });
+    }
     console.error("getContactPhone failed", error);
     return NextResponse.json({ error: "ნომერი ვერ ჩაიტვირთა" }, { status: 500 });
   }

@@ -40,6 +40,9 @@ const API_KEY = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
 const PROJECT_ID = process.env.FIREBASE_ADMIN_PROJECT_ID;
 const TAG = "[e2e]";
 
+/** იგივე რიცხვი, რაც `DAILY_CONTACT_VIEWS`-ია `community-input.ts`-ში */
+const DAILY_LIMIT = 20;
+
 if (!API_KEY) {
   console.error("NEXT_PUBLIC_FIREBASE_API_KEY აკლია. გაუშვი --env-file=.env.local");
   process.exit(1);
@@ -368,6 +371,96 @@ async function phoneScenario(ctx, postId) {
   });
   check("ავტორიზებულს გაეცემა", real.status, 200);
   check("ნომერი სწორია", real.data.phone, "555112233");
+
+  /* იმავე განცხადების მეორედ გახსნა ლიმიტს არ ჭამს: ადამიანი, რომელიც
+     გვერდს ხელახლა ხსნის, დასჯილი არ უნდა იყოს. */
+  const views = await contactViews(ctx.otherUid);
+  await api(`/api/community/contact?id=${postId}`, { token: ctx.otherToken });
+  check("განმეორებითი ნახვა ლიმიტს არ ჭამს", await contactViews(ctx.otherUid), views);
+
+  /* ავტორს საკუთარი ნომერი უფასოდ ეძლევა */
+  const mineBefore = await contactViews(ctx.authorUid);
+  const own = await api(`/api/community/contact?id=${postId}`, {
+    token: ctx.authorToken,
+  });
+  check("ავტორი თავის ნომერს ხედავს", own.status, 200);
+  check(
+    "საკუთარი განცხადება ლიმიტში არ ითვლება",
+    await contactViews(ctx.authorUid),
+    mineBefore
+  );
+}
+
+/** რამდენი ნომერი ნახა ამ ანგარიშმა დღეს */
+async function contactViews(uid) {
+  const snap = await db.collection("contactViews").doc(uid).get();
+  return snap.exists ? (snap.data().ids ?? []).length : 0;
+}
+
+/* ---------- 5a. დღიური ლიმიტი ---------- */
+
+async function contactLimitScenario(ctx, postId) {
+  console.log("\nნომრების დღიური ლიმიტი");
+
+  /* ჭერამდე მისვლა ოცი ნამდვილი განცხადების დადებას მოითხოვდა, რაც
+     სამპოსტიან ლიმიტს ეჯახება. ამიტომ მრიცხველს პირდაპირ ვავსებთ
+     გამოგონილი id-ებით: შემოწმების საგანი თავად ჭერია და არა ის, როგორ
+     მივედით მასთან. */
+  const filler = Array.from({ length: DAILY_LIMIT }, (_, i) => `filler-${i}`);
+  await db.collection("contactViews").doc(ctx.otherUid).set({
+    day: todayKey(),
+    ids: filler,
+    updatedAt: Date.now(),
+  });
+
+  const blocked = await api(`/api/community/contact?id=${postId}`, {
+    token: ctx.otherToken,
+  });
+  check("ჭერზე მოთხოვნა ვარდება", blocked.status, 429);
+  checkTrue(
+    "შეცდომა ამბობს, როდის განახლდება",
+    String(blocked.data.error ?? "").includes("შუაღამისას")
+  );
+
+  /* უკვე ნანახი განცხადება ჭერზეც იხსნება: სხვა შემთხვევაში მშობელი,
+     რომელმაც ნომერი დღეს უკვე აიღო, საღამოს მას ვეღარ იპოვიდა. */
+  await db
+    .collection("contactViews")
+    .doc(ctx.otherUid)
+    .set({
+      day: todayKey(),
+      ids: [...filler.slice(1), postId],
+      updatedAt: Date.now(),
+    });
+
+  const seen = await api(`/api/community/contact?id=${postId}`, {
+    token: ctx.otherToken,
+  });
+  check("ჭერზეც იხსნება ის, რაც უკვე ნანახია", seen.status, 200);
+
+  /* გუშინდელი ფურცელი დღეს არ ითვლება */
+  await db.collection("contactViews").doc(ctx.otherUid).set({
+    day: "2020-01-01",
+    ids: filler,
+    updatedAt: Date.now(),
+  });
+
+  const fresh = await api(`/api/community/contact?id=${postId}`, {
+    token: ctx.otherToken,
+  });
+  check("გუშინდელი ლიმიტი დღეს არ მოქმედებს", fresh.status, 200);
+
+  await db.collection("contactViews").doc(ctx.otherUid).delete();
+}
+
+/** იგივე წესი, რაც `dayKey()`-ს: თბილისის სარტყელი */
+function todayKey() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tbilisi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
 /* ---------- 6. სასიცოცხლო ციკლი ---------- */
@@ -791,6 +884,9 @@ async function sweep(label) {
   for (const user of list.users) {
     if (!user.email?.startsWith("e2e-community-")) continue;
     await db.collection("users").doc(user.uid).delete().catch(() => {});
+    /* მრიცხველიც წაიშალოს, თორემ ჩავარდნილი გაშვება ბაზაში დატოვებდა
+       დოკუმენტს, რომელსაც პატრონი აღარ ჰყავს. */
+    await db.collection("contactViews").doc(user.uid).delete().catch(() => {});
     await auth.deleteUser(user.uid).catch(() => {});
     users += 1;
   }
@@ -813,6 +909,7 @@ async function main() {
   await trustScenario(ctx);
   await limitScenario(ctx);
   await phoneScenario(ctx, first);
+  await contactLimitScenario(ctx, first);
   await lifecycleScenario(ctx, first);
   await moderationScenario(ctx, first);
   await ownershipScenario(ctx, first);

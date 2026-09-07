@@ -55,7 +55,10 @@ export interface DeliveryTerms {
  */
 export interface VendorPublic {
   id: string;
+  /** მაღაზიის საჯარო მისამართი: `/shops/{slug}`. იხ. `Vendor.slug` */
+  slug?: string;
   businessName: string;
+  description?: string;
   logoUrl?: string;
   contacts: VendorContacts;
   legalType?: LegalType;
@@ -86,6 +89,28 @@ export interface Vendor {
   id: string;
   /** მფლობელი მომხმარებლის uid */
   ownerUid: string;
+  /**
+   * მაღაზიის საჯარო მისამართის ნაწილი: `/shops/{slug}`.
+   *
+   * `id`-ს ვერ გამოვიყენებთ, რადგან ის მფლობელის ავტორიზაციის uid-ია:
+   * ის არც იკითხება ბმულში და არც საჯაროდ გამოსატანია. მაღაზიის გვერდის
+   * მთელი აზრი კი სწორედ გაზიარებაა, ვენდორი მას ინსტაგრამზე დებს.
+   *
+   * არჩევითია ამ ველის დამატებამდე შექმნილი ვენდორების გამო:
+   * `node backfill-vendor-slugs.mjs` მათ ავსებს.
+   */
+  slug?: string;
+  /**
+   * როდის გაიყინა მისამართი.
+   *
+   * დამტკიცებამდე slug თავისუფლად გადაითვლება: განაცხადში დაშვებული
+   * შეცდომა ჯერ არავის უნახავს. დამტკიცების მომენტში მაღაზია საჯარო ხდება
+   * და მისამართი იყინება სამუდამოდ, მაშინაც კი, როცა ვენდორი დასახელებას
+   * შეასწორებს. იგივე გაკვეთილია, რაც ბლოგზე: გაზიარებული ბმული და
+   * ინდექსში მოხვედრილი ჩანაწერი 404-ზე არ უნდა მიდიოდეს, ხოლო
+   * დასახელების რედაქტირება ხშირია.
+   */
+  slugLockedAt?: number;
   businessName: string;
   description?: string;
   logoUrl?: string;

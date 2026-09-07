@@ -14,6 +14,7 @@ import type {
   Category,
   Gender,
   Product,
+  Service,
   Vendor,
   VendorPublic,
 } from "@/types";
@@ -737,10 +738,15 @@ export async function getVendorPublic(
   const snap = await adminDb.collection(COLLECTIONS.vendors).doc(vendorId).get();
   if (!snap.exists) return null;
 
-  const vendor = snap.data() as Vendor;
+  return toVendorPublic(snap.id, snap.data() as Vendor);
+}
+
+function toVendorPublic(id: string, vendor: Vendor): VendorPublic {
   return {
-    id: snap.id,
+    id,
+    slug: vendor.slug,
     businessName: vendor.businessName,
+    description: vendor.description,
     logoUrl: vendor.logoUrl,
     contacts: vendor.contacts ?? {},
     legalType: vendor.legalType,
@@ -751,4 +757,113 @@ export async function getVendorPublic(
     delivery: vendor.delivery,
     deliveryFee: vendor.deliveryFee ?? null,
   };
+}
+
+/* ==========================================================================
+   მაღაზიის საჯარო გვერდი.
+
+   ხელშეკრულებაში არ წერია და მაინც საჭიროა: დღეს ვენდორს ბმული არ აქვს.
+   მისი ნივთები კატალოგში იფანტება და მაღაზია არსად ჩანს მთლიანობაში, ანუ
+   მას საკუთარი აუდიტორიის მოყვანა არ შეუძლია. სწორედ ეს ბმული დგება
+   ინსტაგრამის პროფილში და სწორედ ის აქცევს ვენდორს ტრაფიკის წყაროდ და არა
+   მხოლოდ მიმღებად. დანართის მე-4 თავიც ამას ითხოვს: გაშვების დღეს
+   პლატფორმაზე 10-15 ვენდორის რეალური პროდუქცია უნდა იდოს.
+   ========================================================================== */
+
+/**
+ * მაღაზია მისამართით. `null` თუ არ არსებობს ან შეჩერებულია.
+ *
+ * მხოლოდ `approved`: შეჩერებული მაღაზიის გვერდი მისი ნივთების გარეშე
+ * დარჩებოდა (ისინი `suspended`-ში გადადის), ანუ ვიზიტორი ცარიელ ვიტრინას
+ * ნახავდა და იფიქრებდა, რომ მაღაზია გაკოტრდა.
+ */
+export function getVendorBySlug(slug: string): Promise<VendorPublic | null> {
+  let decoded = slug;
+  try {
+    decoded = decodeURIComponent(slug);
+  } catch {
+    /* არასწორი კოდირება, ვიყენებთ თავდაპირველს */
+  }
+
+  return cached(`shop:${decoded}`, FACET_SECONDS, async () => {
+    const snap = await adminDb
+      .collection(COLLECTIONS.vendors)
+      .where("slug", "==", decoded)
+      .where("status", "==", "approved")
+      .limit(1)
+      .get();
+
+    if (snap.empty) return null;
+    return toVendorPublic(snap.docs[0].id, snap.docs[0].data() as Vendor);
+  });
+}
+
+export interface ShopPage {
+  products: Product[];
+  total: number;
+}
+
+/**
+ * მაღაზიის ვიტრინა.
+ *
+ * იგივე დისციპლინა, რაც კატალოგში: ფილტრი მოთხოვნაშია, გვერდი `limit`-ით
+ * მოდის, რიცხვი `count()`-ით ითვლება და ყველაფერი ქეშირდება, რადგან ეს
+ * გვერდი ყველა ვიზიტორისთვის ერთი და იგივეა.
+ */
+export function getShopProducts(
+  vendorId: string,
+  page: number,
+  pageSize: number
+): Promise<ShopPage> {
+  return cached(`shop:products:${vendorId}:${page}:${pageSize}`, LIST_SECONDS, async () => {
+    const base = adminDb
+      .collection(COLLECTIONS.products)
+      .where("vendorId", "==", vendorId)
+      .where("status", "==", "approved");
+
+    const [snap, countSnap] = await Promise.all([
+      base
+        .orderBy("createdAt", "desc")
+        .offset((page - 1) * pageSize)
+        .limit(pageSize)
+        .get(),
+      base.count().get(),
+    ]);
+
+    return { products: snap.docs.map(toProduct), total: countSnap.data().count };
+  });
+}
+
+/** მაღაზიის სერვისები. ჭერით: ისინი ერთეულია და გვერდები არ სჭირდება */
+export function getShopServices(vendorId: string, max = 6): Promise<Service[]> {
+  return cached(`shop:services:${vendorId}:${max}`, LIST_SECONDS, async () => {
+    const snap = await adminDb
+      .collection(COLLECTIONS.services)
+      .where("vendorId", "==", vendorId)
+      .where("status", "==", "approved")
+      .orderBy("createdAt", "desc")
+      .limit(max)
+      .get();
+
+    return snap.docs.map(
+      (d) => ({ ...(d.data() as Omit<Service, "id">), id: d.id }) as Service
+    );
+  });
+}
+
+/** რუკისთვის: ყველა დამტკიცებული მაღაზია, ჭერით */
+export function getSitemapShops(): Promise<{ slug: string; updatedAt: number }[]> {
+  return cached("shop:sitemap", FACET_SECONDS, async () => {
+    const snap = await adminDb
+      .collection(COLLECTIONS.vendors)
+      .where("status", "==", "approved")
+      .limit(300)
+      .select("slug", "updatedAt")
+      .get();
+
+    return snap.docs
+      .map((doc) => doc.data() as Partial<Vendor>)
+      .filter((data): data is Vendor => Boolean(data.slug))
+      .map((data) => ({ slug: data.slug as string, updatedAt: data.updatedAt ?? Date.now() }));
+  });
 }

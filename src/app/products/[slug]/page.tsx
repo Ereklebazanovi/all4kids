@@ -15,6 +15,8 @@ import {
 import CloudImage from "@/components/CloudImage";
 import JsonLd from "@/components/JsonLd";
 import AddToCartButton from "@/components/AddToCartButton";
+import RecentlyViewed from "@/components/RecentlyViewed";
+import RelatedProducts from "@/components/catalog/RelatedProducts";
 import ReviewList from "@/components/reviews/ReviewList";
 import Stars from "@/components/reviews/Stars";
 import {
@@ -39,20 +41,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const product = await getProductBySlug(slug);
   if (!product) return { title: "პროდუქტი ვერ მოიძებნა" };
 
-  const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
   const description = product.description.slice(0, 160);
 
+  /* `images` აქ განზრახ აღარ წერია: ბარათს იმავე საქაღალდის
+     `opengraph-image.tsx` ხატავს და Next მას თავად აბამს. ცხადად ჩაწერილი
+     სია ფაილურ ვარიანტს გადაფარავდა, ანუ ისევ ნედლი ფოტო წავიდოდა
+     სახელისა და ფასის გარეშე, თანაც კვადრატი 1.91:1 ჩარჩოში მოჭრილი. */
   return {
     title: product.name,
     description,
     openGraph: {
       title: product.name,
       description,
-      images: product.images[0]
-        ? [
-            `https://res.cloudinary.com/${cloud}/image/upload/w_1200,h_630,c_fill/${product.images[0]}`,
-          ]
-        : [],
     },
   };
 }
@@ -386,6 +386,21 @@ export default async function ProductPage({ params }: Props) {
           </div>
         </div>
       </div>
+
+      {/* ორივე ბლოკი ბადის გარეთ დგას და არა მარჯვენა სვეტში: ისინი მთელ
+          სიგანეზე იშლება და ბადეს ეკუთვნის, და არა ამ ერთი ნივთის
+          აღწერას. რიგიც განზრახია: ჯერ ის, რაც ჩვენ ვთავაზობთ, მერე ის,
+          რაც მშობელმა თავად ნახა. */}
+      <RelatedProducts product={product} />
+
+      <RecentlyViewed
+        id={product.id}
+        slug={product.slug}
+        name={product.name}
+        price={product.price}
+        salePrice={product.salePrice}
+        image={product.images[0]}
+      />
     </Container>
   );
 }

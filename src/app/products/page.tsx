@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { recordSearchMiss } from "@/lib/server/search-misses";
 import {
   countWithoutQuery,
   getBrandOptions,
@@ -200,6 +202,27 @@ export default async function ProductsPage({
   const withoutQueryCount = searchFoundNothing
     ? await countWithoutQuery(filters)
     : 0;
+
+  /* ჩიხის ჩაწერა ადმინისთვის: რა ეძებეს და ვერ იპოვეს.
+
+     სამი პირობა და სამივე საჭიროა.
+
+     `result.total === 0` და არა `products.length === 0`: მეხუთე გვერდი
+     ცარიელია მაშინაც, როცა შედეგი ნამდვილად არსებობს, უბრალოდ პირველ
+     გვერდზეა. ამის ჩაწერა ტყუილს დაწერდა.
+
+     `filterCount === 0`: ფილტრებით მიღებული ნული ორაზროვანია. მშობელს
+     შეიძლება ნივთი ნამდვილად გვქონდეს, უბრალოდ სხვა ასაკზე. ჩიხი მაშინაა
+     ჩიხი, როცა მარტო სიტყვა დაიწერა და კატალოგმა ვერაფერი უპასუხა.
+
+     `page === 1`: მეორე გვერდის გახსნა იმავე სიტყვას მეორედ ითვლიდა.
+
+     `after()`-ის შიგნით: ეს ლოგია და მშობელი მას არ ელოდება. ჩაწერა
+     პასუხის გაგზავნის შემდეგ ხდება, ანუ ცარიელი ეკრანი ერთი ჩაწერით
+     უფრო ნელა არ დაიხატება. */
+  if (searchFoundNothing && result.total === 0 && filterCount === 0 && page === 1) {
+    after(() => recordSearchMiss(searchTerm));
+  }
 
   const panel = (
     <FilterPanel

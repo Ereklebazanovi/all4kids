@@ -696,6 +696,124 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   return snap.empty ? null : toProduct(snap.docs[0]);
 }
 
+/**
+ * იგივე პროდუქტი, ოღონდ ქეშირებული, გაზიარების ბარათისთვის.
+ *
+ * `getProductBySlug` განზრახ არ ქეშირდება: პროდუქტის გვერდს მარაგი და ფასი
+ * ახალი სჭირდება. გაზიარების ბარათს კი პირიქით: ის მარაგს საერთოდ არ ხატავს
+ * (იხ. `opengraph-image.tsx`), სამაგიეროდ მას ერთსა და იმავე ბმულზე
+ * კრაულერები რამდენჯერმე ითხოვენ, ხოლო ერთი გაზიარებული ბმული ათეულ
+ * მოთხოვნას იწვევს. ანუ ეს ზუსტად ის შემთხვევაა, რომელზეც წესი ამბობს:
+ * წაკითხვა, რომელსაც ყველა იზიარებს, უნდა დაიქეშოს და არა გამეორდეს.
+ *
+ * მარშრუტის `revalidate` აქ არ გამოდგებოდა და ეს ერთხელ უკვე იყო სცადილი:
+ * `firebase-admin` Next-ისთვის „არაქეშირებული მონაცემია", ანუ მარშრუტი
+ * მაინც დინამიური რჩება და ექსპორტი უბრალოდ ჩუმად უქმდება. ქეში მონაცემის
+ * დონეზე მუშაობს, ყველა ინსტანციისთვის საერთოა და კატალოგის ჭდეს ატარებს,
+ * ანუ `refreshCatalog()` მას მოდერაციაზე და რედაქტირებაზე ისედაც აგდებს.
+ */
+export function getProductCardBySlug(slug: string): Promise<Product | null> {
+  return cached(`product:card:${slug}`, FACET_SECONDS, () =>
+    getProductBySlug(slug)
+  );
+}
+
+/* --- მსგავსი ნივთები ---------------------------------------------------- */
+
+/** რამდენი ნივთი დგას პროდუქტის გვერდის ბოლოში. ბადე 2, 3 და 4 სვეტიანია */
+export const RELATED_LIMIT = 8;
+
+/** რა სჭირდება მსგავსების ასაწყობად. მთელი პროდუქტი აქ ზედმეტია */
+export type RelatedSeed = Pick<
+  Product,
+  "id" | "categoryId" | "parentCategoryId" | "ageGroups"
+>;
+
+/**
+ * მსგავსი ნივთები პროდუქტის გვერდისთვის.
+ *
+ * **არცერთ ახალ ინდექსს არ ითხოვს და ეს შემთხვევითი არ არის.** სამივე
+ * მოთხოვნა განზრახ იმეორებს კატალოგის უკვე არსებულ ფორმებს
+ * (`ageGroups` + `categoryId`, `categoryId`, `parentCategoryId`, ყველა
+ * `status`-თან და `createdAt`-თან ერთად), რადგან `firestore.indexes.json`-ში
+ * უკვე 85 ინდექსია პროდუქტებზე და Firestore-ის ჭერი 200-ია. ახალი ფორმის
+ * მოგონება აქ ერთ ბლოკს ემსახურებოდა და ბიუჯეტს კატალოგს აჭმევდა.
+ *
+ * საფეხურები თანმიმდევრობითია და არა პარალელური: ეს ხარჯია და არა სისწრაფე.
+ * თუ პირველმა საკმარისი იპოვა, დანარჩენი ორი საერთოდ არ იგზავნება. სამივეს
+ * გაშვება ყოველ ჯერზე 27 წაკითხვა იქნებოდა იმის ნაცვლად, რაც ჩვეულებრივ 9-ია.
+ *
+ * **დეგრადაცია ვიწროდან განიერისკენ სავალდებულოა.** ქვე-კატეგორია დღეს ხშირად
+ * თხელია და მხოლოდ პირველი საფეხური ბლოკს ცარიელს დატოვებდა. ცარიელი
+ * „მსგავსი ნივთები" კი უარესია, ვიდრე მისი არარსებობა: ის მშობელს ეუბნება,
+ * რომ მაღაზია ცარიელია. ამიტომაც არაფერს ვხატავთ, როცა სამივე საფეხურის
+ * შემდეგაც ცარიელია.
+ *
+ * ქეშის გასაღებში კატეგორიაც წერია და არა მარტო id: კატეგორიის შეცვლის
+ * შემდეგ პასუხი მაშინვე ახალია და არა ხუთი წუთის შემდეგ.
+ */
+export function getRelatedProducts(
+  product: RelatedSeed,
+  max: number = RELATED_LIMIT
+): Promise<Product[]> {
+  return cached(
+    `products:related:${product.id}:${product.categoryId}:${max}`,
+    LIST_SECONDS,
+    () => loadRelated(product, max)
+  );
+}
+
+async function loadRelated(
+  product: RelatedSeed,
+  max: number
+): Promise<Product[]> {
+  const approved = adminDb
+    .collection(COLLECTIONS.products)
+    .where("status", "==", "approved");
+
+  const found = new Map<string, Product>();
+
+  /* ერთი საფეხური. `max + 1` იმიტომ, რომ თავად ეს ნივთიც შედეგშია: მისი
+     გამორიცხვა მოთხოვნაში ცალკე ინდექსს მოითხოვდა, აქ კი ერთი ზედმეტი
+     დოკუმენტი ჯდება. */
+  async function collect(q: FirebaseFirestore.Query): Promise<void> {
+    const snap = await q.orderBy("createdAt", "desc").limit(max + 1).get();
+    for (const doc of snap.docs) {
+      if (doc.id === product.id || found.has(doc.id)) continue;
+      found.set(doc.id, toProduct(doc));
+      if (found.size >= max) return;
+    }
+  }
+
+  const ages = product.ageGroups ?? [];
+
+  /* 1. იგივე ქვე-კატეგორია და გადამკვეთი ასაკი: ყველაზე ახლო მსგავსება.
+        ასაკი აქ პირველია, რადგან საბავშვო კატალოგში სწორედ ის განსაზღვრავს,
+        გამოადგება თუ არა ნივთი ამ ბავშვს. ასაკები მაქსიმუმ ექვსია, ანუ
+        დიზიუნქციების ბიუჯეტს (30) არ ეხება. */
+  if (ages.length > 0) {
+    await collect(
+      approved
+        .where("categoryId", "==", product.categoryId)
+        .where("ageGroups", "array-contains-any", ages)
+    );
+  }
+
+  // 2. იგივე ქვე-კატეგორია, ასაკის გარეშე
+  if (found.size < max) {
+    await collect(approved.where("categoryId", "==", product.categoryId));
+  }
+
+  // 3. მთელი განყოფილება. ძველ პროდუქტებს ეს ველი არ აქვთ
+  if (found.size < max && product.parentCategoryId) {
+    await collect(
+      approved.where("parentCategoryId", "==", product.parentCategoryId)
+    );
+  }
+
+  return [...found.values()];
+}
+
 export function getProductCategories(): Promise<Category[]> {
   return cached("categories:product", FACET_SECONDS, async () => {
     const snap = await adminDb

@@ -6,6 +6,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ScrollToTop from "@/components/ScrollToTop";
+import CookieNotice from "@/components/CookieNotice";
 import InstallPrompt from "@/components/pwa/InstallPrompt";
 import ServiceWorker from "@/components/pwa/ServiceWorker";
 import { IS_INDEXABLE, SITE_URL } from "@/lib/site";
@@ -123,11 +124,14 @@ export default function RootLayout({
           <Header />
           <main className="min-w-0 flex-1">{children}</main>
           <Footer />
-          {/* ორივე ინტერფეისს არაფერს უმატებს, სანამ საჭირო არ გახდება:
-              worker რეგისტრაციაა ხატვის გარეშე, ბანერი კი მხოლოდ მაშინ
-              ჩნდება, როცა ბრაუზერმა ინსტალაცია შემოგვთავაზა. */}
+          {/* სამივე ინტერფეისს არაფერს უმატებს, სანამ საჭირო არ გახდება:
+              worker რეგისტრაციაა ხატვის გარეშე, ინსტალაციის ბანერი მხოლოდ
+              მაშინ ჩნდება, როცა ბრაუზერმა შემოგვთავაზა, cookie-ს ზოლი კი
+              მხოლოდ მაშინ, სანამ მას არ უპასუხეს. ორივე ზოლი ეკრანის
+              ბოლოშია, ამიტომ ინსტალაციისა ელოდება cookie-სას. */}
           <ServiceWorker />
           <InstallPrompt />
+          <CookieNotice />
         </AuthProvider>
       </body>
     </html>

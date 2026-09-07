@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Newspaper,
   PackageCheck,
+  SearchX,
   Settings,
   ShoppingBag,
   Star,
@@ -27,6 +28,9 @@ const navItems: PanelNavItem[] = [
   { href: "/admin/products", label: "პროდუქტები", icon: PackageCheck },
   { href: "/admin/services", label: "სერვისები", icon: ConciergeBell },
   { href: "/admin/categories", label: "კატეგორიები", icon: FolderTree },
+  /* კატეგორიების გვერდით დგას განზრახ: ეს ორივე კატალოგის შიგთავსზეა.
+     ჩიხების სია იმას პასუხობს, რა აკლია, კატეგორიები კი იმას, სად ჩადგება. */
+  { href: "/admin/search", label: "ძებნის ჩიხები", icon: SearchX },
   { href: "/admin/reviews", label: "შეფასებები", icon: Star },
   /* ბლოგი მოდერაციისა და შეკვეთების ზღვარზე დგას განზრახ: ის არც რიგია და
      არც ფინანსი, არამედ ერთადერთი განყოფილება, სადაც ადმინი თავად წერს. */

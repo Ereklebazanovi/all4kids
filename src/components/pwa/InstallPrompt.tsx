@@ -15,6 +15,11 @@ import {
   subscribeToDisplayMode,
   subscribeToOffer,
 } from "@/components/pwa/install-state";
+import {
+  readCookieConsent,
+  serverCookieConsent,
+  subscribeToCookieConsent,
+} from "@/lib/cookie-consent";
 
 /* ==========================================================================
    ავტომატური შეთავაზება.
@@ -67,6 +72,16 @@ export default function InstallPrompt() {
   const inApp = useSyncExternalStore(stable, readInAppBrowser, () => false);
   const snoozed = useSyncExternalStore(stable, readSnoozed, () => true);
 
+  /* Cookie-ს ზოლიც ეკრანის ბოლოშია. ორი ზოლი ერთდროულად მობილურზე
+     ერთმანეთს ფარავს და ორივე გატეხილად გამოიყურება, ამიტომ ეს ბანერი
+     ელოდება. მოცდა იაფია: cookie-ს ზოლს ერთი შეხება ხურავს სამუდამოდ,
+     ინსტალაციის შეთავაზება კი არსად ქრება. */
+  const cookiesAnswered = useSyncExternalStore(
+    subscribeToCookieConsent,
+    readCookieConsent,
+    serverCookieConsent
+  );
+
   const snooze = useCallback(() => {
     try {
       window.localStorage.setItem(
@@ -87,7 +102,7 @@ export default function InstallPrompt() {
     else setClosed(true);
   }, [snooze]);
 
-  if (closed || standalone || snoozed) return null;
+  if (closed || standalone || snoozed || !cookiesAnswered) return null;
   if (BUSY_PATHS.some((path) => pathname.startsWith(path))) return null;
 
   /* შიდა ბრაუზერში ბანერი უაზროა: იქ დაყენება არც ღილაკით მუშაობს და

@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { ogColors, ogFonts } from "@/lib/server/og-theme";
 
 /* ==========================================================================
    გაზიარების სურათი.
@@ -13,6 +14,8 @@ import { join } from "node:path";
 
    სურათი კოდიდან იხატება და არა ხელით მომზადებული ფაილიდან: ასე ის
    დიზაინ-სისტემას მიჰყვება და ფერის შეცვლისას ხელახლა არ უნდა დაიხატოს.
+   ფერებსა და შრიფტს `src/lib/server/og-theme.ts` გასცემს, რომელსაც
+   პროდუქტის ბარათიც იზიარებს.
    ========================================================================== */
 
 export const alt =
@@ -22,52 +25,12 @@ export const alt =
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-/**
- * ტოკენები `globals.css`-იდან.
- *
- * აქ hex-ს ხელით ვერ ჩავწერდი, მაგრამ Tailwind-ის კლასებიც არ მუშაობს:
- * სურათს სხვა ძრავა ხატავს და ის სტილების ფაილს საერთოდ ვერ ხედავს.
- * ამიტომ ერთადერთი წყარო მაინც `globals.css` რჩება, უბრალოდ ჩაწერის
- * მომენტში იკითხება. ტოკენის სახელის შეცვლისას აქ ხმამაღლა გაფუჭდება და
- * არა ჩუმად: სწორედ ეს არის აზრი.
- */
-async function designTokens(): Promise<Map<string, string>> {
-  const css = await readFile(
-    join(process.cwd(), "src", "app", "globals.css"),
-    "utf8"
-  );
-
-  const tokens = new Map<string, string>();
-  for (const match of css.matchAll(/--color-([a-z0-9-]+):\s*(#[0-9a-fA-F]{3,8})/g)) {
-    tokens.set(match[1], match[2]);
-  }
-  // გვერდის ფონი ცალკე ცვლადია და არა ფერების ოჯახის ნაწილი
-  const page = css.match(/--page:\s*(#[0-9a-fA-F]{3,8})/);
-  if (page) tokens.set("page", page[1]);
-
-  return tokens;
-}
-
 export default async function Image() {
-  const [regular, bold, kid, tokens] = await Promise.all([
-    readFile(join(process.cwd(), "assets", "NotoSansGeorgian-400.ttf")),
-    readFile(join(process.cwd(), "assets", "NotoSansGeorgian-700.ttf")),
+  const [kid, color, fonts] = await Promise.all([
     readFile(join(process.cwd(), "public", "illustrations", "kids", "kid-5.png")),
-    designTokens(),
+    ogColors(),
+    ogFonts(),
   ]);
-
-  /* ტოკენი აუცილებლად უნდა არსებობდეს. ჩუმი „თუ არა, მაშინ შავი" აქ ცუდი
-     იქნებოდა: სურათი აიწყობოდა, უბრალოდ არასწორი ფერებით, და ამას მხოლოდ
-     მაშინ შევამჩნევდით, როცა ვინმე ბმულს გააზიარებდა. */
-  const color = (name: string): string => {
-    const value = tokens.get(name);
-    if (!value) {
-      throw new Error(
-        `გაზიარების სურათი: ტოკენი „${name}" globals.css-ში ვერ მოიძებნა`
-      );
-    }
-    return value;
-  };
 
   const kidSrc = `data:image/png;base64,${kid.toString("base64")}`;
 
@@ -224,12 +187,6 @@ export default async function Image() {
         </div>
       </div>
     ),
-    {
-      ...size,
-      fonts: [
-        { name: "Noto Sans Georgian", data: regular, style: "normal", weight: 400 },
-        { name: "Noto Sans Georgian", data: bold, style: "normal", weight: 700 },
-      ],
-    }
+    { ...size, fonts }
   );
 }

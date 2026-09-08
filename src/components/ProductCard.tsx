@@ -42,15 +42,31 @@ import type { Product } from "@/types";
 export default function ProductCard({
   product,
   vendorName,
+  ageFiltered = false,
 }: {
   product: Product;
   /** მრავალვენდორიან კატალოგში მყიდველმა უნდა იცოდეს, ვისგან ყიდულობს */
   vendorName?: string;
+  /**
+   * მოქმედებს თუ არა ასაკის ფილტრი. ასეთ დროს ჩიპი არ იხატება.
+   *
+   * ეს რეალურ ჩივილზე გაკეთდა და მიზეზი ღირს დამახსოვრებას. მშობელი
+   * ირჩევს „1-3 წელი"-ს, კატალოგი 109 სწორ პროდუქტს აბრუნებს, ბარათებზე
+   * კი წერია „0-3", „1-6" და „1-12": 109-იდან 75-ზე ფილტრისგან
+   * განსხვავებული რიცხვი დგას. შედეგი სწორია (სამივე მართლაც მოიცავს
+   * 1-3-ს), მაგრამ ეკრანი გატეხილ ფილტრად იკითხება.
+   *
+   * ჩიპი პასუხობს კითხვას „რომელი ასაკისთვისაა ეს". როცა ფილტრი უკვე
+   * ჩართულია, ამ კითხვას მშობელმა თავად უპასუხა, ანუ ჩიპი აღარაფერს
+   * ამბობს და მხოლოდ ეწინააღმდეგება არჩევანს. ფილტრის გარეშე ის ისევ
+   * ჩანს, სადაც ის მართლა ინფორმაციაა.
+   */
+  ageFiltered?: boolean;
 }) {
   const hasSale = product.salePrice != null;
   const soldOut = product.stock === 0;
   const lowStock = !soldOut && product.stock <= 3;
-  const age = ageRangeLabel(product.ageGroups);
+  const age = ageFiltered ? null : ageRangeLabel(product.ageGroups);
 
   // ფასდაკლების პროცენტი კონკრეტულია, სიტყვა „ფასდაკლება" კი არაფერს ამბობს
   const discount = hasSale

@@ -1,15 +1,21 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { cn } from "@/lib/cn";
 import {
+  ChevronRight,
+  ConciergeBell,
   Gift,
+  type LucideIcon,
   LogOut,
   Menu,
+  Newspaper,
   Package,
   PackageCheck,
   ShieldCheck,
+  Smartphone,
   Store,
   Truck,
   UserRound,
@@ -32,6 +38,73 @@ function SearchBarSkeleton({ className }: { className?: string }) {
     <div className={className}>
       <div className="h-10 w-full rounded-full border border-gray-200 bg-gray-50" />
     </div>
+  );
+}
+
+/* ==========================================================================
+   მობილური მენიუს რიგი.
+
+   ადრე აქ ხუთი ერთნაირი ნაცრისფერი სტრიქონი ეწყო და მენიუ სიად იკითხებოდა
+   და არა ნავიგაციად: საბავშვო მაღაზიის ერთადერთი მენიუ ტელეფონზე ისეთივე
+   იყო, როგორიც პარამეტრების გვერდი.
+
+   ხატულა ფერად ბალიშზე დგას, ზუსტად ისე, როგორც ეს პროექტში სხვაგან უკვე
+   კეთდება (ინსტალაციის ბანერი, პროდუქტის გვერდზე გამყიდველის ბლოკი). ეს
+   ერთდროულად ორ საქმეს აკეთებს: ფერს ამატებს და თითოეულ პუნქტს საკუთარ
+   ნიშანს აძლევს, ანუ მეორედ შემოსული ადამიანი მას ტექსტის კითხვის გარეშე
+   პოულობს.
+
+   ტონები განზრახ სამია და არა ხუთი. ექვსი სხვადასხვა ფერი ზუსტად ის
+   შეცდომაა, რაც კატალოგის ბადეზე უკვე გავასწორეთ: ერთნაირი მნიშვნელობის
+   ელემენტები ერთ ოჯახში რჩება, გამორჩეული კი მართლა გამოირჩევა.
+   ========================================================================== */
+
+type MenuTone = "secondary" | "primary" | "berry" | "gray";
+
+const MENU_TONES: Record<MenuTone, string> = {
+  secondary: "bg-secondary-50 text-secondary-600",
+  primary: "bg-primary-50 text-primary-600",
+  // `berry` დიზაინ-სისტემაში მხოლოდ დეკორატიულია, ანუ სტატუსად ვერ წაიკითხება
+  berry: "bg-berry-50 text-berry-600",
+  gray: "bg-gray-100 text-gray-500",
+};
+
+const MENU_ROW =
+  "flex items-center gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-gray-50 active:bg-gray-100";
+
+function MenuChip({ icon: Icon, tone }: { icon: LucideIcon; tone: MenuTone }) {
+  return (
+    <span
+      className={cn(
+        "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
+        MENU_TONES[tone]
+      )}
+    >
+      <Icon size={17} />
+    </span>
+  );
+}
+
+function MenuRow({
+  href,
+  icon,
+  tone,
+  children,
+}: {
+  href: string;
+  icon: LucideIcon;
+  tone: MenuTone;
+  children: ReactNode;
+}) {
+  return (
+    <Link href={href} className={MENU_ROW}>
+      <MenuChip icon={icon} tone={tone} />
+      <span className="min-w-0 flex-1 text-sm font-medium text-gray-800">
+        {children}
+      </span>
+      {/* ისარი ეუბნება, რომ ეს გადასვლაა და არა გადამრთველი */}
+      <ChevronRight size={15} className="shrink-0 text-gray-300" />
+    </Link>
   );
 }
 
@@ -104,11 +177,23 @@ export default function Header() {
                   გადაფარვის გარეშე. სწორედ ეს ხვრელი იყო პრობლემა, რომ
                   640-დან 1024 პიქსელამდე დაფამდე მისვლა მხოლოდ ფუტერიდან
                   შეიძლებოდა. */}
+              {/* პილულა და არა უბრალო ტექსტი. სამი ტექსტური ბმული ერთ ზოლში
+                  ერთ ნაცრისფერ სტრიქონად იკითხებოდა: დაფა მაღაზიისგან
+                  განსხვავებული რამაა და თვალს ეს უნდა ესმოდეს.
+
+                  `berry` და არა `accent`: აქცენტი ამ ზოლში უკვე დაკავებულია
+                  („გაყიდეთ all4kids-ზე") და ორი აქცენტი ერთმანეთს ანულებს.
+                  `berry` დიზაინ-სისტემაში მხოლოდ დეკორატიულია, ანუ ის ვერც
+                  სტატუსად წაიკითხება, რაც აქ ზუსტად საჭიროა.
+
+                  600 და არა 500: თეთრი ტექსტი `berry-500`-ზე 4.38-ს იძლევა
+                  და AA-ს ვერ გადის, 600-ზე კი 5.91-ს. სწორედ ამიტომ იწყება
+                  ფერადი შევსება 600-იდან. */}
               <Link
                 href="/community"
-                className="hidden items-center gap-1.5 transition-colors hover:text-white sm:flex"
+                className="group hidden items-center gap-1.5 rounded-full bg-berry-600 py-1 pl-2.5 pr-3 font-medium text-white transition-colors hover:bg-berry-700 sm:flex"
               >
-                <Gift size={13} className="shrink-0" />
+                <Gift size={13} className="shrink-0 gift-nudge" />
                 ბარტერი და გაჩუქება
               </Link>
 
@@ -265,60 +350,57 @@ export default function Header() {
             <nav className="flex flex-col py-2">
               {/* მობილურზე ჰედერის ბმული დამალულია, ანუ სერვისებამდე მისვლის
                   ერთადერთი გზა სწორედ ეს მენიუა. */}
-              <Link
-                href="/services"
-                className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
-              >
+              <MenuRow href="/services" icon={ConciergeBell} tone="secondary">
                 სერვისები
-              </Link>
+              </MenuRow>
 
               {/* ბლოგი მენიუშია და არა ზედა ზოლში: ზოლი ვიწრო ეკრანზე ისედაც
                   სავსეა, ხოლო ბლოგში მშობელი ჩვეულებრივ Google-იდან შემოდის
                   და არა ნავიგაციით. */}
-              <Link
-                href="/blog"
-                className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
-              >
+              <MenuRow href="/blog" icon={Newspaper} tone="secondary">
                 ბლოგი
-              </Link>
+              </MenuRow>
 
               {/* დაფა აქაც რჩება და ეს დუბლიკატი არ არის: ზედა ზოლის ბმული
                   `sm`-იდან ჩნდება, ეს მენიუ კი `sm`-ზე ქრება. ანუ ერთი და
-                  იგივე მისამართი არცერთ სიგანეზე არ ჩანს ორჯერ. */}
-              <Link
-                href="/community"
-                className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
-              >
-                ბარტერი და გაჩუქება
-              </Link>
+                  იგივე მისამართი არცერთ სიგანეზე არ ჩანს ორჯერ.
 
-              <Link
+                  ერთადერთი `berry` ამ სიაში, ისევე როგორც ზედა ზოლში ის
+                  ერთადერთი პილულაა: ორივე ეკრანზე დაფას ერთი და იგივე
+                  ნიშანი აქვს. */}
+              <MenuRow href="/community" icon={Gift} tone="berry">
+                ბარტერი და გაჩუქება
+              </MenuRow>
+
+              <MenuRow
                 href={panel ? panel.href : "/become-partner"}
-                className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
+                icon={panel?.icon ?? Store}
+                tone="primary"
               >
                 {panel ? panel.label : "გახდით პარტნიორი"}
-              </Link>
+              </MenuRow>
 
               {/* მობილურ მენიუში ზედა ზოლის ბმული დამალულია, აპლიკაცია კი
-                  სწორედ ტელეფონზეა საჭირო. */}
-              <InstallLink
-                withIcon
-                iconSize={16}
-                className="flex items-center gap-2 rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
-              >
-                აპლიკაციის დაყენება
+                  სწორედ ტელეფონზეა საჭირო.
+
+                  `withIcon` გამორთულია და ბალიშს თავად ვდებთ: ხატულა სხვა
+                  რიგებთან ერთსა და იმავე ფორმაში უნდა იდგეს, თორემ ერთი
+                  პუნქტი მთელ სიას არღვევს. */}
+              <InstallLink className={MENU_ROW}>
+                <MenuChip icon={Smartphone} tone="secondary" />
+                <span className="min-w-0 flex-1 text-sm font-medium text-gray-800">
+                  აპლიკაციის დაყენება
+                </span>
+                <ChevronRight size={15} className="shrink-0 text-gray-300" />
               </InstallLink>
 
               <div className="my-2 border-t border-gray-200" />
 
               {/* შეკვეთების ბმული სტუმარსაც: uid ნამდვილია */}
               {firebaseUser && (
-                <Link
-                  href="/orders"
-                  className="rounded-md px-2 py-3 text-sm text-gray-800 hover:bg-gray-50"
-                >
+                <MenuRow href="/orders" icon={Package} tone="gray">
                   ჩემი შეკვეთები
-                </Link>
+                </MenuRow>
               )}
 
               {isSignedIn && firebaseUser ? (

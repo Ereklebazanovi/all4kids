@@ -16,9 +16,25 @@ import type { Category } from "@/types";
  * ორივე ერთად ორმოცდაათი ბმულია და არჩევანს კი არ აადვილებს, ამძიმებს.
  */
 
+/* ვიწრო ეკრანზე ერთი გადასაფურცლი რიგი, დესკტოპზე გადატანა.
+
+   რვა ჩიპი 390 პიქსელზე ხუთ რიგში ეწყობოდა და მარტო ისინი 230 პიქსელს
+   იკავებდნენ. მთლიანობაში პირველი პროდუქტი 909 პიქსელზე იწყებოდა, ანუ
+   ტელეფონის ეკრანზე (844) კატალოგი ერთ ნივთსაც არ აჩვენებდა, სანამ
+   ადამიანი არ გადაასქროლებდა. ერთი რიგი ამას 180 პიქსელით ამცირებს.
+
+   უარყოფითი მინდორი და მისივე ტოლი padding: რიგი ეკრანის კიდემდე გადის
+   და ბოლო ჩიპი განზრახ ნახევრად ჩანს. სწორედ ეს მოჭრილი ჩიპი ეუბნება
+   თითს, რომ იქით კიდევ არის, და სწორედ ამიტომ არ სჭირდება ისარი. */
+const CHIP_ROW =
+  "no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 " +
+  "sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0";
+
 function tabClass(active: boolean, empty: boolean): string {
   return cn(
-    "rounded-full px-3.5 py-1.5 text-sm transition-colors",
+    // `shrink-0` მხოლოდ ჰორიზონტალურ რიგს ეხება: მის გარეშე რვა ჩიპი
+    // ერთმანეთს კუმშავს, სახელები კი იჭრება და ვერაფერი იკითხება
+    "shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm transition-colors",
     active
       ? "bg-gray-900 font-medium text-white"
       : empty
@@ -49,7 +65,7 @@ export default function CategoryTabs({
   // --- პირველი დონე: რვა განყოფილება ---
   if (!activeRoot) {
     return (
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className={CHIP_ROW}>
         {tree.map((node) => {
           const count = countOf(node.category.id);
           return (
@@ -73,18 +89,18 @@ export default function CategoryTabs({
 
   // --- მეორე დონე: არჩეული განყოფილება და მისი ქვე-კატეგორიები ---
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-2">
+    <div className={cn(CHIP_ROW, "items-center")}>
       {/* უკან დაბრუნება ცალკე ღილაკია და არა მხოლოდ პურის ნამცეცი:
           ქვე-კატეგორიების რიგში დგომისას თვალი აქ ეძებს გამოსავალს. */}
       <Link
         href={catalogHref(current, { category: undefined })}
-        className="flex items-center gap-0.5 rounded-full py-1.5 pl-1.5 pr-3 text-sm text-gray-500 transition-colors hover:bg-white hover:text-gray-900"
+        className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full py-1.5 pl-1.5 pr-3 text-sm text-gray-500 transition-colors hover:bg-white hover:text-gray-900"
       >
         <ChevronLeft size={15} />
         ყველა განყოფილება
       </Link>
 
-      <span aria-hidden className="h-5 w-px bg-gray-200" />
+      <span aria-hidden className="h-5 w-px shrink-0 bg-gray-200" />
 
       <Link
         href={catalogHref(current, { category: activeRoot.slug })}

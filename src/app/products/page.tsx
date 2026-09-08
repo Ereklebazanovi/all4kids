@@ -238,7 +238,7 @@ export default async function ProductsPage({
     <>
       {/* --- გვერდის თავი: სად ვარ და რას ვხედავ --- */}
       <div className="border-b border-gray-200 bg-white">
-        <Container className="py-5 sm:py-6">
+        <Container className="py-4 sm:py-6">
           <nav
             aria-label="ნავიგაციის გზა"
             className="flex items-center gap-1 text-xs text-gray-500"
@@ -274,7 +274,11 @@ export default async function ProductsPage({
 
           <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 className="font-display text-3xl font-bold text-gray-900">
+              {/* ვიწრო ეკრანზე ერთი საფეხურით პატარა: სამსტრიქონიანი
+                  სერიფის სათაური ტელეფონზე მარტო ბადეს კიდევ ორმოც
+                  პიქსელზე ჩამოაგდებდა და ისედაც არაფერს ამბობდა, რაც
+                  პურის ნამცეცში უკვე არ ეწერა. */}
+              <h1 className="font-display text-2xl font-bold text-gray-900 sm:text-3xl">
                 {activeCategory ? activeCategory.name : "ყველა პროდუქტი"}
               </h1>
               {activeCategory?.description && (
@@ -299,7 +303,7 @@ export default async function ProductsPage({
         </Container>
       </div>
 
-      <Container className="py-6 sm:py-8">
+      <Container className="py-4 sm:py-8">
         {/* --- მთავარი ღერძი: ბადის თავზე და არა გვერდით სვეტში --- */}
         <AudienceBar
           activeAges={activeAges}
@@ -436,6 +440,7 @@ export default async function ProductsPage({
                       key={product.id}
                       product={product}
                       vendorName={vendorNames.get(product.vendorId)}
+                      ageFiltered={activeAges.length > 0}
                     />
                   ))}
                 </div>

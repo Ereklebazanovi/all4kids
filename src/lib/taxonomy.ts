@@ -35,22 +35,66 @@ export function genderLabel(value: Gender): string {
   return GENDERS.find((item) => item.value === value)?.label ?? value;
 }
 
+/** ერთი მიმდევრობითი მონაკვეთი: [დასაწყისის ინდექსი, დასასრულის ინდექსი] */
+type AgeRun = [number, number];
+
+/** მონაკვეთის საზღვრები რიცხვებად: „1-3"-დან „6-9"-მდე იძლევა „1-9" */
+function runBounds(run: AgeRun): { from: string; to: string | null } {
+  /* `replace` აქ სავალდებულოა: „12+"-ს ტირე არ აქვს, ანუ `split("-")[0]`
+     მთელ „12+"-ს აბრუნებს და ქვემოთ მიწერილი პლიუსი „12++"-ს იძლევა.
+     ზუსტად ეს დაიჭირა ამომწურავმა შემოწმებამ. */
+  const from = AGE_GROUPS[run[0]].value.split("-")[0].replace("+", "");
+  const last = AGE_GROUPS[run[1]].value;
+  // „12+" ზედა ზღვარს არ იძლევა
+  return { from, to: last === "12+" ? null : last.split("-")[1] };
+}
+
 /**
  * რამდენიმე ასაკობრივი ჯგუფი ერთ მოკლე წარწერად.
  * ["3-6","6-9"] იძლევა „3-9 წელი", რადგან ბარათზე სამი ცალკე ბეჯი ზედმეტია.
+ *
+ * **მხოლოდ მიმდევრობითი ჯგუფები ერწყმის ერთმანეთს და ეს შესწორებაა.**
+ * ადრე ფუნქცია უბრალოდ პირველსა და ბოლოს იღებდა, ანუ ხვრელს თავად
+ * ავსებდა: ["1-3","9-12"] იწერებოდა როგორც „1-12 წელი", ["3-6","12+"]
+ * კი როგორც „3 წლიდან". ორივე შემთხვევაში წარწერა ამბობდა იმას, რაც
+ * ვენდორს არ უთქვამს, და თანაც ზუსტად იმ ასაკზე („ეს ხუთი წლისთვისაა"),
+ * რომლისთვისაც ნივთი გამორიცხული იყო. ბაზაში ასეთი 290 დამტკიცებულიდან
+ * 32 პროდუქტი აღმოჩნდა, ანუ ეს ერთეული გამონაკლისი არ იყო.
+ *
+ * ხვრელიანი ნაკრები ახლა ორ მონაკვეთად იწერება: „1-3, 9-12 წელი".
+ * უფრო გრძელია ერთი სიმბოლოთი და სამაგიეროდ მართალია.
  */
 export function ageRangeLabel(groups?: AgeGroup[]): string | null {
   if (!groups?.length) return null;
 
-  const ordered = AGE_GROUPS.filter((item) => groups.includes(item.value));
-  if (ordered.length === 0) return null;
-  if (ordered.length === 1) return ordered[0].label;
+  const indexes = AGE_GROUPS.reduce<number[]>((found, item, index) => {
+    if (groups.includes(item.value)) found.push(index);
+    return found;
+  }, []);
+  if (indexes.length === 0) return null;
+  if (indexes.length === 1) return AGE_GROUPS[indexes[0]].label;
 
-  const from = ordered[0].value.split("-")[0];
-  const last = ordered[ordered.length - 1].value;
-  // „12+" ზედა ზღვარს არ იძლევა, ამიტომ ღია დიაპაზონად ვწერთ
-  if (last === "12+") return `${from} წლიდან`;
-  return `${from}-${last.split("-")[1]} წელი`;
+  // მიმდევრობითი ჯგუფები ერთ მონაკვეთად იკრიბება, ხვრელი ახალს იწყებს
+  const runs: AgeRun[] = [];
+  for (const index of indexes) {
+    const open = runs[runs.length - 1];
+    if (open && index === open[1] + 1) open[1] = index;
+    else runs.push([index, index]);
+  }
+
+  if (runs.length === 1) {
+    const { from, to } = runBounds(runs[0]);
+    return to === null ? `${from} წლიდან` : `${from}-${to} წელი`;
+  }
+
+  /* ხვრელიანი ნაკრები. ღია მონაკვეთი აქ „12+"-ია და არა „12 წლიდან":
+     ერთ სტრიქონში ორი სრული ფრაზა ბეჯში აღარ ეტევა. */
+  return `${runs
+    .map((run) => {
+      const { from, to } = runBounds(run);
+      return to === null ? `${from}+` : `${from}-${to}`;
+    })
+    .join(", ")} წელი`;
 }
 
 export function isAgeGroup(value: string): value is AgeGroup {

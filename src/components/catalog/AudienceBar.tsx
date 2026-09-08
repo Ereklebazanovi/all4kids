@@ -38,12 +38,21 @@ export default function AudienceBar({
   return (
     <section
       aria-label="ასაკი და ვისთვის"
-      className="mb-6 rounded-lg border border-gray-200 bg-white p-4 sm:p-5"
+      /* ვიწრო ეკრანზე ჩარჩო, ფონი და padding ქრება.
+
+         მიზეზი ადგილია: ჩარჩო და შიდა padding 34 პიქსელს ჭამდა, ხოლო
+         ტელეფონზე პირველი პროდუქტი ისედაც 909 პიქსელზე იწყებოდა, ანუ
+         844-პიქსელიან ეკრანზე კატალოგი ერთ ნივთსაც არ აჩვენებდა.
+
+         ვიზუალურად არაფერი იკარგება: ფილები ისედაც თეთრია და გვერდის
+         ნაცრისფერ ფონზე ისინი თავადვე იკითხება ბლოკად, ზუსტად ისე,
+         როგორც ვიტრინის ასაკის ამრჩევი დგას. */
+      className="mb-4 sm:mb-6 sm:rounded-lg sm:border sm:border-gray-200 sm:bg-white sm:p-5"
     >
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-8">
+      <div className="flex flex-col gap-4 sm:gap-5 lg:flex-row lg:items-start lg:gap-8">
         {/* --- ასაკი --- */}
         <div className="min-w-0 flex-1">
-          <div className="mb-2.5 flex items-baseline gap-3">
+          <div className="mb-2 flex items-baseline gap-3 sm:mb-2.5">
             <h2 className="label-caps text-gray-500">ბავშვის ასაკი</h2>
             {hasAge && (
               <Link
@@ -157,8 +166,8 @@ export default function AudienceBar({
         {/* გამყოფი მობილურზეც. დესკტოპზე ის ვერტიკალურია, ვიწრო ეკრანზე კი
             ორი ბლოკი უბრალოდ ერთმანეთს მისდევდა და ერთ გრძელ სიად
             იკითხებოდა. */}
-        <div className="border-t border-gray-200 pt-4 lg:w-56 lg:shrink-0 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
-          <h2 className="label-caps mb-2.5 text-gray-500">ვისთვის</h2>
+        <div className="border-t border-gray-200 pt-3 sm:pt-4 lg:w-56 lg:shrink-0 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+          <h2 className="label-caps mb-2 text-gray-500 sm:mb-2.5">ვისთვის</h2>
 
           {/* გამყოფი ხაზი ორ ნახევარს შორის.
 

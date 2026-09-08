@@ -11,7 +11,7 @@ const columns = [
       { href: "/products", label: "პროდუქტები" },
       { href: "/services", label: "სერვისები" },
       { href: "/blog", label: "ბლოგი" },
-      { href: "/community", label: "ბარტერი და გაჩუქება" },
+      { href: "/community", label: "გაჩუქება და ძებნა" },
       { href: "/cart", label: "კალათა" },
       /* ფუტერი ის ადგილია, სადაც ადამიანი განზრახ ეძებს. ბანერი
          შემთხვევით ჩნდება, ეს ბმული კი ყოველთვის იმავე ადგილას დგას. */

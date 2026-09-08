@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Gift, Repeat2, Search, type LucideIcon } from "lucide-react";
+import { Gift, Search, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { AGE_GROUPS } from "@/lib/taxonomy";
 import { CITIES } from "@/lib/regions";
@@ -45,14 +45,13 @@ const on = "bg-primary-600 text-white";
 const off = "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-primary-50";
 
 /* ==========================================================================
-   განცხადების ტიპი: სამი ფილა და არა სამი ნაცრისფერი ჩიპი.
+   განცხადების ტიპი: ფილები და არა ნაცრისფერი ჩიპები.
 
    ეს ერთდროულად ორ პრობლემას ხსნის.
 
    პირველი, ახსნა. გვერდის თავში ხუთსტრიქონიანი აბზაცი ეწერა, რომელიც
-   სამივე ტიპს სიტყვებით ჩამოთვლიდა. სამი ხატულა იმავეს ერთი შეხედვით
-   ამბობს და ტექსტს აღარ ითხოვს: სწორედ ეს არის „ნაკლები მიწებებული
-   ტექსტი".
+   ტიპებს სიტყვებით ჩამოთვლიდა. ხატულა იმავეს ერთი შეხედვით ამბობს და
+   ტექსტს აღარ ითხოვს: სწორედ ეს არის „ნაკლები მიწებებული ტექსტი".
 
    მეორე, ფერი. დაფა მთლიანად იასამნისფერსა და ნაცრისფერში იყო, ანუ
    ერთფეროვანი. ხატულებს ფერი **არჩევის გარეშეც** აქვთ, ანუ რიგი
@@ -64,23 +63,18 @@ const off = "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-primary-50";
 
    არჩეული ფილა შევსებული არ არის და ეს გაზომვის შედეგია: თეთრი ტექსტი
    `mint-600`-ზე 3.86-ს იძლევა და `accent-600`-ზე 3.16-ს, ანუ AA-ს ვერც
-   ერთი გადის. ღია ტონი მუქი წარწერით სამივეზე 5.29-ს ზემოთაა და თანაც
+   ერთი გადის. ღია ტონი მუქი წარწერით ორივეზე 5.29-ს ზემოთაა და თანაც
    უფრო ჰაეროვანია, რასაც დიზაინ-სისტემა ისედაც ითხოვს.
    ========================================================================== */
 
 const KIND_ICONS: Record<CommunityKind, LucideIcon> = {
   giveaway: Gift,
-  barter: Repeat2,
   looking: Search,
 };
 
 /** ხატულის ფერი და არჩეული ფილის ტონი, ტიპების მიხედვით */
 const KIND_TONES: Record<CommunityKind, { icon: string; active: string }> = {
   giveaway: { icon: "text-mint-700", active: "border-mint-300 bg-mint-50" },
-  barter: {
-    icon: "text-secondary-700",
-    active: "border-secondary-300 bg-secondary-50",
-  },
   looking: { icon: "text-accent-700", active: "border-accent-300 bg-accent-50" },
 };
 
@@ -89,11 +83,11 @@ export default function CommunityFilters({ filters }: { filters: Filters }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* „ყველა" ცალკე ფილა არ არის: ოთხი ფილიდან ერთი უფერული იქნებოდა და
-          რიგს არღვევდა. გასუფთავება მხოლოდ მაშინ ჩნდება, როცა მართლაც
-          არის გასასუფთავებელი, ზუსტად ისე, როგორც კატალოგში ასაკზე.
+      {/* „ყველა" ცალკე ფილა არ არის: მას ფერი არ ეკუთვნის და რიგს
+          არღვევდა. გასუფთავება მხოლოდ მაშინ ჩნდება, როცა მართლაც არის
+          გასასუფთავებელი, ზუსტად ისე, როგორც კატალოგში ასაკზე.
 
-          „ყველა" სამივეს აჩვენებს და „ვეძებ" მასში ჩათვლილია: ხმაურის
+          „ყველა" ორივეს აჩვენებს და „ვეძებ" მასში ჩათვლილია: ხმაურის
           შიშით მისი გამოცალკევება ზუსტად იმ ეფექტს კლავს, რისთვისაც ის
           არსებობს. მთავაზებელი თხოვნას უთხოვნელად უნდა ხედავდეს. */}
       <div className="flex flex-col gap-2">
@@ -106,7 +100,7 @@ export default function CommunityFilters({ filters }: { filters: Filters }) {
           </Link>
         )}
 
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3">
           {KINDS.map((item) => {
             const Icon = KIND_ICONS[item.value];
             const tone = KIND_TONES[item.value];

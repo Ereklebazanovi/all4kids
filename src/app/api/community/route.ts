@@ -52,7 +52,6 @@ function readInput(body: unknown): CommunityPostInput | null {
     kind,
     title: raw.title,
     description: raw.description,
-    ...(typeof raw.wants === "string" ? { wants: raw.wants } : {}),
     images: Array.isArray(raw.images)
       ? raw.images
           .filter((item): item is string => typeof item === "string")

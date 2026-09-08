@@ -251,7 +251,6 @@ async function createScenario(ctx) {
   checkTrue("ვადა ოცდაათი დღეა", post.expiresAt - post.bumpedAt === 30 * 86_400_000);
   checkTrue("საძიებო თეგები იწერება", (post.searchTokens ?? []).length > 0);
   check("ნომერი ციფრებადაა ნორმალიზებული", post.contactPhone, "555112233");
-  checkTrue("ბარტერის ველი გაჩუქებაზე არ იწერება", post.wants === undefined);
 
   return data.id;
 }
@@ -690,18 +689,16 @@ async function searchScenario(ctx) {
     token: ctx.otherToken,
     method: "POST",
     body: postBody({
-      kind: "barter",
+      kind: "giveaway",
       title: `${TAG} ბავშვის ეტლი`,
-      wants: "ველოსიპედი 3 წლის ბავშვისთვის",
       contactPhone: "555445566",
     }),
   });
 
   const post = await readPost(data.id);
-  check("ბარტერს სანაცვლო ეწერა", post.wants, "ველოსიპედი 3 წლის ბავშვისთვის");
   checkTrue(
-    "სანაცვლოც საძიებო თეგებშია",
-    (post.searchTokens ?? []).some((token) => token.startsWith("ველოსიპ"))
+    "სათაური საძიებო თეგებშია",
+    (post.searchTokens ?? []).some((token) => token.startsWith("ეტლ"))
   );
 
   /* ქეში ჩაწერაზე ისედაც ჩამოვარდა (`refreshCommunity`), ანუ სია ახალია.
@@ -734,8 +731,12 @@ async function lookingScenario(ctx) {
 
   /* ფოტოს და „სანაცვლოს" ვაგზავნით განზრახ: ფორმა მათ არ აჩვენებს, მაგრამ
      მოთხოვნის ტანი ყველაფრის თქმას შეძლებს, და სერვერმა ორივე უნდა
-     მოაცილოს. თუ ისინი ჩაიწერება, ბარათი ფოტოს დახატავს იმ განცხადებაზე,
-     სადაც ნივთი ჯერ არ არსებობს. */
+     მოაცილოს. ფოტო იმიტომ, რომ ბარათი მას იმ განცხადებაზე დახატავდა,
+     სადაც ნივთი ჯერ არ არსებობს.
+
+     „სანაცვლოდ" კი ბარტერთან ერთად საერთოდ წაიშალა და მოთხოვნის ტანი
+     მისი დაბრუნების ერთადერთი გზაა: `readInput` ამ ველს აღარ კითხულობს,
+     ხოლო თუ ვინმემ ის ოდესმე უკან დააბრუნა, ეს შემოწმება იტყვის. */
   const { status, data } = await api("/api/community", {
     token: ctx.otherToken,
     method: "POST",
@@ -757,7 +758,7 @@ async function lookingScenario(ctx) {
   const post = await readPost(data.id);
   check("ტიპი შენარჩუნდა", post.kind, "looking");
   check("ფოტო მოიჭრა", post.images, []);
-  checkTrue(`„სანაცვლოდ" არ ჩაწერილა`, post.wants === undefined);
+  checkTrue(`ამოღებული „სანაცვლოდ" ტანიდან ვერ ბრუნდება`, post.wants === undefined);
   checkTrue("საძიებო თეგები მაინც აეწყო", (post.searchTokens ?? []).length > 0);
 
   /* „ყველა"-ში ჩანს და ეს არჩევანია და არა შემთხვევითობა: ხმაურის შიშით
@@ -835,7 +836,7 @@ async function listScenario(activeId) {
   check("დაფა იხსნება", status, 200);
   checkTrue("აქტიური განცხადება ჩანს", html.includes(`/community/${activeId}`));
 
-  const filtered = await page("/community?kind=barter");
+  const filtered = await page("/community?kind=giveaway");
   checkTrue(
     "ტიპის ფილტრი მუშაობს",
     filtered.html.includes(`/community/${activeId}`)
@@ -913,8 +914,8 @@ async function main() {
   await lifecycleScenario(ctx, first);
   await moderationScenario(ctx, first);
   await ownershipScenario(ctx, first);
-  const barterId = await searchScenario(ctx);
-  await listScenario(barterId);
+  const searchId = await searchScenario(ctx);
+  await listScenario(searchId);
   await lookingScenario(ctx);
   await rulesScenario(ctx, first);
   await expiryScenario(ctx, first);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Gift, Repeat2, Search } from "lucide-react";
+import { Gift, Search } from "lucide-react";
 import CityPicker from "@/components/CityPicker";
 import ImageUploader from "@/components/ImageUploader";
 import PhoneInput from "@/components/ui/PhoneInput";
@@ -17,7 +17,6 @@ import {
   KINDS,
   MAX_IMAGES,
   TITLE_MAX,
-  WANTS_MAX,
   isLooking,
   validateCommunityPost,
   type CommunityPostInput,
@@ -27,7 +26,6 @@ import type { AgeGroup, Category, CommunityKind } from "@/types";
 /** ხატულა ტიპზე. წარწერები `community-input.ts`-შია, ეს კი მხოლოდ ფორმისაა */
 const KIND_ICON: Record<CommunityKind, typeof Gift> = {
   giveaway: Gift,
-  barter: Repeat2,
   looking: Search,
 };
 
@@ -49,7 +47,6 @@ export default function CommunityForm({
   const [kind, setKind] = useState<CommunityKind>(initial?.kind ?? "giveaway");
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
-  const [wants, setWants] = useState(initial?.wants ?? "");
   const [images, setImages] = useState<string[]>(initial?.images ?? []);
   const [city, setCity] = useState(initial?.city ?? TBILISI);
   const [ageGroups, setAgeGroups] = useState<AgeGroup[]>(
@@ -94,7 +91,6 @@ export default function CommunityForm({
       kind,
       title,
       description,
-      ...(kind === "barter" ? { wants } : {}),
       /* „ვეძებ"-ზე ფოტოები არ იგზავნება: ტიპის შეცვლამდე ატვირთული ფოტო
          ეკრანიდან ქრება და მოთხოვნაშიც არ უნდა წავიდეს. სერვერი მას
          ისედაც აცლის, მაგრამ ორივე მხარეს ერთსა და იმავეს უნდა ხედავდეს. */
@@ -129,8 +125,8 @@ export default function CommunityForm({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
       {/* ტიპი პირველია და ღილაკებია და არა ჩამონათვალი: ის მთელ ფორმას
-          ცვლის („სანაცვლოდ" ველი ჩნდება), ანუ პასუხი წინასწარ უნდა იყოს
-          გაცემული და არა ბოლოს. */}
+          ცვლის („ვეძებ"-ზე ფოტოს ველი ქრება და წარწერები სხვა კითხვას
+          სვამს), ანუ პასუხი წინასწარ უნდა იყოს გაცემული და არა ბოლოს. */}
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium text-gray-800">
           რას აკეთებთ?
@@ -180,22 +176,6 @@ export default function CommunityForm({
           }
         />
       </Field>
-
-      {kind === "barter" && (
-        <Field
-          label="რის სანაცვლოდ"
-          required
-          hint="რას ეძებთ ამის ნაცვლად. ეს ველი ძებნაშიც მონაწილეობს."
-        >
-          <Input
-            type="text"
-            value={wants}
-            maxLength={WANTS_MAX}
-            onChange={(event) => setWants(event.target.value)}
-            placeholder="მაგალითად: 2-3 წლის ველოსიპედი"
-          />
-        </Field>
-      )}
 
       <Field
         label="აღწერა"

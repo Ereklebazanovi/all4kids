@@ -140,13 +140,6 @@ export default async function CommunityPostPage({ params }: Props) {
             </p>
           </div>
 
-          {post.wants && (
-            <div className="flex flex-col gap-1 rounded-md bg-secondary-50 p-3">
-              <p className="label-caps text-secondary-800">სანაცვლოდ ეძებს</p>
-              <p className="text-sm text-gray-800">{post.wants}</p>
-            </div>
-          )}
-
           {post.ageGroups.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="label-caps text-gray-500">ასაკი</span>

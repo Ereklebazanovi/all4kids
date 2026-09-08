@@ -35,7 +35,7 @@ import type {
 } from "@/types";
 
 /* ==========================================================================
-   Community დაფა: ბარტერი და გაჩუქება (დანართი 2.2).
+   Community დაფა: გაჩუქება და ძებნა (დანართი 2.2).
 
    რატომ სერვერზე. იგივე წესი, რაც პროდუქტსა და სერვისს: ჩაწერა, რომელიც
    სხვამ უნდა გაიგოს, ბრაუზერში არ ხდება. ყოველი ახალი განცხადება ადმინთან
@@ -80,21 +80,18 @@ function toPublic(
 /**
  * საძიებო თეგები განცხადებიდან.
  *
- * სათაური და „სანაცვლოდ" ერთად მიდის `name`-ად და არა `tags`-ად: `name`-ის
- * სიტყვები პრეფიქსებადაც იშლება, ანუ „ეტლ"-ზე აკრეფილიც პოულობს. ბარტერზე
- * მშობელი ხშირად სწორედ იმას ეძებს, რაც ავტორს **სჭირდება**, და ეს ისეთივე
- * საძიებო ტექსტია, როგორც სათაური.
+ * სათაური მიდის `name`-ად და არა `tags`-ად: `name`-ის სიტყვები
+ * პრეფიქსებადაც იშლება, ანუ „ეტლ"-ზე აკრეფილიც პოულობს.
  *
- * აღწერა არც აქ არის, იმავე მიზეზით რაც პროდუქტზე: ის გრძელია, თეგებს ბერავს
+ * აღწერა აქ არ არის, იმავე მიზეზით რაც პროდუქტზე: ის გრძელია, თეგებს ბერავს
  * და თითქმის ყველა სიტყვა ყველა განცხადებაში გვხვდება.
  */
 function tokensFor(input: {
   title: string;
-  wants?: string;
   categoryName: string;
 }): string[] {
   return buildSearchTokens({
-    name: `${input.title} ${input.wants ?? ""}`.trim(),
+    name: input.title,
     categoryName: input.categoryName,
   });
 }
@@ -129,12 +126,8 @@ async function prepare(input: CommunityPostInput) {
   );
 
   const title = input.title.trim();
-  /* ბარტერის ველი სხვა ტიპებზე იგნორირდება: ტიპის შეცვლისას ძველი
-     „სანაცვლოდ" ბაზაში დარჩენილი ტექსტი განცხადებას ეწინააღმდეგებოდა. */
-  const wants = input.kind === "barter" ? (input.wants ?? "").trim() : "";
 
   return {
-    wants,
     fields: {
       kind: input.kind,
       title,
@@ -148,7 +141,7 @@ async function prepare(input: CommunityPostInput) {
       parentCategoryId,
       categoryName,
       contactPhone: phoneDigits(input.contactPhone),
-      searchTokens: tokensFor({ title, wants, categoryName }),
+      searchTokens: tokensFor({ title, categoryName }),
     },
   };
 }
@@ -190,7 +183,7 @@ export async function createCommunityPost(
   uid: string,
   input: CommunityPostInput
 ): Promise<string> {
-  const { fields, wants } = await prepare(input);
+  const { fields } = await prepare(input);
 
   if ((await activeCount(uid)) >= MAX_ACTIVE_POSTS) {
     fail(
@@ -203,7 +196,6 @@ export async function createCommunityPost(
 
   const ref = await adminDb.collection(COLLECTIONS.communityPosts).add({
     ...fields,
-    ...(wants ? { wants } : {}),
     authorUid: uid,
     authorName,
     status: "active" satisfies CommunityStatus,
@@ -256,14 +248,10 @@ export async function updateCommunityPost(
     fail("განცხადება ადმინისტრატორმა დამალა. მიმართეთ მხარდაჭერას.");
   }
 
-  const { fields, wants } = await prepare(input);
+  const { fields } = await prepare(input);
 
   await ref.update({
     ...fields,
-    /* გაჩუქებად შეცვლილ განცხადებას „სანაცვლოდ" უნდა **წაეშალოს** და არა
-       გამოტოვდეს: გამოტოვება ბაზაში ძველ ტექსტს დატოვებდა და გვერდი ისევ
-       „სანაცვლოდ: ეტლი"-ს აჩვენებდა იმაზე, რაც უკვე საჩუქარია. */
-    wants: wants ? wants : FieldValue.delete(),
     updatedAt: Date.now(),
   });
 
@@ -682,7 +670,7 @@ export function getTakenCount(): Promise<number> {
     async () => {
       const snap = await adminDb
         .collection(COLLECTIONS.communityPosts)
-        .where("kind", "in", ["giveaway", "barter"])
+        .where("kind", "==", "giveaway")
         .where("status", "==", "taken")
         .where("closedAt", ">=", Date.now() - COMMUNITY_DAYS * DAY_MS)
         .count()

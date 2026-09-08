@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { MapPin, Repeat2, Gift, Search } from "lucide-react";
+import { MapPin, Gift, Search } from "lucide-react";
 import CloudImage from "@/components/CloudImage";
 import { Badge, Card } from "@/components/ui/Surface";
 import { ageRangeLabel } from "@/lib/taxonomy";
@@ -10,9 +10,9 @@ import type { CommunityPublic } from "@/lib/server/community";
  * განცხადების ბარათი.
  *
  * ტიპი ვიზუალურად უნდა განსხვავდებოდეს, თორემ დაფა ერთგვაროვან ნაკადად
- * იკითხება და მშობელი ვერ ხედავს, სად შეიძლება უბრალოდ წაღება, სად უნდა
- * სანაცვლო და სად სთხოვენ. ხატულა და ერთი წარწერა საკმარისია: ფერის მეორე
- * სისტემა აქ ზედმეტია, `berry` კი დეკორატიულია და სტატუსს ვერ ატარებს.
+ * იკითხება და მშობელი ვერ ხედავს, სად შეიძლება უბრალოდ წაღება და სად
+ * სთხოვენ. ხატულა და ერთი წარწერა საკმარისია: ფერის მეორე სისტემა აქ
+ * ზედმეტია, `berry` კი დეკორატიულია და სტატუსს ვერ ატარებს.
  */
 export default function CommunityCard({ post }: { post: CommunityPublic }) {
   const ages = ageRangeLabel(post.ageGroups);
@@ -35,9 +35,7 @@ export default function CommunityCard({ post }: { post: CommunityPublic }) {
 
   const badges = (
     <div className="flex flex-wrap items-center gap-2">
-      <Badge tone={looking ? "pending" : post.kind === "giveaway" ? "success" : "info"}>
-        {kindBadge(post.kind)}
-      </Badge>
+      <Badge tone={looking ? "pending" : "success"}>{kindBadge(post.kind)}</Badge>
       {post.status === "taken" && (
         <Badge tone="neutral">{closedLabel(post.kind)}</Badge>
       )}
@@ -99,11 +97,7 @@ export default function CommunityCard({ post }: { post: CommunityPublic }) {
           /* ფოტოს გარეშე ბარათს მაინც სჭირდება ერთი ტონი, თორემ ბადეში ის
              ნახევრად ცარიელ ადგილად ჩანს. */
           <span className="flex aspect-4/3 w-full items-center justify-center bg-primary-50">
-            {post.kind === "giveaway" ? (
-              <Gift size={28} className="text-primary-300" />
-            ) : (
-              <Repeat2 size={28} className="text-primary-300" />
-            )}
+            <Gift size={28} className="text-primary-300" />
           </span>
         )}
 
@@ -113,12 +107,6 @@ export default function CommunityCard({ post }: { post: CommunityPublic }) {
           <h2 className="font-display text-base leading-snug font-semibold text-gray-900 transition-colors group-hover:text-primary-700">
             {post.title}
           </h2>
-
-          {post.wants && (
-            <p className="line-clamp-1 text-sm text-gray-600">
-              სანაცვლოდ: {post.wants}
-            </p>
-          )}
 
           {meta}
         </div>

@@ -19,8 +19,6 @@ export interface CommunityPostInput {
   kind: CommunityKind;
   title: string;
   description: string;
-  /** მხოლოდ ბარტერზე. გაჩუქებაზე უგულებელყოფილია */
-  wants?: string;
   images: string[];
   city: string;
   ageGroups: AgeGroup[];
@@ -31,14 +29,17 @@ export interface CommunityPostInput {
 /**
  * ტიპების წარწერები, ერთ ადგილას.
  *
- * სამივე სიტყვა ხუთ ეკრანზე ჩნდება (ბარათი, ფილტრი, გვერდი, ჩემი სია,
+ * ორივე სიტყვა ხუთ ეკრანზე ჩნდება (ბარათი, ფილტრი, გვერდი, ჩემი სია,
  * ადმინის პანელი). ხუთ ადგილას ჩაწერილი წარწერა ერთ დღეს აუცილებლად
  * დაშორდება, და მაშინ ერთი და იგივე განცხადება ორ სხვადასხვა სახელს
  * ატარებს.
+ *
+ * ტიპის მოცილება ზუსტად ისეთივეა, როგორც დამატება: `KINDS` ერთადერთი
+ * სიაა და ყველა დანარჩენი მას კითხულობს. ერთი ადგილი, სადაც ეს სია
+ * ხელით იყო გადაწერილი, „ვეძებ"-ის დამატებისას ჩუმად ჩამორჩა.
  */
 export const KINDS: { value: CommunityKind; label: string; badge: string }[] = [
   { value: "giveaway", label: "ვჩუქნი", badge: "ჩუქნის" },
-  { value: "barter", label: "ვცვლი", badge: "ცვლის" },
   { value: "looking", label: "ვეძებ", badge: "ეძებს" },
 ];
 
@@ -62,7 +63,7 @@ export function closeAction(kind: CommunityKind): string {
   return kind === "looking" ? "ვიპოვე" : "გატანილია";
 }
 
-/** ეძებს თუ სთავაზობს. ფოტო და „სანაცვლოდ" მხოლოდ მთავაზებელს აქვს */
+/** ეძებს თუ სთავაზობს. ფოტო მხოლოდ მთავაზებელს აქვს */
 export function isLooking(kind: CommunityKind): boolean {
   return kind === "looking";
 }
@@ -71,7 +72,6 @@ export const TITLE_MIN = 4;
 export const TITLE_MAX = 80;
 export const DESCRIPTION_MIN = 10;
 export const DESCRIPTION_MAX = 1500;
-export const WANTS_MAX = 200;
 
 /**
  * ფოტოების ჭერი.
@@ -141,7 +141,7 @@ export function validateCommunityPost(
      შემოწმება ჩუმად ჩამორჩებოდა და ახალი განცხადება ფორმაზე ჩანდა, სერვერი
      კი მას უარყოფდა. სწორედ ასე მოხდა „ვეძებ"-ის დამატებისას. */
   if (!KINDS.some((item) => item.value === input.kind)) {
-    return "აირჩიეთ, ჩუქნით, ცვლით თუ ეძებთ.";
+    return "აირჩიეთ, ჩუქნით თუ ეძებთ.";
   }
 
   const title = input.title.trim();
@@ -160,16 +160,6 @@ export function validateCommunityPost(
   }
   if (description.length > DESCRIPTION_MAX) {
     return `აღწერა ${DESCRIPTION_MAX} სიმბოლოზე გრძელია.`;
-  }
-
-  /* ბარტერი ორმხრივია: „მაქვს ეტლი" ნახევარი ინფორმაციაა და მკითხველს
-     არაფერს ეუბნება იმაზე, აქვს თუ არა მას ის, რაც ავტორს სჭირდება. */
-  if (input.kind === "barter") {
-    const wants = (input.wants ?? "").trim();
-    if (!wants) return "მიუთითეთ, რის სანაცვლოდ ცვლით.";
-    if (wants.length > WANTS_MAX) {
-      return `„სანაცვლოდ" ${WANTS_MAX} სიმბოლოზე გრძელია.`;
-    }
   }
 
   /* „ვეძებ"-ს ფოტო არ ეკუთვნის: ნივთი ჯერ არ არსებობს და გადასაღები

@@ -234,7 +234,7 @@ export default function Header() {
                 className="hidden items-center gap-1.5 rounded-full bg-berry-600 py-1 pl-2.5 pr-3 font-medium text-white ring-1 ring-white/25 transition-colors hover:bg-berry-700 sm:flex"
               >
                 <Gift size={13} className="shrink-0 gift-nudge" />
-                ბარტერი და გაჩუქება
+                გაჩუქება და ძებნა
               </Link>
 
               {/* აპლიკაციის შესასვლელი ზედა ზოლში და არა მთავარ ნავიგაციაში:
@@ -453,13 +453,13 @@ export default function Header() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold text-gray-900">
-                    ბარტერი და გაჩუქება
+                    გაჩუქება და ძებნა
                   </span>
-                  {/* კონკრეტული ზმნები და არა „მშობლების სივრცე": სამივე
+                  {/* კონკრეტული ზმნები და არა „მშობლების სივრცე": ორივე
                       ტიპი ერთ სტრიქონში, ანუ მშობელი ხვდება, რომ აქ მხოლოდ
                       გაცემა კი არა, თხოვნაც შეიძლება. */}
                   <span className="block text-xs leading-relaxed text-gray-600">
-                    გააჩუქეთ, გაცვალეთ ან იპოვეთ საჭირო ნივთი
+                    გააჩუქეთ ან იპოვეთ საჭირო ნივთი
                   </span>
                 </span>
                 <ChevronRight size={16} className="shrink-0 text-berry-400" />

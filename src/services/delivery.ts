@@ -2,7 +2,11 @@ import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getSettings } from "@/services/settings";
-import { vendorDeliveryFee } from "@/lib/delivery";
+import {
+  deliveryDaysOf,
+  platformDeliveryDays,
+  vendorDeliveryFee,
+} from "@/lib/delivery";
 import { zoneFor } from "@/lib/regions";
 import type { CartItem, Vendor } from "@/types";
 
@@ -10,9 +14,22 @@ import type { CartItem, Vendor } from "@/types";
 export interface DeliveryLine {
   vendorId: string;
   vendorName: string;
+  /**
+   * ვისთან იდება ნასყიდობის ხელშეკრულება.
+   *
+   * ბრენდი და იურიდიული პირი ერთი და იგივე არ არის: მყიდველი „ჭიაჭუას"
+   * იცნობს, ხელშეკრულებას კი შპს-სთან დებს. ცარიელია იმ ვენდორებზე,
+   * რომლებმაც ეს ველი აქამდე არ შეავსეს, და მაშინ ეკრანზე `vendorName`
+   * რჩება.
+   */
+  legalName: string;
   itemsTotal: number;
   /** null → ამ ქალაქში არ ზიდავს */
   fee: number | null;
+  /** მიწოდების ვადა სამუშაო დღეებში, არჩეული ქალაქის ზონაზე */
+  days: string;
+  /** თავად მაღაზიამ თქვა ეს ვადა, თუ პლატფორმის ნაგულისხმევია */
+  daysExact: boolean;
 }
 
 export interface DeliveryQuote {
@@ -26,6 +43,7 @@ export interface DeliveryQuote {
 /** ვენდორის ის ნაწილი, რომელიც მიტანის ფასს განსაზღვრავს */
 export type VendorTerms = Pick<Vendor, "delivery" | "deliveryFee"> & {
   businessName: string;
+  legalName?: string;
 };
 
 export interface DeliveryTermsSnapshot {
@@ -65,8 +83,11 @@ export async function loadDeliveryTerms(
   snaps.forEach((snap, index) => {
     if (!snap.exists()) return;
     const vendor = snap.data() as Vendor;
+    /* დამატებითი ველი დამატებით წაკითხვას არ ნიშნავს: დოკუმენტი ისედაც
+       წაკითხულია და Firestore მთელ დოკუმენტს აბრუნებს. */
     vendors.set(unique[index], {
       businessName: vendor.businessName,
+      legalName: vendor.legalName,
       delivery: vendor.delivery,
       deliveryFee: vendor.deliveryFee,
     });
@@ -97,16 +118,23 @@ export function quoteDelivery(
       return {
         vendorId,
         vendorName: "მაღაზია",
+        legalName: "",
         itemsTotal,
         fee: terms.defaultFee,
+        days: platformDeliveryDays(zone),
+        daysExact: false,
       };
     }
 
+    const days = deliveryDaysOf(vendor, zone);
     return {
       vendorId,
       vendorName: vendor.businessName,
+      legalName: vendor.legalName ?? "",
       itemsTotal,
       fee: vendorDeliveryFee(vendor, zone, itemsTotal, terms.defaultFee),
+      days: days.days,
+      daysExact: days.exact,
     };
   });
 

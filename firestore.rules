@@ -18,7 +18,7 @@ service cloud.firestore {
       return isSignedIn()
         && get(/databases/$(database)/documents/vendors/$(request.auth.uid)).data.status == 'approved';
     }
-    /* მიტანის ტარიფის აბსოლუტური ჭერი.
+    /* მიტანის პირობების ბარიერი: ტარიფის ჭერი და ვადის სია.
 
        საკომისიო მხოლოდ პროდუქციის ღირებულებიდან ითვლება, მიტანა კი სრულად
        ვენდორს რჩება: ჭერის გარეშე 100 ლარიანი ნივთის 10 ლარად და 90 ლარიანი
@@ -27,11 +27,25 @@ service cloud.firestore {
        რეალური, დასარეგულირებელი ზღვარი `settings/platform`-შია და ფორმაში
        მოწმდება. აქ დაწერილი რიცხვი უკანასკნელი ბარიერია იმ შემთხვევისთვის,
        როცა ჩაწერა ფორმას გვერდს აუვლის. `get()` აქ განზრახ არ გვაქვს:
-       პარამეტრების კითხვა ყოველ ჩაწერაზე ერთი დამატებითი წაკითხვაა. */
+       პარამეტრების კითხვა ყოველ ჩაწერაზე ერთი დამატებითი წაკითხვაა.
+
+       ვადა იმავე რუკაშია, ამიტომ იმავე ფუნქციაში მოწმდება: რუკა ისედაც
+       იხსნება და მეორე შემოწმება უფასოა. სია `src/lib/delivery.ts`-ის
+       `DELIVERY_DAYS`-ის ასლია, რადგან წესებს იმპორტი არ აქვთ. ის იშვიათად
+       იცვლება, ხოლო შემოწმების გარეშე ფორმის გვერდის ავლით ჩაწერილი
+       „მოგვიანებით" პირდაპირ პროდუქტის გვერდზე დაიხატებოდა.
+       `null` დაშვებულია: ის პლატფორმის ვადას ნიშნავს (ხელშეკრულების 8.5).
+       `get()` აქ საჭიროა, რადგან ამ ველების დამატებამდე შენახულ პირობებს
+       ისინი საერთოდ არ აქვს. */
+    function deliveryDaysAllowed(days) {
+      return days == null || days in ['1-2', '2-4', '3-5', '5-7', '7-10'];
+    }
     function deliveryWithinCap(data) {
       return !('delivery' in data.keys())
         || (data.delivery.tbilisi == null || data.delivery.tbilisi <= 500)
-        && (data.delivery.regions == null || data.delivery.regions <= 500);
+        && (data.delivery.regions == null || data.delivery.regions <= 500)
+        && deliveryDaysAllowed(data.delivery.get('daysTbilisi', null))
+        && deliveryDaysAllowed(data.delivery.get('daysRegions', null));
     }
 
     // ---------- მომხმარებლები ----------

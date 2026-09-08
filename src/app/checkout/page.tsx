@@ -145,11 +145,18 @@ export default function CheckoutPage() {
     }
     return order.map((vendorId) => {
       const line = quote?.lines.find((item) => item.vendorId === vendorId);
+      const group = byVendor.get(vendorId) ?? [];
       return {
         vendorId,
         vendorName: line?.vendorName ?? "მაღაზია",
+        /* ვისთან იდება ნასყიდობა. ძველ ვენდორს ეს ველი არ აქვს, ამიტომ
+           ბრენდი რჩება: ცარიელი სტრიქონი აქ არაფერს გვეუბნება. */
+        legalName: line?.legalName || (line?.vendorName ?? "მაღაზია"),
         fee: line === undefined ? undefined : line.fee,
-        items: byVendor.get(vendorId) ?? [],
+        days: line?.days,
+        daysExact: line?.daysExact ?? false,
+        units: group.reduce((sum, item) => sum + item.quantity, 0),
+        items: group,
       };
     });
   }, [items, quote]);
@@ -275,9 +282,83 @@ export default function CheckoutPage() {
             </Notice>
           )}
 
+          {/* --- ვისგან ყიდულობთ ---
+
+              ჩაშლა მარცხენა სვეტშია და არა მარჯვენა ბარათში, სადაც
+              ნივთები წერია. მიზეზი განლაგებაა: ბადე ერთსვეტიანი ხდება
+              `md`-ზე ქვემოთ და ფორმა DOM-ში პირველია, ანუ ტელეფონზე
+              მარჯვენა ბარათი ღილაკის **ქვემოთ** აღმოჩნდება. იქ დადებული
+              ჩაშლა მყიდველს დადასტურების შემდეგ დახვდებოდა.
+
+              ფული აქ განზრახ არ წერია: მარჯვენა ბარათი თანხაზე პასუხობს,
+              ეს ბლოკი კი კითხვებზე „ვისგან" და „როდის". ერთი და იგივე
+              ციფრი ორ ადგილას ეჭვს აჩენს და არა ნდობას.
+
+              სახელი `legalName`-იდან მოდის: მყიდველი ბრენდს იცნობს,
+              ხელშეკრულებას კი შპს-სთან დებს, და სწორედ ეს არის ის, რასაც
+              ქვემოთ ადასტურებს. */}
+          <Card as="section" className="flex flex-col gap-3 p-4">
+            <h2 className="font-display text-base font-semibold text-gray-900">
+              ვისგან ყიდულობთ
+            </h2>
+
+            <ul className="flex flex-col gap-3">
+              {groups.map((group, index) => (
+                <li
+                  key={group.vendorId}
+                  className="flex flex-col gap-0.5 border-l-2 border-gray-200 pl-3"
+                >
+                  {/* ნუმერაცია მხოლოდ მაშინ, როცა ამანათი ერთზე მეტია:
+                      „ამანათი 1 / 1" კითხვას აჩენს და არ პასუხობს. */}
+                  {groups.length > 1 && (
+                    <span className="label-caps text-gray-500">
+                      ამანათი {index + 1} / {groups.length}
+                    </span>
+                  )}
+                  <p className="text-sm font-medium text-gray-900">
+                    {group.legalName}
+                  </p>
+                  {/* სამი მდგომარეობა, სამი სხვადასხვა წინადადება: ჯერ არ
+                      ვიცით, ამ ქალაქში არ ზიდავს, ან ვადა. უარზე ვადის
+                      დაწერა დაპირება იქნებოდა, რომელსაც არავინ ასრულებს. */}
+                  <p className="tnum text-xs text-gray-600">
+                    {group.fee === undefined ? (
+                      "მიტანა ითვლება"
+                    ) : group.fee === null ? (
+                      <span className="font-medium text-sale-700">
+                        {cityIn(city)} არ ზიდავს
+                      </span>
+                    ) : (
+                      <>
+                        {group.daysExact ? "" : "სავარაუდოდ "}
+                        {group.days} სამუშაო დღე
+                      </>
+                    )}
+                    <span className="text-gray-300"> · </span>
+                    {group.units} ნივთი
+                  </p>
+                </li>
+              ))}
+            </ul>
+
+            {groups.length > 1 && (
+              <p className="text-sm leading-relaxed text-gray-600">
+                შეკვეთა {groups.length} ამანათად ჩამოგივათ, თითოეული თავისი
+                ვადით და თავისი კურიერით.
+              </p>
+            )}
+          </Card>
+
           {/* თანხმობა გადახდის ღილაკის წინ დგას და არა გვერდის თავში:
               მყიდველი მას ზუსტად მაშინ ხედავს, როცა გადაწყვეტილებას იღებს.
-              ბმულები ახალ ჩანართში იხსნება, თორემ შევსებული ფორმა დაიკარგება. */}
+              ბმულები ახალ ჩანართში იხსნება, თორემ შევსებული ფორმა დაიკარგება.
+
+              მონიშვნა ერთია და არა თითო მაღაზიაზე ერთი. სამვენდორიან
+              კალათაში სამი მონიშვნა ბოლო ეკრანზეა, სადაც ყოველი ზედმეტი
+              დაჭერა შეკვეთას კარგავს, თანხმობას კი წონას მონიშვნების
+              რაოდენობა არ მატებს: მას წონას ის აძლევს, რომ ფაქტი ზუსტად
+              მის თავზე წერია. `Order.acceptedTerms` ერთი ჩანაწერია ერთ
+              შეკვეთაზე და მონაცემიც იმავეს ამბობს. */}
           <Checkbox
             checked={agreed}
             onChange={(event) => setAgreed(event.target.checked)}
@@ -300,7 +381,10 @@ export default function CheckoutPage() {
             >
               კონფიდენციალურობის პოლიტიკას
             </a>
-            .
+            .{" "}
+            {groups.length > 1
+              ? "ვადასტურებ, რომ ზემოთ ჩამოთვლილი მაღაზიებისგან ვყიდულობ და ამანათებს ცალ-ცალკე მივიღებ."
+              : "ვადასტურებ, რომ ზემოთ მითითებული მაღაზიისგან ვყიდულობ."}
           </Checkbox>
 
           {error && <Notice>{error}</Notice>}

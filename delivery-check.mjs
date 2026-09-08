@@ -17,7 +17,12 @@
  * მისი ასლი `.mjs`-ში იმავე ჯიშის ორმაგი ჩაწერა იქნებოდა, რომელმაც ეს
  * ბაგი დაბადა. სჭირდება Node 22.6-ზე ახალი (ტიპების ჩამოშორება).
  */
-import { vendorDeliveryFee } from "./src/lib/delivery.ts";
+import {
+  PLATFORM_DELIVERY_DAYS,
+  deliveryDaysOf,
+  platformDeliveryDays,
+  vendorDeliveryFee,
+} from "./src/lib/delivery.ts";
 
 /** პლატფორმის ნაგულისხმევი ტარიფი, `settings/platform` */
 const DEFAULT = 5;
@@ -104,6 +109,79 @@ check("მზეჭაბუკი, თბილისი", vendorDeliveryFee(mz
 check("ნანუკა, გორი, 55 ლარი", vendorDeliveryFee(nanuka, "regions", 55, DEFAULT), 12);
 check("ძველი ერთზონიანი, გორი", vendorDeliveryFee(oldFlat, "regions", 0, DEFAULT), 7);
 check("თბილისზე null, ნაგულისხმევი", vendorDeliveryFee(tbilisiDefault, "tbilisi", 20, DEFAULT), 5);
+
+/* ==========================================================================
+   მიწოდების ვადა.
+
+   იმავე ფაილშია, რადგან იმავე კითხვას პასუხობს: რას ჰპირდება მაღაზია
+   მყიდველს ამ ზონაში. განსხვავება ისაა, რომ ვადა უარს არ იცნობს:
+   შეუვსებელ ველზე პლატფორმის ვადა ბრუნდება (ხელშეკრულების 8.5) და არა
+   `null`. სწორედ ეს ორი ქცევა ერევა ერთმანეთში ყველაზე ადვილად, ამიტომ
+   `exact` ცალკე მოწმდება: მისი დაკარგვა ეკრანზე „სავარაუდოდ"-ის გაქრობას
+   ნიშნავს, ანუ პლატფორმის ვარაუდი მაღაზიის დაპირებად წარსდგებოდა.
+   ========================================================================== */
+
+/** ვადა და მისი წყარო ერთ სტრიქონად, რომ `check` შედარებას ახერხებდეს */
+function days(vendor, zone) {
+  const result = deliveryDaysOf(vendor, zone);
+  return `${result.days} ${result.exact ? "ზუსტი" : "სავარაუდო"}`;
+}
+
+/** ორივე ზონაზე თავისი ვადა */
+const fastShop = {
+  delivery: {
+    tbilisi: 5,
+    regions: 12,
+    freeOver: null,
+    daysTbilisi: "1-2",
+    daysRegions: "3-5",
+  },
+  deliveryFee: null,
+};
+/** ვადა მხოლოდ თბილისზე უთქვამს */
+const halfFilled = {
+  delivery: {
+    tbilisi: 5,
+    regions: 12,
+    freeOver: null,
+    daysTbilisi: "2-4",
+    daysRegions: null,
+  },
+  deliveryFee: null,
+};
+
+console.log("\n--- ვადა, როცა მაღაზიამ თავად თქვა ---");
+check("სწრაფი მაღაზია, თბილისი", days(fastShop, "tbilisi"), "1-2 ზუსტი");
+check("სწრაფი მაღაზია, გორი", days(fastShop, "regions"), "3-5 ზუსტი");
+check("ნახევრად შევსებული, თბილისი", days(halfFilled, "tbilisi"), "2-4 ზუსტი");
+
+console.log("\n--- ვადა, როცა არ უთქვამს: პლატფორმისა, 8.5 ---");
+check(
+  "ნახევრად შევსებული, გორი",
+  days(halfFilled, "regions"),
+  `${PLATFORM_DELIVERY_DAYS.regions} სავარაუდო`
+);
+check(
+  "ვადის ველები საერთოდ არ აქვს, თბილისი",
+  days(chiachua, "tbilisi"),
+  `${PLATFORM_DELIVERY_DAYS.tbilisi} სავარაუდო`
+);
+check(
+  "ძველი ერთზონიანი ჩანაწერი, გორი",
+  days(oldFlat, "regions"),
+  `${PLATFORM_DELIVERY_DAYS.regions} სავარაუდო`
+);
+check(
+  "პირობები საერთოდ არ შეუვსია: ვადა მაინც არსებობს",
+  days(unfilled, "tbilisi"),
+  `${PLATFORM_DELIVERY_DAYS.tbilisi} სავარაუდო`
+);
+
+/* ხელშეკრულების 8.5 ამ ორ ციფრს ასახელებს, ხოლო `company.ts` მათ აქედან
+   კითხულობს. თუ ეს კავშირი გაწყდა, პირობები სხვას იტყოდა, ვიდრე ეკრანი. */
+console.log("\n--- პლატფორმის ვადა ზონებზე ---");
+check("თბილისი", platformDeliveryDays("tbilisi"), PLATFORM_DELIVERY_DAYS.tbilisi);
+check("რეგიონები", platformDeliveryDays("regions"), PLATFORM_DELIVERY_DAYS.regions);
 
 console.log(`\n${passed} გავიდა, ${failed} ჩავარდა`);
 process.exit(failed > 0 ? 1 : 0);

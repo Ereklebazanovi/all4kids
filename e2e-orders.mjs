@@ -33,6 +33,9 @@
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
+/* წესი ერთია და მისი ასლი აქ არ იწერება: იმავე ფაილს კითხულობს აპლიკაცია,
+   `delivery-check.mjs` და შეკვეთის შექმნაც. ტიპებს Node თავად აცლის. */
+import { PLATFORM_DELIVERY_DAYS } from "./src/lib/delivery.ts";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 const API_KEY = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
@@ -681,6 +684,15 @@ async function scenarioDeliveryFees({ customerToken }) {
     .doc(vendorA)
     .get();
   check("ქვე-შეკვეთაში ტარიფი დაფიქსირდა", sub.data().deliveryFee, 12);
+  /* ვადაც ტარიფის გვერდით იყინება. ამ ვენდორს ვადა არ მიუთითებია, ანუ
+     ჩაწერილი უნდა იყოს პლატფორმისა (ხელშეკრულების 8.5) და არა ცარიელი:
+     ცარიელი ველი ნიშნავდა, რომ ხვალინდელი ცვლილება ძველ შეკვეთასაც
+     გადაწერდა. */
+  check(
+    "ვადა ქვე-შეკვეთაში ჩაიწერა, პლატფორმისა",
+    sub.data().deliveryDays,
+    PLATFORM_DELIVERY_DAYS.tbilisi
+  );
 
   /* ზონები და უფასო მიტანის ზღვარი.
 
@@ -690,7 +702,14 @@ async function scenarioDeliveryFees({ customerToken }) {
      ჩვეულებრივ იქმნებოდა. ორივე მხარე ერთსა და იმავე ფუნქციას იძახებს,
      ანუ შეცდომა ეკრანზეც ჩანდა და ბაზაშიც ჯდებოდა. */
   const zoned = await makeVendor({
-    delivery: { tbilisi: 5, regions: null, freeOver: 150 },
+    delivery: {
+      tbilisi: 5,
+      regions: null,
+      freeOver: 150,
+      // საკუთარი ვადა, რომ პლატფორმისგან განსხვავება გამოჩნდეს
+      daysTbilisi: "2-4",
+      daysRegions: null,
+    },
   });
   const bigItem = await makeProduct(zoned, { stock: 5, price: 200 });
 
@@ -720,6 +739,31 @@ async function scenarioDeliveryFees({ customerToken }) {
     "თბილისი"
   );
   check("თბილისში იმავე შეკვეთამ გაიარა", toTbilisi.status, 200);
+
+  /* მაღაზიის საკუთარი ვადა ისე უნდა ჩაიწეროს, როგორც მან თქვა. ეს ის
+     ველია, რომელსაც მყიდველი checkout-ზე დაეთანხმა, ანუ მისი მოგვიანებითი
+     რედაქტირება ამ შეკვეთას აღარ უნდა ეხებოდეს. */
+  const zonedSub = await db
+    .collection("orders")
+    .doc(toTbilisi.data.orderId)
+    .collection("subOrders")
+    .doc(zoned)
+    .get();
+  check("მაღაზიის საკუთარი ვადა დაფიქსირდა", zonedSub.data().deliveryDays, "2-4");
+
+  await db.collection("vendors").doc(zoned).update({
+    "delivery.daysTbilisi": "7-10",
+  });
+  const frozen = await db
+    .collection("orders")
+    .doc(toTbilisi.data.orderId)
+    .collection("subOrders")
+    .doc(zoned)
+    .get();
+  check("ვენდორის რედაქტირებამ ისტორია არ გადაწერა", frozen.data().deliveryDays, "2-4");
+  await db.collection("vendors").doc(zoned).update({
+    "delivery.daysTbilisi": "2-4",
+  });
   // 200 ლარი > 150 ზღვარი, ანუ მიტანა უფასოა
   check("უფასო მიტანის ზღვარი მუშაობს", toTbilisi.data.totalAmount, 200);
 

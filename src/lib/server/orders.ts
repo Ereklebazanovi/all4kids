@@ -4,7 +4,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getPlatformSettings } from "@/lib/server/settings";
-import { vendorDeliveryFee } from "@/lib/delivery";
+import { deliveryDaysOf, vendorDeliveryFee } from "@/lib/delivery";
 import { gel } from "@/lib/format";
 import { CITIES, cityIn, zoneFor } from "@/lib/regions";
 import {
@@ -447,6 +447,11 @@ export async function createOrder(
         );
       }
 
+      /* ვადა იმავე ზონაზე იკითხება, რომელზეც ტარიფი დაითვალა, და
+         ქვე-შეკვეთაში ფიქსირდება. ვენდორის დოკუმენტი ტრანზაქციაში უკვე
+         წაკითხულია, ანუ დამატებითი წაკითხვა არსად ჩნდება. */
+      const deliveryDays = deliveryDaysOf(vendor, zone).days;
+
       const commissionPercent =
         vendor.commissionPercent ?? settings.defaultCommissionPercent;
       const commissionAmount = money((itemsTotal * commissionPercent) / 100);
@@ -460,6 +465,7 @@ export async function createOrder(
         items,
         itemsTotal,
         deliveryFee,
+        deliveryDays,
         commissionPercent,
         commissionAmount,
         vendorEarnings,

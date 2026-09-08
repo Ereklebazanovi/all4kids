@@ -285,23 +285,41 @@ export default async function ProductPage({ params }: Props) {
                   მაღაზიას მიტანის პირობები ჯერ არ მიუთითებია
                 </p>
               ) : (
-                <p className="tnum text-sm text-gray-700">
-                  {delivery.tbilisi == null ? (
-                    <span className="font-medium text-gray-900">
-                      თბილისში არ მიაქვს
-                    </span>
-                  ) : (
-                    <>თბილისში {gel(delivery.tbilisi)}</>
-                  )}
-                  <span className="text-gray-300"> · </span>
-                  {delivery.regions == null ? (
-                    <span className="font-medium text-gray-900">
-                      რეგიონებში არ მიაქვს
-                    </span>
-                  ) : (
-                    <>რეგიონებში {gel(delivery.regions)}</>
-                  )}
-                </p>
+                /* ორი ზონა ორ ხაზად და არა ერთში წერტილით გაყოფილი:
+                   ვადის დამატების შემდეგ ერთ სტრიქონში ოთხი ფაქტი ჯდებოდა
+                   და ტელეფონზე სამ რიგად იშლებოდა. ვადა თავისივე ზონის
+                   გვერდით დგას, თორემ მშობელი ვერ მიხვდებოდა, რომელი
+                   რომელს ეკუთვნის. */
+                <div className="flex flex-col gap-1">
+                  <p className="tnum text-sm text-gray-700">
+                    {delivery.tbilisi == null ? (
+                      <span className="font-medium text-gray-900">
+                        თბილისში არ მიაქვს
+                      </span>
+                    ) : (
+                      <>
+                        თბილისში {gel(delivery.tbilisi)}
+                        <span className="text-gray-300"> · </span>
+                        {delivery.daysTbilisi.exact ? "" : "სავარაუდოდ "}
+                        {delivery.daysTbilisi.days} სამუშაო დღე
+                      </>
+                    )}
+                  </p>
+                  <p className="tnum text-sm text-gray-700">
+                    {delivery.regions == null ? (
+                      <span className="font-medium text-gray-900">
+                        რეგიონებში არ მიაქვს
+                      </span>
+                    ) : (
+                      <>
+                        რეგიონებში {gel(delivery.regions)}
+                        <span className="text-gray-300"> · </span>
+                        {delivery.daysRegions.exact ? "" : "სავარაუდოდ "}
+                        {delivery.daysRegions.days} სამუშაო დღე
+                      </>
+                    )}
+                  </p>
+                </div>
               )}
               {/* „100 ლარიდან" და არა „100.00 ₾-დან": სიმბოლოზე მიბმული
                   ბრუნვის სუფიქსი ქართულად უხერხულად იკითხება, სიტყვა კი

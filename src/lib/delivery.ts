@@ -1,4 +1,4 @@
-import type { DeliveryTerms, Vendor } from "@/types";
+import type { DeliveryDays, DeliveryTerms, Vendor } from "@/types";
 import type { DeliveryZone } from "@/lib/regions";
 
 /* ==========================================================================
@@ -83,6 +83,75 @@ export function vendorDeliveryFee(
   return zoneFee ?? platformDefault;
 }
 
+/* ==========================================================================
+   მიწოდების ვადა.
+   ========================================================================== */
+
+/**
+ * ვენდორისთვის შემოთავაზებული ვადები, არჩევის რიგით.
+ *
+ * სია აქ დგას და არა `settings/platform`-ში: ეს მონეტიზაციის ციფრი არ
+ * არის, ჩამონათვალია, ხოლო ადმინის მიერ დამატებული მეექვსე მნიშვნელობა
+ * ისეთ ვარიანტს შექმნიდა, რომელსაც კოდი არ ხატავს. მას ხუთი ადგილი
+ * კითხულობს: ვენდორის ფორმა, პროდუქტის გვერდი, კალათა, checkout და
+ * შეკვეთის შექმნა.
+ */
+export const DELIVERY_DAYS: readonly DeliveryDays[] = [
+  "1-2",
+  "2-4",
+  "3-5",
+  "5-7",
+  "7-10",
+];
+
+/**
+ * პლატფორმის ვადა, როცა ვენდორს თავისი არ მიუთითებია.
+ *
+ * ეს ციფრები ერთდროულად ორ ადგილას ჩანს: ეკრანზე („სავარაუდოდ 1-3
+ * სამუშაო დღე") და მომსახურების პირობების 8.5 პუნქტში („სავარაუდო ვადაა
+ * 1-3 სამუშაო დღე თბილისში და 2-5 რეგიონებში, თუ პროდუქტის გვერდზე სხვა
+ * რამ არ არის მითითებული"). ორჯერ აკრეფილი ისინი ერთ დღეს დაშორდებოდა და
+ * ეკრანი მყიდველს სხვას დაჰპირდებოდა, ვიდრე ხელშეკრულება.
+ *
+ * წყარო აქ დგას და არა `COMPANY`-ში, თუმცა დაპირება სამართლებრივია:
+ * `delivery-check.mjs` ამ ფაილს პირდაპირ ტვირთავს Node-ით, ტიპებს Node
+ * აცლის, `@/` ფსევდონიმს კი ვერ კითხულობს, ანუ აქედან წამოსული
+ * მნიშვნელობის იმპორტი შემოწმებას გატეხავდა. `COMPANY` პირიქით
+ * კითხულობს ამ ობიექტს და მისი ველების სახელები უცვლელი რჩება.
+ */
+export const PLATFORM_DELIVERY_DAYS = {
+  tbilisi: "1-3",
+  regions: "2-5",
+} as const;
+
+export function platformDeliveryDays(zone: DeliveryZone): string {
+  return zone === "tbilisi"
+    ? PLATFORM_DELIVERY_DAYS.tbilisi
+    : PLATFORM_DELIVERY_DAYS.regions;
+}
+
+/**
+ * ამ ვენდორის მიწოდების ვადა არჩეულ ზონაში.
+ *
+ * ყოველთვის აბრუნებს მნიშვნელობას და არასდროს `null`-ს, რადგან უვადო
+ * მიტანა არ არსებობს: ვენდორის სიჩუმე პლატფორმის ვადას ნიშნავს და არა
+ * ვადის არქონას. `exact` ეუბნება გამომძახებელს, თავად ვენდორმა თქვა ეს
+ * თუ პლატფორმის დაპირებას ვიმეორებთ, რომ ეკრანზე „სავარაუდოდ" დაიწეროს
+ * და დაპირება ვენდორს არ მივაწეროთ.
+ */
+export function deliveryDaysOf(
+  vendor: Pick<Vendor, "delivery">,
+  zone: DeliveryZone
+): { days: string; exact: boolean } {
+  const own =
+    zone === "tbilisi"
+      ? vendor.delivery?.daysTbilisi
+      : vendor.delivery?.daysRegions;
+
+  if (own) return { days: own, exact: true };
+  return { days: platformDeliveryDays(zone), exact: false };
+}
+
 /**
  * მაღაზიის მიტანის პირობები, ისე როგორც ისინი პროდუქტის გვერდზე ჩანს.
  *
@@ -97,7 +166,13 @@ export function vendorDeliveryFee(
 export function deliveryTermsOf(
   vendor: Pick<Vendor, "delivery" | "deliveryFee">,
   platformDefault: number
-): { tbilisi: number | null; regions: number | null; freeOver: number | null } {
+): {
+  tbilisi: number | null;
+  regions: number | null;
+  freeOver: number | null;
+  daysTbilisi: { days: string; exact: boolean };
+  daysRegions: { days: string; exact: boolean };
+} {
   const terms = termsFor(vendor);
   return {
     /* თბილისიც `null` შეიძლება იყოს: ეს ის მაღაზიაა, რომელმაც მიტანის
@@ -105,5 +180,10 @@ export function deliveryTermsOf(
     tbilisi: vendorDeliveryFee(vendor, "tbilisi", 0, platformDefault),
     regions: vendorDeliveryFee(vendor, "regions", 0, platformDefault),
     freeOver: terms?.freeOver ?? null,
+    /* ვადა ტარიფის გვერდით ბრუნდება, რომ პროდუქტის გვერდმა ორივე ერთად
+       დაწეროს: „თბილისში 5 ₾, 1-2 სამუშაო დღე". ცალკე გამოძახება იმავე
+       სტრიქონის ორ წყაროდ დაშლას ნიშნავდა. */
+    daysTbilisi: deliveryDaysOf(vendor, "tbilisi"),
+    daysRegions: deliveryDaysOf(vendor, "regions"),
   };
 }

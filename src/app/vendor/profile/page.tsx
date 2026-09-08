@@ -10,13 +10,14 @@ import { getVendorProfile } from "@/services/finance";
 import { DEFAULT_SETTINGS, getSettings } from "@/services/settings";
 import ImageUploader from "@/components/ImageUploader";
 import { checkIban, formatIban } from "@/lib/identifiers";
+import { DELIVERY_DAYS, PLATFORM_DELIVERY_DAYS } from "@/lib/delivery";
 import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
-import { Field, Input, Textarea } from "@/components/ui/Field";
+import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import PhoneInput from "@/components/ui/PhoneInput";
 import { Card, Notice, SectionHeading, Skeleton } from "@/components/ui/Surface";
-import type { PlatformSettings, Vendor } from "@/types";
+import type { DeliveryDays, PlatformSettings, Vendor } from "@/types";
 
 export default function VendorProfilePage() {
   const { firebaseUser } = useAuth();
@@ -40,6 +41,10 @@ export default function VendorProfilePage() {
   const [tbilisiFee, setTbilisiFee] = useState("");
   const [regionFee, setRegionFee] = useState("");
   const [freeOver, setFreeOver] = useState("");
+  /* ცარიელი სტრიქონი ნიშნავს „პლატფორმის ვადით" და არა შეცდომას, ანუ
+     `select`-ის ცარიელი ვარიანტი სრულფასოვანი არჩევანია. */
+  const [daysTbilisi, setDaysTbilisi] = useState("");
+  const [daysRegions, setDaysRegions] = useState("");
 
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -75,6 +80,8 @@ export default function VendorProfilePage() {
         setTbilisiFee(found.delivery?.tbilisi?.toString() ?? legacy);
         setRegionFee(found.delivery?.regions?.toString() ?? legacy);
         setFreeOver(found.delivery?.freeOver?.toString() ?? "");
+        setDaysTbilisi(found.delivery?.daysTbilisi ?? "");
+        setDaysRegions(found.delivery?.daysRegions ?? "");
       })
       .catch(() => {});
   }, [firebaseUser]);
@@ -149,6 +156,10 @@ export default function VendorProfilePage() {
           tbilisi: tbilisiFee.trim() === "" ? null : Number(tbilisiFee),
           regions: regionFee.trim() === "" ? null : Number(regionFee),
           freeOver: freeOver.trim() === "" ? null : Number(freeOver),
+          /* ვადაზეც იგივე წესი: ცარიელი ველი პლატფორმის ვადას ნიშნავს,
+             რომელსაც ხელშეკრულების 8.5 ისედაც გვპირდება. */
+          daysTbilisi: daysTbilisi === "" ? null : (daysTbilisi as DeliveryDays),
+          daysRegions: daysRegions === "" ? null : (daysRegions as DeliveryDays),
         },
         ...(payout ? { payout } : {}),
         updatedAt: Date.now(),
@@ -295,8 +306,11 @@ export default function VendorProfilePage() {
           <Card className="flex flex-col gap-4 p-5">
             <p className="flex items-start gap-2 text-sm leading-relaxed text-gray-600">
               <Truck size={16} className="mt-0.5 shrink-0 text-gray-400" />
-              მიტანის თანხა თქვენ რჩებათ, ანუ საკომისიო მას არ ეხება. ეს
-              ტარიფები მყიდველს კალათაში უჩანს, ქალაქის არჩევისთანავე.
+              მიტანის თანხა თქვენ რჩებათ, ანუ საკომისიო მას არ ეხება.
+              ტარიფიც და ვადაც მყიდველს პროდუქტის გვერდზე, კალათასა და
+              შეკვეთის გაფორმებისას უჩანს, ქალაქის არჩევისთანავე. ვადა
+              შეკვეთაზე ფიქსირდება: მოგვიანებით შეცვლა უკვე გაფორმებულ
+              შეკვეთას აღარ ეხება.
             </p>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -324,6 +338,51 @@ export default function VendorProfilePage() {
                   value={regionFee}
                   onChange={(event) => setRegionFee(event.target.value)}
                 />
+              </Field>
+
+              {/* ვადა ტარიფის ქვეშ და ზონაზე მიბმული: მაღაზია, რომელიც
+                  თბილისში მეორე დღეს ზიდავს და ქუთაისში კვირაში, ერთი
+                  მნიშვნელობით ამას ვერ იტყოდა. სია ფიქსირებულია, თორემ
+                  ერთ სვეტში „1-2 დღე", „1-2 სამუშაო დღე" და „სწრაფად"
+                  ერთი და იმავე ვადის სამი ჩანაწერი გამოვიდოდა. */}
+              <Field
+                label="ვადა თბილისში"
+                hint={`ცარიელი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.tbilisi} სამუშაო დღე`}
+              >
+                <Select
+                  value={daysTbilisi}
+                  onChange={(event) => setDaysTbilisi(event.target.value)}
+                >
+                  <option value="">
+                    პლატფორმის ვადა, {PLATFORM_DELIVERY_DAYS.tbilisi} სამუშაო
+                    დღე
+                  </option>
+                  {DELIVERY_DAYS.map((days) => (
+                    <option key={days} value={days}>
+                      {days} სამუშაო დღე
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Field
+                label="ვადა რეგიონებში"
+                hint={`ცარიელი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.regions} სამუშაო დღე`}
+              >
+                <Select
+                  value={daysRegions}
+                  onChange={(event) => setDaysRegions(event.target.value)}
+                >
+                  <option value="">
+                    პლატფორმის ვადა, {PLATFORM_DELIVERY_DAYS.regions} სამუშაო
+                    დღე
+                  </option>
+                  {DELIVERY_DAYS.map((days) => (
+                    <option key={days} value={days}>
+                      {days} სამუშაო დღე
+                    </option>
+                  ))}
+                </Select>
               </Field>
             </div>
 

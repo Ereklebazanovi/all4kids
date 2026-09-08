@@ -42,6 +42,20 @@ function deliveryLabel(line: DeliveryLine | null): string {
   return `მიტანა ${gel(line.fee)}`;
 }
 
+/**
+ * ვადა, იმავე სტრიქონის მეორე ნახევარი.
+ *
+ * ცალკე ფუნქცია და ცალკე `span`, რადგან ის ფასის ხაზიდან განსხვავებულ
+ * კითხვას პასუხობს და უარზე საერთოდ არ იხატება: მაღაზიაზე, რომელსაც აქ
+ * არაფერი მიაქვს, ვადის დაწერა დაპირება იქნებოდა, რომელსაც არავინ
+ * ასრულებს. „სავარაუდოდ" აჩვენებს, რომ ვადა პლატფორმისაა და არა
+ * მაღაზიის მიერ დაპირებული (ხელშეკრულების 8.5).
+ */
+function daysLabel(line: DeliveryLine | null): string | null {
+  if (!line || line.fee === null) return null;
+  return `${line.daysExact ? "" : "სავარაუდოდ "}${line.days} სამუშაო დღე`;
+}
+
 export default function CartPage() {
   const { items, setQuantity, remove, removeVendor, city, setCity } = useCart();
   const { firebaseUser } = useAuth();
@@ -198,6 +212,12 @@ export default function CartPage() {
                     }`}
                   >
                     {deliveryLabel(group.line)}
+                    {daysLabel(group.line) && (
+                      <>
+                        <span className="text-gray-300"> · </span>
+                        {daysLabel(group.line)}
+                      </>
+                    )}
                   </span>
                 </div>
 

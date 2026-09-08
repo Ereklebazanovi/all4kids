@@ -54,9 +54,7 @@ export default function CookieNotice() {
         </span>
 
         <p className="min-w-0 flex-1 text-sm leading-relaxed text-gray-700">
-          თქვენს ბრაუზერში ვინახავთ მხოლოდ იმას, რაც საიტის მუშაობისთვისაა
-          საჭირო: შესვლას, კალათას და სტუმრის შეკვეთაზე წვდომას. სარეკლამო და
-          თვალთვალის cookie არ გვაქვს.{" "}
+          ვებგვერდი იყენებს მხოლოდ აუცილებელ ქუქიებს შეკვეთებისა და კალათის სამართავად.{" "}
           <Link
             href="/privacy#muxli-9"
             className="font-medium text-secondary-700 underline underline-offset-2 transition-colors hover:text-secondary-800"

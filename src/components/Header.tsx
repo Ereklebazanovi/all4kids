@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/cn";
@@ -120,6 +120,46 @@ export default function Header() {
   const [menuAt, setMenuAt] = useState<string | null>(null);
   const menuOpen = menuAt === pathname;
 
+  const closeMenu = useCallback(() => setMenuAt(null), []);
+
+  /* ღია მენიუს უკან გვერდი აღარ ისრიალებს.
+
+     ეს ხელით ტესტირებამ იპოვა: ტელეფონზე მენიუზე თითის გასმა უკანა
+     კატალოგს აცურებდა, ანუ მენიუ თითქოს გამჭვირვალე იყო.
+
+     **ჩაკეტვა `documentElement`-ზეა და არა `body`-ზე, და ეს გაზომილია.**
+     ამ გვერდზე სქროლავს `html` (`document.scrollingElement === html`), ანუ
+     `body`-ს ჩაკეტვა ჟესტს მართლაც აჩერებს, მაგრამ თან თან სხვა ზიანს
+     აყენებს: `globals.css` სხეულს `overflow-x: clip`-ს აწერს, ხოლო როცა
+     ერთი ღერძი `clip`-ია და მეორე `hidden`, პირველიც `hidden`-ად იქცევა.
+     `hidden` კი სქროლის კონტეინერს ქმნის და ჰედერის `sticky` ფუჭდება,
+     რაზეც `globals.css`-ში ცალკე გაფრთხილება წერია. `html`-ის ჩაკეტვისას
+     სხეულის `clip` ხელუხლებელი რჩება (გაზომილია: `clip` პასუხობს).
+
+     `overflowY` და არა `overflow`: ჰორიზონტალურ ღერძს აქ საქმე არ აქვს.
+
+     ეფექტში `setState` არ არის: ეს გარე სისტემის სინქრონიზაციაა, ანუ
+     ზუსტად ის, რისთვისაც ეფექტი არსებობს. */
+  useEffect(() => {
+    if (!menuOpen) return;
+
+    const root = document.documentElement;
+    const previous = root.style.overflowY;
+    root.style.overflowY = "hidden";
+
+    /* Escape მენიუს ხურავს. კლავიატურა ტელეფონზე არ არის, მაგრამ ეს
+       ბმულების პანელია და ის კლავიატურითაც უნდა იხურებოდეს. */
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMenu();
+    };
+    window.addEventListener("keydown", onKey);
+
+    return () => {
+      root.style.overflowY = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen, closeMenu]);
+
   async function handleLogout() {
     await logout();
     setMenuAt(null);
@@ -139,7 +179,7 @@ export default function Header() {
           თითქმის შავი ზოლი გვერდის თავზე საბავშვო საიტს ამძიმებდა და
           პირველივე შეხედვით ტონს აგებდა. ბრენდის ცისფერი იმავე ფუნქციას
           ასრულებს, მაგრამ არ იღუშება. */}
-      <div className="bg-secondary-700 text-secondary-100">
+      <div className="relative z-40 bg-secondary-700 text-secondary-100">
         <Container>
           <div className="flex h-9 items-center justify-between gap-4 text-xs">
             <div className="flex items-center gap-5">
@@ -191,7 +231,7 @@ export default function Header() {
                   ფერადი შევსება 600-იდან. */}
               <Link
                 href="/community"
-                className="group hidden items-center gap-1.5 rounded-full bg-berry-600 py-1 pl-2.5 pr-3 font-medium text-white transition-colors hover:bg-berry-700 sm:flex"
+                className="hidden items-center gap-1.5 rounded-full bg-berry-600 py-1 pl-2.5 pr-3 font-medium text-white ring-1 ring-white/25 transition-colors hover:bg-berry-700 sm:flex"
               >
                 <Gift size={13} className="shrink-0 gift-nudge" />
                 ბარტერი და გაჩუქება
@@ -225,7 +265,7 @@ export default function Header() {
       {/* ფონი თეთრია და არა `--page`: ვიტრინა თეთრია, ანუ ნაცრისფერი ჰედერი
           მის ზემოთ ერთსაფეხურიან ნაკერს ქმნიდა. სხვა გვერდებზე გვერდის ფონი
           ნაცრისფერია, ანუ თეთრი ჰედერი იქ ისედაც სწორად, ამაღლებულად ჩანს. */}
-      <div className="relative border-b border-gray-200 bg-white/95 backdrop-blur">
+      <div className="relative z-40 border-b border-gray-200 bg-white/95 backdrop-blur">
         <Container>
           <div className="flex h-16 items-center gap-3 md:gap-5">
             <Logo className="shrink-0" />
@@ -344,10 +384,89 @@ export default function Header() {
         </Container>
       </div>
 
+      {/* --- ფარდა ---
+
+          ორ საქმეს აკეთებს. პირველი: მენიუს ხურავს ნებისმიერ სხვა ადგილას
+          შეხებით. აქამდე ერთადერთი გამოსავალი X იყო, ანუ შემთხვევით
+          გახსნილი მენიუდან გამოსვლა ცალკე დავალება იყო.
+
+          მეორე: ჩერდება ჟესტი, რომელიც უკან გვერდზე მიდიოდა. `touch-none`
+          სწორედ ამას ნიშნავს, ხოლო სხეულის სქროლის ჩაკეტვა ეფექტშია.
+
+          `z-30` და არა `z-50`: ჰედერი `z-40`-ია, ანუ ფარდა მის უკან რჩება
+          და თავად მენიუ დასაჭერი რჩება. `aria-hidden` იმიტომ, რომ ეს
+          ხატვაა და არა ღილაკი: კლავიატურას Escape ემსახურება. */}
       {menuOpen && (
-        <div className="border-b border-gray-200 bg-white sm:hidden">
+        <div
+          aria-hidden
+          onClick={closeMenu}
+          className="fixed inset-0 z-30 touch-none bg-gray-900/25 sm:hidden"
+        />
+      )}
+
+      {/* --- მენიუს პანელი: ფენა და არა ჩვეულებრივი ბლოკი ---
+
+          `absolute` და არა ნაკადში მდგარი `div`, და ეს გაზომვის შედეგია.
+
+          ნაკადში პანელი დოკუმენტს თავისი სიმაღლით აგრძელებდა (5420 → 5864
+          პიქსელი), ბრაუზერი კი „scroll anchoring"-ით ცდილობდა ეკრანზე
+          ნანახი შიგთავსი ადგილზე დაეტოვებინა და სქროლს ზუსტად იმავე 444
+          პიქსელით ჩამოსწევდა: მენიუს გახსნა უკან გვერდს ხტუნავდა. სწორედ
+          ეს იგრძნობოდა როგორც „მენიუზე თითს ვუსვამ და უკანა საიტი
+          ისრიალებს". სქროლის ჩაკეტვა ამას ვერ შველოდა, რადგან ეს სქროლი
+          არ იყო, არამედ განლაგების ცვლილება.
+
+          ფენად ის დოკუმენტს საერთოდ არ ზრდის, ანუ ხტუნვის მიზეზი ქრება.
+
+          `top-full`: ჰედერი `sticky`-ა, ანუ ისედაც პოზიციონირებულია და
+          ცალკე `relative` არ სჭირდება. პანელი ორივე ზოლისა და მობილური
+          ძებნის ქვემოთ დგება.
+
+          `max-h` და `overflow-y-auto`: შესული მომხმარებლის მენიუ უფრო
+          გრძელია და პატარა ეკრანზე ბოლო პუნქტები მიუწვდომელი დარჩებოდა.
+          `overscroll-contain` კი პანელის ბოლოში მიღწეულ ჟესტს გვერდზე არ
+          ატარებს. */}
+      {menuOpen && (
+        <div className="absolute inset-x-0 top-full z-40 max-h-[75vh] overflow-y-auto overscroll-contain border-b border-gray-200 bg-white shadow-lg sm:hidden">
           <Container>
             <nav className="flex flex-col py-2">
+              {/* --- დაფა: გამორჩეული ბარათი და არა სიის რიგითი პუნქტი ---
+
+                  ფერადი ხატულა საკმარისი არ აღმოჩნდა: ბალიშიან სიაში დაფა
+                  ბლოგის ტოლფასი პუნქტი რჩებოდა, მაშინ როცა ეს ორი სულ სხვა
+                  წონისაა. ბლოგში მშობელი ჩვეულებრივ Google-იდან შემოდის,
+                  დაფაზე კი მხოლოდ აქედან მოხვდება.
+
+                  ამიტომ ის სხვა ჯიშის ელემენტია და არა უფრო დიდი ასო: ბარათს
+                  ფონი აქვს, სავსე ხატულა და ერთი ახსნითი სტრიქონი. სიის
+                  თავშია და გამყოფით გამოყოფილი, ანუ ის სერვისებს „არ
+                  უსწრებს", უბრალოდ სხვა დონეზე დგას.
+
+                  ერთადერთი ბარათი მთელ მენიუში. მეორე რომ გაჩნდეს, ორივე
+                  ისევ რიგით პუნქტად იქცევა. */}
+              <Link
+                href="/community"
+                className="mb-2 flex items-center gap-3 rounded-xl border border-berry-100 bg-berry-50 p-3 transition-colors hover:bg-berry-100"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-berry-600 text-white">
+                  <Gift size={20} className="gift-nudge" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-gray-900">
+                    ბარტერი და გაჩუქება
+                  </span>
+                  {/* კონკრეტული ზმნები და არა „მშობლების სივრცე": სამივე
+                      ტიპი ერთ სტრიქონში, ანუ მშობელი ხვდება, რომ აქ მხოლოდ
+                      გაცემა კი არა, თხოვნაც შეიძლება. */}
+                  <span className="block text-xs leading-relaxed text-gray-600">
+                    გააჩუქეთ, გაცვალეთ ან იპოვეთ საჭირო ნივთი
+                  </span>
+                </span>
+                <ChevronRight size={16} className="shrink-0 text-berry-400" />
+              </Link>
+
+              <div className="mb-1 border-t border-gray-200" />
+
               {/* მობილურზე ჰედერის ბმული დამალულია, ანუ სერვისებამდე მისვლის
                   ერთადერთი გზა სწორედ ეს მენიუა. */}
               <MenuRow href="/services" icon={ConciergeBell} tone="secondary">
@@ -359,17 +478,6 @@ export default function Header() {
                   და არა ნავიგაციით. */}
               <MenuRow href="/blog" icon={Newspaper} tone="secondary">
                 ბლოგი
-              </MenuRow>
-
-              {/* დაფა აქაც რჩება და ეს დუბლიკატი არ არის: ზედა ზოლის ბმული
-                  `sm`-იდან ჩნდება, ეს მენიუ კი `sm`-ზე ქრება. ანუ ერთი და
-                  იგივე მისამართი არცერთ სიგანეზე არ ჩანს ორჯერ.
-
-                  ერთადერთი `berry` ამ სიაში, ისევე როგორც ზედა ზოლში ის
-                  ერთადერთი პილულაა: ორივე ეკრანზე დაფას ერთი და იგივე
-                  ნიშანი აქვს. */}
-              <MenuRow href="/community" icon={Gift} tone="berry">
-                ბარტერი და გაჩუქება
               </MenuRow>
 
               <MenuRow

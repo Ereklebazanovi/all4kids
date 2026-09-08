@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { Gift, Repeat2, Search, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { AGE_GROUPS } from "@/lib/taxonomy";
 import { CITIES } from "@/lib/regions";
 import { KINDS } from "@/lib/community-input";
 import type { CommunityFilters as Filters } from "@/lib/server/community";
+import type { CommunityKind } from "@/types";
 
 /**
  * დაფის ფილტრები.
@@ -42,11 +44,96 @@ const chip =
 const on = "bg-primary-600 text-white";
 const off = "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-primary-50";
 
+/* ==========================================================================
+   განცხადების ტიპი: სამი ფილა და არა სამი ნაცრისფერი ჩიპი.
+
+   ეს ერთდროულად ორ პრობლემას ხსნის.
+
+   პირველი, ახსნა. გვერდის თავში ხუთსტრიქონიანი აბზაცი ეწერა, რომელიც
+   სამივე ტიპს სიტყვებით ჩამოთვლიდა. სამი ხატულა იმავეს ერთი შეხედვით
+   ამბობს და ტექსტს აღარ ითხოვს: სწორედ ეს არის „ნაკლები მიწებებული
+   ტექსტი".
+
+   მეორე, ფერი. დაფა მთლიანად იასამნისფერსა და ნაცრისფერში იყო, ანუ
+   ერთფეროვანი. ხატულებს ფერი **არჩევის გარეშეც** აქვთ, ანუ რიგი
+   ჩატვირთვისთანავე ფერადია და არა მხოლოდ დაჭერის შემდეგ.
+
+   ტონები ახალი არ არის: ზუსტად იგივე შესაბამისობაა, რაც ბარათების
+   ბეჯებზე უკვე დგას (`CommunityCard`). ორი სხვადასხვა ფერის სისტემა ერთ
+   გვერდზე იმას ნიშნავს, რომ არცერთს არ დაუჯერებენ.
+
+   არჩეული ფილა შევსებული არ არის და ეს გაზომვის შედეგია: თეთრი ტექსტი
+   `mint-600`-ზე 3.86-ს იძლევა და `accent-600`-ზე 3.16-ს, ანუ AA-ს ვერც
+   ერთი გადის. ღია ტონი მუქი წარწერით სამივეზე 5.29-ს ზემოთაა და თანაც
+   უფრო ჰაეროვანია, რასაც დიზაინ-სისტემა ისედაც ითხოვს.
+   ========================================================================== */
+
+const KIND_ICONS: Record<CommunityKind, LucideIcon> = {
+  giveaway: Gift,
+  barter: Repeat2,
+  looking: Search,
+};
+
+/** ხატულის ფერი და არჩეული ფილის ტონი, ტიპების მიხედვით */
+const KIND_TONES: Record<CommunityKind, { icon: string; active: string }> = {
+  giveaway: { icon: "text-mint-700", active: "border-mint-300 bg-mint-50" },
+  barter: {
+    icon: "text-secondary-700",
+    active: "border-secondary-300 bg-secondary-50",
+  },
+  looking: { icon: "text-accent-700", active: "border-accent-300 bg-accent-50" },
+};
+
 export default function CommunityFilters({ filters }: { filters: Filters }) {
   const age = filters.ageGroups?.[0];
 
   return (
     <div className="flex flex-col gap-4">
+      {/* „ყველა" ცალკე ფილა არ არის: ოთხი ფილიდან ერთი უფერული იქნებოდა და
+          რიგს არღვევდა. გასუფთავება მხოლოდ მაშინ ჩნდება, როცა მართლაც
+          არის გასასუფთავებელი, ზუსტად ისე, როგორც კატალოგში ასაკზე.
+
+          „ყველა" სამივეს აჩვენებს და „ვეძებ" მასში ჩათვლილია: ხმაურის
+          შიშით მისი გამოცალკევება ზუსტად იმ ეფექტს კლავს, რისთვისაც ის
+          არსებობს. მთავაზებელი თხოვნას უთხოვნელად უნდა ხედავდეს. */}
+      <div className="flex flex-col gap-2">
+        {filters.kind && (
+          <Link
+            href={hrefWith(filters, { kind: undefined })}
+            className="self-start text-xs text-gray-500 underline-offset-2 transition-colors hover:text-gray-900 hover:underline"
+          >
+            ყველა ტიპი
+          </Link>
+        )}
+
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          {KINDS.map((item) => {
+            const Icon = KIND_ICONS[item.value];
+            const tone = KIND_TONES[item.value];
+            const active = filters.kind === item.value;
+
+            return (
+              <Link
+                key={item.value}
+                href={hrefWith(filters, { kind: item.value })}
+                aria-pressed={active}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-1.5 rounded-lg border px-2 py-3 text-center transition-all",
+                  active
+                    ? tone.active
+                    : "border-gray-200 bg-white hover:-translate-y-0.5 hover:shadow-sm"
+                )}
+              >
+                <Icon size={20} className={cn("shrink-0", tone.icon)} />
+                <span className="text-sm font-medium text-gray-900">
+                  {item.badge}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
       {/* ძებნა და ქალაქი ერთ ფორმაშია და არა ორ კონტროლად: ორივე აკრეფილი
           არჩევანია და ერთი ღილაკით უნდა გაიგზავნოს. ტიპი და ასაკი ჩიპებია,
           რადგან ისინი ერთი დაწკაპუნებით იცვლება. */}
@@ -78,34 +165,20 @@ export default function CommunityFilters({ filters }: { filters: Filters }) {
           ))}
         </select>
 
+        {/* კონტურიანი და არა შევსებული.
+
+            ტელეფონზე ორივე ღილაკი მთელ სიგანეზე იჭიმებოდა და ერთმანეთის
+            ქვეშ ორი ერთნაირი იასამნისფერი ზოლი იდგა: „განცხადების დადება"
+            და „ძებნა". დიზაინ-სისტემაში `primary` ბრენდი და **მთავარი**
+            მოქმედებაა, ანუ ორი მთავარი მოქმედება ნიშნავს, რომ არცერთი არაა
+            მთავარი. დაფაზე მთავარი დადებაა, ძებნა კი დაზუსტება. */}
         <button
           type="submit"
-          className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-700"
+          className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-400 hover:bg-gray-50"
         >
           ძებნა
         </button>
       </form>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Link
-          href={hrefWith(filters, { kind: undefined })}
-          className={cn(chip, filters.kind ? off : on)}
-        >
-          ყველა
-        </Link>
-        {/* „ყველა" სამივეს აჩვენებს და „ვეძებ" მასში ჩათვლილია: ხმაურის
-            შიშით მისი გამოცალკევება ზუსტად იმ ეფექტს კლავს, რისთვისაც ის
-            არსებობს. მთავაზებელი თხოვნას უთხოვნელად უნდა ხედავდეს. */}
-        {KINDS.map((item) => (
-          <Link
-            key={item.value}
-            href={hrefWith(filters, { kind: item.value })}
-            className={cn(chip, filters.kind === item.value ? on : off)}
-          >
-            {item.badge}
-          </Link>
-        ))}
-      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="label-caps mr-1 text-gray-500">ასაკი</span>

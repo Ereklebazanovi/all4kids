@@ -101,14 +101,30 @@ export default async function CommunityPage({ searchParams }: Props) {
         ])}
       />
 
-      <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-2">
+      {/* --- გვერდის თავი ---
+
+          ადრე აქ ხუთსტრიქონიანი აბზაცი იდგა, რომელიც სამივე ტიპს
+          სიტყვებით ჩამოთვლიდა („გააჩუქოთ, გაცვალოთ ან მოითხოვოთ"), მერე კი
+          იმავეს ქვემოთ ფილტრიც იმეორებდა. ტელეფონზე ეს ნიშნავდა, რომ
+          პირველი ეკრანი მთლიანად ტექსტი იყო.
+
+          ახლა ახსნა ერთი სტრიქონია და დანარჩენს სამი ფერადი ფილა ამბობს,
+          რომლებიც იქვე, ქვემოთ დგას: ხატულა უფრო სწრაფად კითხულობს
+          „ჩუქნის, ცვლის, ეძებს"-ს, ვიდრე წინადადება.
+
+          სათაური ვიწრო ეკრანზე ერთი საფეხურით პატარაა, იმავე მიზეზით, რის
+          გამოც კატალოგშია: სერიფის სამსტრიქონიანი სათაური ტელეფონზე მარტო
+          ბადეს ორმოცი პიქსელით ჩამოაგდებდა. */}
+      <header className="mb-5 flex flex-col gap-4 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1.5">
           <p className="label-caps text-gray-500">დაფა</p>
-          <h1 className="font-display text-3xl leading-tight font-bold text-gray-900">
+          <h1 className="font-display text-2xl leading-tight font-bold text-gray-900 sm:text-3xl">
             ბარტერი და გაჩუქება
           </h1>
           <p className="max-w-2xl text-sm leading-relaxed text-gray-600">
-აქ შეგიძლიათ უსასყიდლოდ გააჩუქოთ, გაცვალოთ ან მოითხოვოთ ბავშვის ის ნივთები, რაც ახლა გჭირდებათ. სივრცე შექმნილია მშობლებისთვის, რომ ერთმანეთს პირდაპირ დაუკავშირდნენ.          </p>
+            ნივთი, რომელსაც თქვენი ბავშვი გაუზარდა, სხვას ჯერ კიდევ სჭირდება.
+            მშობელი პირდაპირ მშობელს.
+          </p>
         </div>
 
         <ButtonLink href="/community/new" variant="primary">

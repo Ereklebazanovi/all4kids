@@ -13,6 +13,7 @@ import {
   ShoppingBag,
   Star,
   Store,
+  Type,
   Users,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -42,6 +43,10 @@ const navItems: PanelNavItem[] = [
   { href: "/admin/orders", label: "შეკვეთები", icon: ShoppingBag },
   { href: "/admin/payouts", label: "ანგარიშსწორება", icon: Banknote },
   { href: "/admin/settings", label: "პარამეტრები", icon: Settings },
+  /* ფინანსური პარამეტრებისგან ცალკე დგას: ის ახალი შეკვეთის გაანგარიშებას
+     ცვლის, ეს კი მთავარი გვერდის ტექსტებს. ერთ ფორმაში ეს ორი ერეოდა
+     ერთმანეთს. */
+  { href: "/admin/copy", label: "ტექსტები", icon: Type },
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {

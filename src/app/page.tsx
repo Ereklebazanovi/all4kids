@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   ArrowUpRight,
+  Gift,
   ImageOff,
   PackageCheck,
   ShieldCheck,
@@ -14,6 +15,7 @@ import {
   getProductCategories,
   getVendorNames,
 } from "@/lib/server/catalog";
+import { getSiteCopy } from "@/lib/server/copy";
 import CloudImage from "@/components/CloudImage";
 import JsonLd from "@/components/JsonLd";
 import ProductCard from "@/components/ProductCard";
@@ -104,10 +106,11 @@ function tintFor(categoryId: string): string {
 }
 
 export default async function Home() {
-  const [products, allCategories, vendorNames] = await Promise.all([
+  const [products, allCategories, vendorNames, copy] = await Promise.all([
     getLatestProducts(8),
     getProductCategories(),
     getVendorNames(),
+    getSiteCopy(),
   ]);
 
   // ვიტრინაზე მხოლოდ მთავარი განყოფილებები ჩანს, ქვე-კატეგორიები კატალოგშია
@@ -161,8 +164,8 @@ export default async function Home() {
                 className="rise-in mt-5 max-w-xl font-display text-[2rem] leading-[1.15] font-bold text-gray-900 sm:text-[2.5rem] xl:text-5xl"
                 style={{ animationDelay: "120ms" }}
               >
-                ყველაფერი ბავშვებისთვის,
-                <span className="block text-primary-600">ერთ სივრცეში</span>
+                {copy.heroTitleLine1}
+                <span className="block text-primary-600">{copy.heroTitleLine2}</span>
               </h1>
 
               {/* ქოფი შეგნებულად არ ჩამოთვლის კატეგორიებს: კატალოგის შემადგენლობა
@@ -172,8 +175,7 @@ export default async function Home() {
                 className="rise-in mt-4 max-w-lg leading-relaxed text-gray-600 sm:text-lg"
                 style={{ animationDelay: "200ms" }}
               >
-                შემოწმებული ქართული მაღაზიები, ერთი კალათა, ერთი გადახდა.
-                მოძებნეთ ზუსტად ბავშვის ასაკის მიხედვით.
+                {copy.heroSubtitle}
               </p>
 
               <div
@@ -274,7 +276,7 @@ export default async function Home() {
                 <div>
                   <p className="label-caps text-primary-600">კატალოგი</p>
                   <h2 className="mt-1 font-display text-2xl font-bold text-gray-900 sm:text-3xl">
-                    განყოფილებები
+                    {copy.categoriesSectionTitle}
                   </h2>
                 </div>
                 <Link
@@ -350,7 +352,7 @@ export default async function Home() {
               <div>
                 <p className="label-caps text-primary-600">ახალი ვიტრინაზე</p>
                 <h2 className="mt-1 font-display text-2xl font-bold text-gray-900 sm:text-3xl">
-                  ბოლოს დამატებული
+                  {copy.latestProductsSectionTitle}
                 </h2>
               </div>
               <Link
@@ -385,6 +387,36 @@ export default async function Home() {
             )}
           </section>
 
+          {/* --- „გაჩუქება და ძებნა" დაფის სექცია ---
+              დაფას საკუთარი გვერდი აქვს (`/community`), მთავარ გვერდზე კი
+              აქამდე არსად არ ჩანდა და ვიზიტორმა მისი არსებობა უბრალოდ არ
+              იცოდა. ტონად `leaf` აქვს, კომუნიტის „ჩუქება" ბეჯის ტონის
+              იმეორებს და `mint`-ს ვერ ეხება, სტატუსის ფერს რომ არ დაეკარგოს
+              მნიშვნელობა. */}
+          <section className="flex flex-col gap-5 rounded-3xl border border-leaf-300 bg-leaf-100 p-6 sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:p-8">
+            <div className="flex items-start gap-4">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-leaf-700">
+                <Gift size={22} />
+              </span>
+              <div>
+                <p className="label-caps text-leaf-700">დაფა</p>
+                <h2 className="mt-1 font-display text-xl font-bold text-gray-900 sm:text-2xl">
+                  {copy.communityTitle}
+                </h2>
+                <p className="mt-2 max-w-lg text-sm leading-relaxed text-gray-700">
+                  {copy.communityDescription}
+                </p>
+              </div>
+            </div>
+            <ButtonLink
+              href="/community"
+              variant="outline"
+              className="w-full shrink-0 rounded-full border-leaf-400 bg-white sm:w-auto"
+            >
+              დაფის ნახვა
+              <ArrowRight size={15} />
+            </ButtonLink>
+          </section>
         </div>
       </Container>
 

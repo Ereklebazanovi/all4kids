@@ -14,6 +14,7 @@ import {
   type CatalogFilters,
   type ProductSort,
 } from "@/lib/server/catalog";
+import { getSiteCopy } from "@/lib/server/copy";
 import ProductCard from "@/components/ProductCard";
 import ActiveFilters from "@/components/catalog/ActiveFilters";
 import AudienceBar from "@/components/catalog/AudienceBar";
@@ -136,7 +137,7 @@ export default async function ProductsPage({
 
   const page = Math.max(1, Number(params.page) || 1);
 
-  const [result, facets, brandOptions, priceRange, vendorNames] = await Promise.all([
+  const [result, facets, brandOptions, priceRange, vendorNames, copy] = await Promise.all([
     getCatalogPage(filters, page, PAGE_SIZE),
     getCatalogFacets(
       filters,
@@ -149,6 +150,7 @@ export default async function ProductsPage({
     // რა ფასებია ამ არჩევანში: ველებს მინიშნება რეალობიდან სჭირდებათ
     getPriceRange(filters),
     getVendorNames(),
+    getSiteCopy(),
   ]);
 
   const pageCount = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
@@ -279,7 +281,7 @@ export default async function ProductsPage({
                   პიქსელზე ჩამოაგდებდა და ისედაც არაფერს ამბობდა, რაც
                   პურის ნამცეცში უკვე არ ეწერა. */}
               <h1 className="font-display text-2xl font-bold text-gray-900 sm:text-3xl">
-                {activeCategory ? activeCategory.name : "ყველა პროდუქტი"}
+                {activeCategory ? activeCategory.name : copy.catalogDefaultTitle}
               </h1>
               {activeCategory?.description && (
                 <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-gray-600">

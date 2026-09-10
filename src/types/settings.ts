@@ -22,3 +22,40 @@ export interface PlatformSettings {
   checkoutEnabled: boolean;
   updatedAt: number;
 }
+
+/**
+ * Firestore: settings/copy (ერთი დოკუმენტი)
+ * მთავარი სლოგანები და სათაურები ადმინის პანელიდან, კოდის გადაწერის
+ * გარეშე (ROADMAP C3).
+ *
+ * თითოეულ ველს კოდში ჩაწერილი ნაგულისხმევი აქვს (`DEFAULT_SITE_COPY`,
+ * `src/lib/server/copy.ts`). ბაზაში ცარიელი სტრიქონი ნიშნავს „გამოიყენე
+ * ნაგულისხმევი" და არა ცარიელ ეკრანს: `getSiteCopy()` ცარიელ ველს
+ * ნაგულისხმევით ცვლის, ისე რომ გვერდი ვერასდროს დაიჩეხოს.
+ */
+export interface SiteCopy {
+  /** მთავარი გვერდის ვიტრინის სათაურის პირველი სტრიქონი */
+  heroTitleLine1: string;
+  /** ვიტრინის სათაურის მეორე, ფერადი სტრიქონი */
+  heroTitleLine2: string;
+  /** ვიტრინის ქვესათაური */
+  heroSubtitle: string;
+  /** „გაჩუქება და ძებნა" დაფის სექციის სათაური მთავარ გვერდზე */
+  communityTitle: string;
+  /** იმავე სექციის მოკლე აღწერა მთავარ გვერდზე */
+  communityDescription: string;
+  /** მთავარი გვერდის კატეგორიების სექციის სათაური */
+  categoriesSectionTitle: string;
+  /** მთავარი გვერდის ბოლო პროდუქტების სექციის სათაური */
+  latestProductsSectionTitle: string;
+  /** კატალოგის სათაური კონკრეტული კატეგორიის გარეშე (`/products`) */
+  catalogDefaultTitle: string;
+  /**
+   * მორბენალი სტრიქონის ჩანაწერები (მაქსიმუმ 5).
+   *
+   * მონაცემი მზადდება ახლა, ჩვენება მოგვიანებით (ROADMAP C4). ცარიელი
+   * მასივი ნიშნავს, რომ მორბენალი სტრიქონი არსად არ გამოჩენილა.
+   */
+  marqueeItems: string[];
+  updatedAt: number;
+}

@@ -69,6 +69,21 @@ export const BLOG_TAG = "blog";
 export const COMMUNITY_TAG = "community";
 
 /**
+ * ქოფირაითინგის ჭდე, იმავე მიზეზით ცალკე.
+ *
+ * ტექსტები კატალოგზე, ბლოგზე და დაფაზე გაცილებით უფრო ხშირად უცვლელი
+ * რჩება, ვიდრე ცვალებადი: ცალკე ჭდის გარეშე ერთი სათაურის შენახვა
+ * ასეულობით პროდუქტს ხელახლა აკითხებდა ბაზას.
+ */
+export const COPY_TAG = "copy";
+
+/**
+ * სლოგანების ხარაჩო, `FACET_SECONDS`-ის ანალოგიური მიზეზით: ადმინი მათ
+ * იშვიათად ცვლის, ცვლილება კი `refreshCopy()`-ით ისედაც მაშინვე ჩანს.
+ */
+export const COPY_SECONDS = 1800;
+
+/**
  * დაფის ქეშის გაუქმება.
  *
  * იძახებს ყველაფერი, რაც განცხადების **ხილვადობას** ცვლის: დადება,
@@ -141,6 +156,21 @@ export function refreshCatalog(): void {
     revalidateTag(CATALOG_TAG, { expire: 0 });
   } catch (error) {
     console.error("refreshCatalog failed", error);
+  }
+}
+
+/**
+ * ქოფირაითინგის ქეშის გაუქმება.
+ *
+ * `refreshCatalog()`-ის ტყუპისცალი: მთავარი გვერდი `revalidate = 300`-ით
+ * პრერენდერდება, ანუ ადმინს, რომელიც ტექსტს ინახავს და მაშინვე ამოწმებს,
+ * ხუთი წუთი ველოდება, თუ ეს ფუნქცია არ გამოიძახა.
+ */
+export function refreshCopy(): void {
+  try {
+    revalidateTag(COPY_TAG, { expire: 0 });
+  } catch (error) {
+    console.error("refreshCopy failed", error);
   }
 }
 

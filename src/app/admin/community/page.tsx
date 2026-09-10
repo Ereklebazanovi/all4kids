@@ -143,7 +143,7 @@ export default function AdminCommunityPage() {
                       isLooking(post.kind)
                         ? "pending"
                         : post.kind === "giveaway"
-                          ? "success"
+                          ? "leaf"
                           : "info"
                     }
                   >

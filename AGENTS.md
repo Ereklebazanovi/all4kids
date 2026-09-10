@@ -46,6 +46,7 @@ coffee bag, it does not belong here.
 | `mint`      | Semantic success `#059467`. Money in, delivered, approved.   |
 | `sale`      | Coral red `#d52035`. Sale badges and destructive only.       |
 | `berry`     | Pink `#ea57a1`. Decorative surfaces only, never a status.    |
+| `leaf`      | Grass green `#387f14`. Decorative surfaces only, never a status. |
 | `gray`      | Neutral, slightly cool ramp. Never use a warm or beige gray. |
 
 **Red is a job, not a brand.** `primary` used to be red and did three jobs at
@@ -59,17 +60,40 @@ white text on a colored fill starts at 600.
 
 `mint` and `sale` are semantic at their saturated end (500 and above) and must
 never be used decoratively there. Their 50/100 tints are ordinary surfaces and
-may be used freely, which is how the age chips get a mint and a coral without
-claiming "success" or "discount". `berry` is the opposite: decorative only, it
+may be used freely. `berry` and `leaf` are the opposite: decorative only, they
 must never encode a state.
 
-Page background is `var(--page)` (`#f8fafc`), cards and the home hero are pure
+**There are two greens and confusing them is the one mistake this axis exists to
+prevent.** `mint` means "money in, delivered, approved" and nothing else.
+`leaf` is the decorative green: age chips, community board tiles, the category
+cards on the home page. Reaching for `mint` to make a surface look fresh spends
+the status colour on decoration, and a green badge that means two different
+things means neither. That is exactly what the giveaway tile and badge used to
+do, and why they now say `leaf`. The two are deliberately kept apart by hue as
+well as by rule: `mint` is emerald, `leaf` is grass, yellower.
+
+Green carries more luminance than any other hue (0.7152 of the total), so a
+green at "600 darkness" comes out far lighter than a blue or a purple at the
+same step: white text on `mint-600` measures 3.86 and fails. `leaf-600` is
+deliberately dark enough that white clears AA on it (4.98), so the rule above
+stays true on this axis too and a future button does not fail quietly.
+
+Page background is `var(--page)` (`#f5fcf2`), cards and the home hero are pure
 white. Those two tones deliberately differ by one step: on an all-white page a
 white card disappears, and that single step is what makes the interface feel
-airy rather than flat.
+airy rather than flat. The page tone is a whisper of green rather than the old
+cool `#f8fafc`: the two were matched by luminance (0.9544 against 0.9536), so
+that change moved the temperature and nothing else. Every text contrast and the
+card separation came out identical.
+
+`manifest.ts` repeats that value as the PWA splash background because a web
+manifest cannot read CSS. It is the one copy of `--page` in the project and
+`contrast-check.mjs` compares the two.
 
 Every foreground and background pair in the token set clears WCAG AA (4.5:1).
-If you introduce a new pair, measure it before shipping it.
+If you introduce a new pair, measure it before shipping it: `node contrast-check.mjs`
+reads the tokens straight out of `globals.css` and does the measuring, so the
+numbers quoted in comments cannot drift away from the values that ship.
 
 ### Typography
 
@@ -407,6 +431,13 @@ from anything that needs a licence key at runtime.
 Run `npm run build` after any change: it type-checks the whole project.
 For money-related changes, write a throwaway end-to-end script that exercises the
 real API, asserts the balances, and cleans up the test data afterwards.
+
+`node contrast-check.mjs` guards the palette. It needs no server and no build:
+it reads `globals.css` and measures. Run it after touching a colour token, since
+a build type-checks classes but cannot see that a tint went too pale to read.
+Besides AA it asserts two things a single ratio would miss, that the page tone
+did not darken any grey against the old `#f8fafc`, and that the one hand-copied
+value in `manifest.ts` still equals `--page`.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
 never catch it. `pwa-check.mjs`, `push-check.mjs` and `blog-editor-check.mjs`

@@ -73,11 +73,14 @@ const assurances = [
 
 
 /* კატეგორიების ბარათების ტონები.
-   ოთხივე იმავე პალიტრიდანაა, ამიტომ ფერადოვანია და არა ჭრელი.
+   ხუთივე იმავე პალიტრიდანაა, ამიტომ ფერადოვანია და არა ჭრელი.
    mint აქ განზრახ არ არის: ის სტატუსის ფერია (თანხა შემოვიდა, მიტანილია)
-   და დეკორაციად გამოყენება მის მნიშვნელობას შლის. */
+   და დეკორაციად გამოყენება მის მნიშვნელობას შლის. სწორედ ამ ადგილისთვის
+   გაჩნდა `leaf`: მწვანე, რომელიც ვიტრინას ათბობს და სტატუსს არაფერს
+   ჰპირდება. */
 const tileTints = [
   "bg-accent-50 border-accent-200 hover:border-accent-400",
+  "bg-leaf-50 border-leaf-200 hover:border-leaf-400",
   "bg-berry-50 border-berry-200 hover:border-berry-400",
   "bg-primary-50 border-primary-200 hover:border-primary-400",
   "bg-secondary-50 border-secondary-200 hover:border-secondary-400",
@@ -207,8 +210,13 @@ export default async function Home() {
                   ერთმანეთის უკან სიღრმეს იძლევა გრადიენტისა და ჩრდილის
                   გარეშე, რომლებსაც ეს პროექტი განზრახ არიდებს.
 
-                  `berry` სწორედ ამისთვისაა: დიზაინ-სისტემაში ის მხოლოდ
-                  დეკორატიულია და სტატუსს ვერ აღნიშნავს. */}
+                  პატარა წერტილები `accent` და `leaf`-ია: ორივე მხოლოდ
+                  დეკორატიულია და სტატუსს ვერ აღნიშნავს.
+
+                  დიდი დისკები განზრახ რჩება ცისფერი. მწვანე წერტილი პატარაა,
+                  ანუ ვიტრინას ათბობს ისე, რომ ილუსტრაციას ფონში არ ერევა:
+                  მთელი დისკის გამწვანება სწორედ იმ შერწყმას გამოიწვევდა,
+                  რისთვისაც ეს ფენები ცისფერი შეირჩა. */}
               <div className="relative w-fit">
                 <span
                   aria-hidden
@@ -224,7 +232,7 @@ export default async function Home() {
                 />
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute bottom-10 left-0 h-5 w-5 rounded-full bg-berry-100 sm:h-7 sm:w-7"
+                  className="pointer-events-none absolute bottom-10 left-0 h-5 w-5 rounded-full bg-leaf-200 sm:h-7 sm:w-7"
                 />
                 <KidArt
                   kid={5}

@@ -73,7 +73,7 @@ export default async function CommunityPostPage({ params }: Props) {
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               tone={
-                looking ? "pending" : post.kind === "giveaway" ? "success" : "info"
+                looking ? "pending" : post.kind === "giveaway" ? "leaf" : "info"
               }
             >
               {looking ? (

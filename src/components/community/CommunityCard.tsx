@@ -13,6 +13,11 @@ import type { CommunityPublic } from "@/lib/server/community";
  * იკითხება და მშობელი ვერ ხედავს, სად შეიძლება უბრალოდ წაღება და სად
  * სთხოვენ. ხატულა და ერთი წარწერა საკმარისია: ფერის მეორე სისტემა აქ
  * ზედმეტია, `berry` კი დეკორატიულია და სტატუსს ვერ ატარებს.
+ *
+ * „ჩუქების" ბეჯი `success`-ით იწერებოდა, ანუ ტიპს სტატუსის მწვანეთი
+ * ამბობდა: იმავე ფერით, რითიც „ჩაბარდა" და „დამტკიცდა". ახლა `leaf`-ია,
+ * რომელიც დეკორატიულია და მდგომარეობას არ ჰპირდება. ფილტრის ფილები
+ * იმავე ტონზე დგანან, რომ დაფაზე ერთი შესაბამისობა იყოს და არა ორი.
  */
 export default function CommunityCard({ post }: { post: CommunityPublic }) {
   const ages = ageRangeLabel(post.ageGroups);
@@ -35,7 +40,7 @@ export default function CommunityCard({ post }: { post: CommunityPublic }) {
 
   const badges = (
     <div className="flex flex-wrap items-center gap-2">
-      <Badge tone={looking ? "pending" : "success"}>{kindBadge(post.kind)}</Badge>
+      <Badge tone={looking ? "pending" : "leaf"}>{kindBadge(post.kind)}</Badge>
       {post.status === "taken" && (
         <Badge tone="neutral">{closedLabel(post.kind)}</Badge>
       )}

@@ -10,8 +10,13 @@ import { AGE_GROUPS } from "@/lib/taxonomy";
  * მალავდა, რომ „12+" საერთოდ არსებობს.
  *
  * რატომ დომინირებს ციფრი: ასე რიგი რიცხვობრივ კიბედ იკითხება და არა ექვს
- * ერთნაირ წარწერად. ფერი მხოლოდ primary-ია და მხოლოდ მაუსზე: ექვსი
- * სხვადასხვა ტონი ამ ადგილას გვერდს აჭრელებდა.
+ * ერთნაირ წარწერად. ერთი ტონი ექვსივეზე და არა ექვსი სხვადასხვა: ექვსი
+ * ფერი ამ ადგილას რიგს ცისარტყელად აქცევდა და ასაკის კიბეს შლიდა.
+ *
+ * ჩიპი ახლა `leaf`-ის ღია ზედაპირზე დგას და არა თეთრზე. მიზეზი ისაა, რომ
+ * თეთრი ჩიპი თეთრ ვიტრინაზე მხოლოდ ჩარჩოთი ჩანდა, ანუ მშობლის მთავარი
+ * ფილტრი გვერდის ყველაზე უხმო ელემენტი იყო. `leaf` და არა `mint`:
+ * `mint` სტატუსის ფერია და აქ „დამტკიცებულს" ნიშნავდა.
  */
 export default function AgePicker() {
   return (
@@ -30,12 +35,12 @@ export default function AgePicker() {
             href={`/products?age=${encodeURIComponent(group.value)}`}
             // ეკრანის წამკითხველს სრული წარწერა სჭირდება, თვალს კი ციფრი კმარა
             aria-label={group.label}
-            className="group flex flex-col items-center justify-center gap-0.5 rounded-lg bg-white px-2 py-2.5 ring-1 ring-gray-200 transition-all hover:-translate-y-0.5 hover:bg-primary-50 hover:shadow-sm hover:ring-primary-300"
+            className="group flex flex-col items-center justify-center gap-0.5 rounded-lg bg-leaf-50 px-2 py-2.5 ring-1 ring-leaf-200 transition-all hover:-translate-y-0.5 hover:bg-leaf-100 hover:shadow-sm hover:ring-leaf-400"
           >
-            <span className="tnum font-display text-lg font-bold text-gray-900 transition-colors group-hover:text-primary-700 sm:text-xl">
+            <span className="tnum font-display text-lg font-bold text-gray-900 transition-colors group-hover:text-leaf-800 sm:text-xl">
               {group.value}
             </span>
-            <span className="text-xs text-gray-500 transition-colors group-hover:text-primary-600">
+            <span className="text-xs text-gray-600 transition-colors group-hover:text-leaf-700">
               წელი
             </span>
           </Link>

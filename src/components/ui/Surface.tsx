@@ -44,7 +44,16 @@ export function Card({
   );
 }
 
-type Tone = "neutral" | "pending" | "success" | "danger" | "info";
+/* ტონები მდგომარეობის სახელებია და არა ფერების: ბეჯი ამბობს „რა ხდება",
+   ხოლო რომელი ფერით იტყვის ამას, დიზაინ-სისტემის საქმეა.
+
+   `leaf` ერთადერთი გამონაკლისია და განზრახ: ის მდგომარეობა არ არის, არამედ
+   „ეს კატეგორიაა და არა სტატუსი". საჭირო გახდა დაფაზე, სადაც „ჩუქება"
+   განცხადების **ტიპია** და არა შედეგი, მაგრამ `success`-ით იწერებოდა, ანუ
+   სემანტიკური მწვანე დეკორაციად იყო ნასესხები. სხვა ადგილას მდგომარეობის
+   აღსანიშნად არ გამოდგება: მწვანე ბეჯი ორ სხვადასხვა რამეს რომ ნიშნავდეს,
+   არცერთს აღარ დაუჯერებდნენ. */
+type Tone = "neutral" | "pending" | "success" | "danger" | "info" | "leaf";
 
 const tones: Record<Tone, string> = {
   neutral: "bg-gray-100 text-gray-700",
@@ -52,6 +61,7 @@ const tones: Record<Tone, string> = {
   success: "bg-mint-100 text-mint-700",
   danger: "bg-sale-100 text-sale-800",
   info: "bg-secondary-100 text-secondary-800",
+  leaf: "bg-leaf-100 text-leaf-800",
 };
 
 export function Badge({

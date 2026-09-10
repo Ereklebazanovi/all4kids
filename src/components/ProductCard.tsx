@@ -173,18 +173,32 @@ export default function ProductCard({
           </p>
         )}
 
+        {/* ფასი სახელის შემდეგ ბარათის ყველაზე ხმამაღალი ელემენტია.
+
+            კატალოგში ადამიანი ათეულობით ბარათს გადაუქროლებს და თითოეულს
+            წამზე ნაკლებს უთმობს. სახელს ის კითხულობს, ფასს კი მხოლოდ ხედავს,
+            ანუ ფასი გაჩერების გარეშე უნდა იკითხებოდეს.
+
+            `flex-wrap` ორსვეტიანი ბადისთვისაა: ფასდაკლებულ ბარათზე ერთ
+            სტრიქონში ორი რიცხვი დგას და ვიწრო ეკრანზე ისინი ბარათს
+            გადასწვდებოდნენ. გადატანა აქ ჰორიზონტალურ სქროლს სჯობს.
+
+            გადახაზული ფასი `gray-500`-ია და არა `gray-400`: 400 თეთრზე
+            2.47-ს იძლევა და AA-ს ვერ გადის, ანუ ძველი ფასი ნაცრისფერ ლაქად
+            იკითხებოდა. 500 იმავე მეორეხარისხოვან როლს ინარჩუნებს (5.08) და
+            თანაც წაკითხვადია. */}
         <div className="mt-auto pt-2">
-          <p className="tnum flex items-baseline gap-1.5">
+          <p className="tnum flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
             <span
               className={cn(
-                "text-lg leading-tight font-bold",
+                "text-xl leading-tight font-bold tracking-tight",
                 hasSale ? "text-sale-700" : "text-gray-900"
               )}
             >
               {gel(hasSale ? product.salePrice! : product.price)}
             </span>
             {hasSale && (
-              <s className="text-xs text-gray-400">{gel(product.price)}</s>
+              <s className="text-xs text-gray-500">{gel(product.price)}</s>
             )}
           </p>
         </div>

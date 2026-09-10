@@ -28,32 +28,32 @@ import type { AgeGroup } from "@/types";
  */
 const TINTS: Record<AgeGroup, { chip: string; filter: string }> = {
   "0-1": {
-    chip: "bg-leaf-50 ring-leaf-200 hover:bg-leaf-100 hover:ring-leaf-400",
-    filter: "border-leaf-200 bg-leaf-50 hover:border-leaf-400 hover:bg-leaf-100",
+    chip: "bg-leaf-100 ring-leaf-300 hover:bg-leaf-200 hover:ring-leaf-400",
+    filter: "border-leaf-300 bg-leaf-100 hover:border-leaf-400 hover:bg-leaf-200",
   },
   "1-3": {
-    chip: "bg-accent-50 ring-accent-200 hover:bg-accent-100 hover:ring-accent-400",
+    chip: "bg-accent-100 ring-accent-300 hover:bg-accent-200 hover:ring-accent-400",
     filter:
-      "border-accent-200 bg-accent-50 hover:border-accent-400 hover:bg-accent-100",
+      "border-accent-300 bg-accent-100 hover:border-accent-400 hover:bg-accent-200",
   },
   "3-6": {
-    chip: "bg-berry-50 ring-berry-200 hover:bg-berry-100 hover:ring-berry-300",
+    chip: "bg-berry-100 ring-berry-300 hover:bg-berry-200 hover:ring-berry-400",
     filter:
-      "border-berry-200 bg-berry-50 hover:border-berry-300 hover:bg-berry-100",
+      "border-berry-300 bg-berry-100 hover:border-berry-400 hover:bg-berry-200",
   },
   "6-9": {
-    chip: "bg-primary-50 ring-primary-200 hover:bg-primary-100 hover:ring-primary-300",
+    chip: "bg-primary-100 ring-primary-300 hover:bg-primary-200 hover:ring-primary-400",
     filter:
-      "border-primary-200 bg-primary-50 hover:border-primary-300 hover:bg-primary-100",
+      "border-primary-300 bg-primary-100 hover:border-primary-400 hover:bg-primary-200",
   },
   "9-12": {
-    chip: "bg-secondary-50 ring-secondary-200 hover:bg-secondary-100 hover:ring-secondary-300",
+    chip: "bg-secondary-100 ring-secondary-300 hover:bg-secondary-200 hover:ring-secondary-400",
     filter:
-      "border-secondary-200 bg-secondary-50 hover:border-secondary-300 hover:bg-secondary-100",
+      "border-secondary-300 bg-secondary-100 hover:border-secondary-400 hover:bg-secondary-200",
   },
   "12+": {
-    chip: "bg-mint-50 ring-mint-200 hover:bg-mint-100 hover:ring-mint-300",
-    filter: "border-mint-200 bg-mint-50 hover:border-mint-300 hover:bg-mint-100",
+    chip: "bg-mint-100 ring-mint-300 hover:bg-mint-200 hover:ring-mint-400",
+    filter: "border-mint-300 bg-mint-100 hover:border-mint-400 hover:bg-mint-200",
   },
 };
 

@@ -77,13 +77,18 @@ const assurances = [
    mint აქ განზრახ არ არის: ის სტატუსის ფერია (თანხა შემოვიდა, მიტანილია)
    და დეკორაციად გამოყენება მის მნიშვნელობას შლის. სწორედ ამ ადგილისთვის
    გაჩნდა `leaf`: მწვანე, რომელიც ვიტრინას ათბობს და სტატუსს არაფერს
-   ჰპირდება. */
+   ჰპირდება.
+
+   საფეხური 100-ია და არა 50. 50 ერთი შეხედვით სწორი არჩევანი იყო, „ღია
+   ზედაპირი", მაგრამ მისი სიჯერე 0.04-0.08-ია, ანუ თვალისთვის ის თეთრია.
+   ხუთი უხილავი ტონი ზუსტად იმდენივე ფერს იძლევა, რამდენსაც ხუთი თეთრი
+   ბარათი. 100 ზღვარს გადის და ბადე მართლა ფერადი ხდება. */
 const tileTints = [
-  "bg-accent-50 border-accent-200 hover:border-accent-400",
-  "bg-leaf-50 border-leaf-200 hover:border-leaf-400",
-  "bg-berry-50 border-berry-200 hover:border-berry-400",
-  "bg-primary-50 border-primary-200 hover:border-primary-400",
-  "bg-secondary-50 border-secondary-200 hover:border-secondary-400",
+  "bg-accent-100 border-accent-300 hover:border-accent-500",
+  "bg-leaf-100 border-leaf-300 hover:border-leaf-500",
+  "bg-berry-100 border-berry-300 hover:border-berry-500",
+  "bg-primary-100 border-primary-300 hover:border-primary-500",
+  "bg-secondary-100 border-secondary-300 hover:border-secondary-500",
 ];
 
 /* ტონი კატეგორიის id-ზეა მიბმული და არა სიაში პოზიციაზე.
@@ -220,19 +225,19 @@ export default async function Home() {
               <div className="relative w-fit">
                 <span
                   aria-hidden
-                  className="drift-slow pointer-events-none absolute -top-4 left-1/2 h-48 w-48 -translate-x-1/2 rounded-full bg-secondary-50 sm:h-64 sm:w-64 lg:h-88 lg:w-88"
+                  className="drift-slow pointer-events-none absolute -top-4 left-1/2 h-48 w-48 -translate-x-1/2 rounded-full bg-secondary-100 sm:h-64 sm:w-64 lg:h-88 lg:w-88"
                 />
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute bottom-0 left-1/2 h-40 w-40 -translate-x-1/2 rounded-full bg-secondary-100 sm:h-52 sm:w-52 lg:h-72 lg:w-72"
+                  className="pointer-events-none absolute bottom-0 left-1/2 h-40 w-40 -translate-x-1/2 rounded-full bg-secondary-200 sm:h-52 sm:w-52 lg:h-72 lg:w-72"
                 />
                 <span
                   aria-hidden
-                  className="drift pointer-events-none absolute right-0 top-8 h-3 w-3 rounded-full bg-accent-300 sm:h-4 sm:w-4 lg:top-12"
+                  className="drift pointer-events-none absolute right-0 top-8 h-3 w-3 rounded-full bg-accent-400 sm:h-4 sm:w-4 lg:top-12"
                 />
                 <span
                   aria-hidden
-                  className="drift-slow pointer-events-none absolute bottom-10 left-0 h-5 w-5 rounded-full bg-leaf-200 sm:h-7 sm:w-7"
+                  className="drift-slow pointer-events-none absolute bottom-10 left-0 h-5 w-5 rounded-full bg-leaf-400 sm:h-7 sm:w-7"
                 />
                 <KidArt
                   kid={5}

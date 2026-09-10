@@ -32,7 +32,7 @@ export default function manifest(): MetadataRoute.Manifest {
     /* ფონი გვერდის ფონია (`--page`), თემის ფერი კი თეთრი: გაშვების ეკრანი
        და ჰედერი ერთმანეთს უნდა უდრიდნენ, თორემ აპლიკაცია ყოველ გახსნაზე
        ფერს იცვლის. */
-    background_color: "#f5fcf2",
+    background_color: "#ebf9dd",
     theme_color: "#ffffff",
     categories: ["shopping", "kids"],
     icons: [

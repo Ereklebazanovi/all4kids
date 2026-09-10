@@ -47,7 +47,7 @@ coffee bag, it does not belong here.
 | `sale`      | Coral red `#d52035`. Sale badges and destructive only.       |
 | `berry`     | Pink `#ea57a1`. Decorative surfaces only, never a status.    |
 | `leaf`      | Grass green `#387f14`. Decorative surfaces only, never a status. |
-| `gray`      | Neutral, slightly cool ramp. Never use a warm or beige gray. |
+| `gray`      | Neutral, slightly cool ramp. Never use a warm or beige gray. `500` is deliberately a touch darker than the ramp's own step, so it clears AA on the page ground. |
 
 **Red is a job, not a brand.** `primary` used to be red and did three jobs at
 once: brand, sale, and delete. Every main button therefore spoke in a warning
@@ -57,6 +57,22 @@ reach for `sale` to make something look important.
 **Light steps (50-400) are surfaces and highlights. Dark steps (600-900) are
 text and buttons. 500 is the in-between and often fails AA against white**, so
 white text on a colored fill starts at 600.
+
+**A surface that is meant to read as colour starts at 100, never 50.** The 50
+step of every family sits between 0.04 and 0.08 saturation, and below roughly
+0.10 the eye stops separating a tint from white. This is not a small
+preference, it is the difference between a change landing and not existing.
+The first warming pass was built entirely on 50: the page ground, the age
+chips, the category cards. Every pair cleared AA, every number was right, and
+the founder's verdict was "nothing has changed", which was simply true. Five
+invisible tints show exactly as much colour as five white cards. Use 50 for
+what it is good at, a whisper behind dense text, and 100 or 200 when the
+colour itself is the point.
+
+The lesson generalises past colour: **contrast measures legibility, not
+visibility.** A ratio cannot tell you whether anyone can see the thing, and
+optimising for contrast alone actively rewards the palest option. That is why
+`contrast-check.mjs` now asserts a saturation floor alongside AA.
 
 `mint` and `sale` are semantic at their saturated end (500 and above) and must
 never be used decoratively there. Their 50/100 tints are ordinary surfaces and
@@ -78,13 +94,19 @@ same step: white text on `mint-600` measures 3.86 and fails. `leaf-600` is
 deliberately dark enough that white clears AA on it (4.98), so the rule above
 stays true on this axis too and a future button does not fail quietly.
 
-Page background is `var(--page)` (`#f5fcf2`), cards and the home hero are pure
-white. Those two tones deliberately differ by one step: on an all-white page a
-white card disappears, and that single step is what makes the interface feel
-airy rather than flat. The page tone is a whisper of green rather than the old
-cool `#f8fafc`: the two were matched by luminance (0.9544 against 0.9536), so
-that change moved the temperature and nothing else. Every text contrast and the
-card separation came out identical.
+Page background is `var(--page)` (`#ebf9dd`), cards and the home hero are pure
+white. Those two tones deliberately differ: on an all-white page a white card
+disappears, and that separation is what makes the interface feel airy rather
+than flat.
+
+The page went cool `#f8fafc` to `#f5fcf2` to `#ebf9dd`, and the middle step is
+the instructive one. It was matched to the old tone by luminance so that no
+text contrast would move, which was a correct calculation and the wrong answer:
+at 0.04 saturation it was green only to an eyedropper. `#ebf9dd` is 0.112 and
+actually reads as green. It cost one thing and that thing is paid: `gray-500`
+was darkened to `#636f83` so secondary text still clears AA on it. That gray
+had been failing AA on the page ground at 4.35 well before any of this, so the
+deeper background did not introduce the problem, it forced someone to look.
 
 `manifest.ts` repeats that value as the PWA splash background because a web
 manifest cannot read CSS. It is the one copy of `--page` in the project and
@@ -471,9 +493,15 @@ real API, asserts the balances, and cleans up the test data afterwards.
 `node contrast-check.mjs` guards the palette. It needs no server and no build:
 it reads `globals.css` and measures. Run it after touching a colour token, since
 a build type-checks classes but cannot see that a tint went too pale to read.
-Besides AA it asserts two things a single ratio would miss, that the page tone
-did not darken any grey against the old `#f8fafc`, and that the one hand-copied
-value in `manifest.ts` still equals `--page`.
+
+Besides AA it asserts three things a single ratio would miss: that every
+surface meant to read as colour clears the 0.10 saturation floor, that white
+cards still separate from the page ground without glaring against it, and that
+the one hand-copied `--page` value in `manifest.ts` has not drifted. It used to
+assert a fourth, that the page tone darkened no grey against the old
+`#f8fafc`. That check was retired on purpose: it passed the invisible
+background, because measuring only contrast always scores the palest option
+highest.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
 never catch it. `pwa-check.mjs`, `push-check.mjs` and `blog-editor-check.mjs`

@@ -113,6 +113,42 @@ reads the `--color-*` values out of `globals.css` at render time and throws if
 a token is missing. Silently falling back to a default would produce a card
 that only looks wrong once somebody shares a link.
 
+### Shape and motion
+
+Colour alone did not fix the "too cold, too black and white" note, and the
+reason is worth keeping: the page was five square slabs stacked vertically, so
+warming the background only changed its temperature, never its rhythm. These
+four pieces carry the cheer, and all four live in `globals.css`.
+
+- `arc-b` / `arc-t` give a section an elliptical edge (`50% 3.5rem`), so the
+  white hero settles into the page instead of being cut off with a straight
+  line, and the promises band reads as a ribbon rather than a box. The radius is
+  elliptical on purpose: a circular one turns into a half-circle on a narrow
+  screen and eats the corners. This is the one place large rounding is allowed,
+  which is why it is a named utility and not a `rounded-*` class you could
+  reach for by accident. Heavy rounding on every surface is still out.
+- `body::before` lays a fixed, very faint two-grid dot texture over the page
+  ground. Flat colour is exactly what "just a colour on the background" means;
+  the dots make it a surface. It is `fixed`, so content scrolls over it and the
+  page gains depth without the gradients and decorative shadows this project
+  avoids, and it sits at `z-index: -1`, so it shows only in the gaps between
+  sections. White cards, the blue band and the dark block are opaque, so it can
+  never land behind a product photo.
+- `drift` / `drift-slow` move a decorative shape a few pixels over 9 to 14
+  seconds. A decorative shape that never moves is a stain; a fast one is a
+  banner ad. Both respect the global `prefers-reduced-motion` switch already
+  set in `@layer base`, so neither re-declares it.
+- `src/lib/age-tints.ts` gives each of the six ages its own tint. Age is the
+  parent's main filter, and a colour gives it an address: "3-6" is always pink,
+  so the eye finds it on the second visit instead of re-reading six labels. The
+  list has flipped twice, from six random colours (a rainbow) to one tone (a
+  silent grey strip) to six ordered ones, where neighbours are deliberately from
+  different axes. It is a module and not a constant in `AgePicker`, because the
+  catalogue filter reads the same list: two copies would drift apart on the
+  first edit, and that drift removes the only benefit the colour exists for. The
+  catalogue's selected chip stays a filled `primary-600`, since a pale tint and
+  a solid fill never get confused, while two coloured states would.
+
 ### Components
 
 Compose from `src/components/ui/` instead of writing new markup:

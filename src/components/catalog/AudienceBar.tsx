@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import { catalogHref, toggleAge, type CatalogParams } from "@/lib/catalog-url";
 import { AGE_GROUPS, GENDER_FILTERS } from "@/lib/taxonomy";
 import { GENDER_FACES } from "@/lib/gender-faces";
+import { ageFilterTint } from "@/lib/age-tints";
 import type { AgeGroup, Gender } from "@/types";
 
 /* ვისთვის ეძებ: კატალოგის მთავარი ღერძი.
@@ -148,9 +149,17 @@ export default function AudienceBar({
                   aria-label={group.label}
                   className={cn(
                     shape,
+                    /* არჩეული სავსე იასამნისფერია, აურჩეველი კი ასაკის
+                       საკუთარ ტონში. ორივე ერთდროულად ვერ იქნება ფერადი:
+                       თუ აურჩეველიც სავსეა და არჩეულიც, მაშინ „რომელი
+                       მირჩევია" ფერით აღარ იკითხება. ღია ტონი და სავსე
+                       ტონი კი ერთმანეთს არასდროს ერევა.
+
+                       ტონი იმავე წყაროდან მოდის, რასაც ვიტრინის ჩიპი
+                       კითხულობს: „3-6" ორივეგან ვარდისფერია. */
                     active
                       ? "border-primary-600 bg-primary-600"
-                      : "border-gray-200 bg-white hover:-translate-y-0.5 hover:border-primary-300 hover:bg-primary-50 hover:shadow-sm"
+                      : `hover:-translate-y-0.5 hover:shadow-sm ${ageFilterTint(group.value)}`
                   )}
                 >
                   {body}

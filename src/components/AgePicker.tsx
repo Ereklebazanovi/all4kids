@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AGE_GROUPS } from "@/lib/taxonomy";
+import { ageTint } from "@/lib/age-tints";
 
 /**
  * ასაკის არჩევანი ვიტრინაზე.
@@ -10,14 +11,13 @@ import { AGE_GROUPS } from "@/lib/taxonomy";
  * მალავდა, რომ „12+" საერთოდ არსებობს.
  *
  * რატომ დომინირებს ციფრი: ასე რიგი რიცხვობრივ კიბედ იკითხება და არა ექვს
- * ერთნაირ წარწერად. ერთი ტონი ექვსივეზე და არა ექვსი სხვადასხვა: ექვსი
- * ფერი ამ ადგილას რიგს ცისარტყელად აქცევდა და ასაკის კიბეს შლიდა.
+ * ერთნაირ წარწერად.
  *
- * ჩიპი ახლა `leaf`-ის ღია ზედაპირზე დგას და არა თეთრზე. მიზეზი ისაა, რომ
- * თეთრი ჩიპი თეთრ ვიტრინაზე მხოლოდ ჩარჩოთი ჩანდა, ანუ მშობლის მთავარი
- * ფილტრი გვერდის ყველაზე უხმო ელემენტი იყო. `leaf` და არა `mint`:
- * `mint` სტატუსის ფერია და აქ „დამტკიცებულს" ნიშნავდა.
+ * ექვსი ტონი და არა ერთი, თითო ასაკზე თითო. სია `@/lib/age-tints`-შია და
+ * არა აქ: ზუსტად იმავე ფერებს კატალოგის ფილტრიც კითხულობს, რომ „3-6"
+ * ორივე ადგილას ვარდისფერი იყოს. მიზეზი და ისტორია იქ წერია.
  */
+
 export default function AgePicker() {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
@@ -35,14 +35,12 @@ export default function AgePicker() {
             href={`/products?age=${encodeURIComponent(group.value)}`}
             // ეკრანის წამკითხველს სრული წარწერა სჭირდება, თვალს კი ციფრი კმარა
             aria-label={group.label}
-            className="group flex flex-col items-center justify-center gap-0.5 rounded-lg bg-leaf-50 px-2 py-2.5 ring-1 ring-leaf-200 transition-all hover:-translate-y-0.5 hover:bg-leaf-100 hover:shadow-sm hover:ring-leaf-400"
+            className={`group flex flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-3 ring-1 transition-all hover:-translate-y-1 hover:shadow-md ${ageTint(group.value)}`}
           >
-            <span className="tnum font-display text-lg font-bold text-gray-900 transition-colors group-hover:text-leaf-800 sm:text-xl">
+            <span className="tnum font-display text-lg font-bold text-gray-900 sm:text-xl">
               {group.value}
             </span>
-            <span className="text-xs text-gray-600 transition-colors group-hover:text-leaf-700">
-              წელი
-            </span>
+            <span className="text-xs text-gray-600">წელი</span>
           </Link>
         ))}
       </div>

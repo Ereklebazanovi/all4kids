@@ -126,7 +126,7 @@ export default async function Home() {
           ფონი თეთრია, რომ გვერდმა ამოისუნთქოს. ერთადერთი ფერადი ველი
           ბავშვის უკან დგას: დისკი ილუსტრაციაზე დიდია, ამიტომ ის ფორმად
           იკითხება და არა შემთხვევით ლაქად. */}
-      <section className="relative overflow-hidden border-b border-gray-200 bg-white">
+      <section className="arc-b relative overflow-hidden bg-white pb-10 sm:pb-12">
         <Container>
           {/* სვეტების პროპორცია ტექსტისა და ილუსტრაციის რეალურ სიგანეს მიჰყვება.
               ადრე 1.15fr იყო, ტექსტი კი შიგნით max-w-lg-ით 512 პიქსელზე
@@ -220,7 +220,7 @@ export default async function Home() {
               <div className="relative w-fit">
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute -top-4 left-1/2 h-48 w-48 -translate-x-1/2 rounded-full bg-secondary-50 sm:h-64 sm:w-64 lg:h-88 lg:w-88"
+                  className="drift-slow pointer-events-none absolute -top-4 left-1/2 h-48 w-48 -translate-x-1/2 rounded-full bg-secondary-50 sm:h-64 sm:w-64 lg:h-88 lg:w-88"
                 />
                 <span
                   aria-hidden
@@ -228,11 +228,11 @@ export default async function Home() {
                 />
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute right-0 top-8 h-3 w-3 rounded-full bg-accent-300 sm:h-4 sm:w-4 lg:top-12"
+                  className="drift pointer-events-none absolute right-0 top-8 h-3 w-3 rounded-full bg-accent-300 sm:h-4 sm:w-4 lg:top-12"
                 />
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute bottom-10 left-0 h-5 w-5 rounded-full bg-leaf-200 sm:h-7 sm:w-7"
+                  className="drift-slow pointer-events-none absolute bottom-10 left-0 h-5 w-5 rounded-full bg-leaf-200 sm:h-7 sm:w-7"
                 />
                 <KidArt
                   kid={5}
@@ -295,7 +295,7 @@ export default async function Home() {
                     <Link
                       key={category.id}
                       href={`/products?category=${category.slug}`}
-                      className={`group flex flex-col overflow-hidden rounded-xl border transition-colors ${tintFor(
+                      className={`group flex flex-col overflow-hidden rounded-2xl border transition-all duration-200 hover:-translate-y-1 hover:shadow-md ${tintFor(
                         category.id
                       )}`}
                     >
@@ -397,21 +397,26 @@ export default async function Home() {
 
           როლები არ ერევა: ლურჯი აქ ზედაპირია და არა მოქმედება. მთავარი
           ღილაკი იასამნისფერი რჩება. */}
-      <section className="border-y border-secondary-100 bg-secondary-50">
+      <section className="arc-t arc-b relative overflow-hidden bg-secondary-50 py-4">
         <Container className="py-12 sm:py-14">
           <div className="grid gap-7 sm:grid-cols-3 sm:gap-8">
             {assurances.map((item, index) => {
-              /* აიქონის ფონი თეთრია და არა ღია ტონი: ზოლი უკვე იასამნისფერია
-                 და `bg-primary-50` ჩიპი მასზე უბრალოდ გაქრებოდა. */
+              /* სამი ხატულა, სამი ტონი. ადრე სამივე თეთრ ფილაზე იჯდა და
+                 ზოლი ერთფეროვანი იყო: ლურჯ ფონზე თეთრი კვადრატი ფორმას
+                 ვერ იძლევა, მხოლოდ ხვრელს.
+
+                 ტონები სამი სხვადასხვა ღერძიდანაა და მეზობლები არსად
+                 ემსგავსებიან. სამივე წყვილი გაზომილია და AA-ს გადის
+                 (5.97, 6.37, 6.35), იხილეთ `contrast-check.mjs`. */
               const iconTints = [
-                "text-primary-600",
-                "text-secondary-600",
-                "text-accent-700",
+                "bg-leaf-100 text-leaf-700",
+                "bg-berry-100 text-berry-700",
+                "bg-accent-100 text-accent-800",
               ];
               return (
                 <div key={item.title} className="flex flex-col gap-2.5">
                   <span
-                    className={`flex h-11 w-11 items-center justify-center rounded-xl bg-white shadow-xs ${iconTints[index]}`}
+                    className={`flex h-12 w-12 items-center justify-center rounded-2xl ${iconTints[index]}`}
                   >
                     <item.icon size={20} />
                   </span>
@@ -430,8 +435,19 @@ export default async function Home() {
 
       <Container className="py-12 sm:py-14">
         {/* ერთადერთი მუქი ბლოკი გვერდზე, რიტმისთვის */}
-        <section className="flex flex-col items-start gap-6 rounded-xl bg-gray-900 p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:p-10">
-          <div className="max-w-xl">
+        <section className="relative flex flex-col items-start gap-6 overflow-hidden rounded-3xl bg-gray-900 p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:p-10">
+          {/* ორი ფორმა მუქ ზედაპირზე: ბლოკი კვადრატულ ლაქად აღარ იკითხება.
+              ტონები დაბალი გამჭვირვალობითაა, ანუ ისინი მუქ ფონს ანათებენ
+              და არა ფერავენ. */}
+          <span
+            aria-hidden
+            className="drift-slow pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-primary-500/20"
+          />
+          <span
+            aria-hidden
+            className="drift pointer-events-none absolute -bottom-24 right-32 h-40 w-40 rounded-full bg-leaf-500/10"
+          />
+          <div className="relative max-w-xl">
             <p className="label-caps text-accent-300">პარტნიორებს</p>
             <h2 className="mt-2 font-display text-xl font-bold sm:text-3xl">
               გაყიდეთ all4kids-ზე საკომისიოს გამჭვირვალე პირობებით
@@ -444,7 +460,7 @@ export default async function Home() {
           <ButtonLink
             href="/become-partner"
             size="lg"
-            className="w-full shrink-0 rounded-full px-7 sm:w-auto"
+            className="relative w-full shrink-0 rounded-full px-7 sm:w-auto"
           >
             განაცხადის გაგზავნა
           </ButtonLink>

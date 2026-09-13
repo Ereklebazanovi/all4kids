@@ -118,7 +118,7 @@ export default function MyCommunityPostsPage() {
       ) : posts.length === 0 ? (
         <EmptyState
           title="განცხადება ჯერ არ დაგიდიათ"
-          description="ნივთი, რომელსაც ბავშვი გაუზარდა, სხვა ოჯახს ჯერ კიდევ სჭირდება."
+          description="გააჩუქეთ ნივთები, რომლებიც აღარ გჭირდებათ, ან იპოვეთ საჭირო ნივთი სხვა მშობლებისგან. განცხადების დადება სრულიად უფასოა."
           action={
             <ButtonLink href="/community/new" variant="primary">
               განცხადების დადება

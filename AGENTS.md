@@ -509,17 +509,27 @@ never catch it. `pwa-check.mjs`, `push-check.mjs`, `blog-editor-check.mjs` and
 and stop their own server, so they need a build first and a free port 3100.
 
 `marquee-check.mjs` measures what a ratio and a type cannot: that the strip
-moves, that it stops under the cursor and under a real Tab press, that
-`prefers-reduced-motion` removes the motion rather than speeding it up, and
-that an empty list renders nothing at all. Two traps in it cost a false
-failure each and both belong to any check that changes data and then looks at
-a page. Chrome caches the ISR HTML, so the second visit to the same URL shows
-the answer from before the write and the blame lands on the component: turn
-the browser cache off (`Network.setCacheDisabled`). And `globals.css` sets
+moves, that it stops under the cursor and under a real Tab press, that a
+moving pill can actually be clicked and goes where it says, that
+`prefers-reduced-motion` removes the motion rather than speeding it up, that
+the legacy `string[]` shape still renders, and that an empty list renders
+nothing at all. Four traps in it cost a false failure each.
+
+Chrome caches the ISR HTML, so the second visit to the same URL shows the
+answer from before the write and the blame lands on the component: turn the
+browser cache off (`Network.setCacheDisabled`). `globals.css` sets
 `scroll-behavior: smooth`, so a plain `scrollIntoView` is still animating when
 the coordinates are read and the synthetic mouse lands somewhere else; scroll
 with `behavior: "instant"`, then assert `elementFromPoint` actually hits the
-target before trusting a hover result.
+target before trusting a hover result. Never tie an assertion to where one
+particular item sits inside a running animation: the first click test looked
+for one specific href and failed because the only candidate stood six pixels
+from the edge, so take whichever item is fully inside the band and assert it
+navigates to its own href. And headless Chrome does not scroll a focused
+element into view on a synthesized Tab (measured: `scrollY` stayed at 2974
+while the hero's own chips held focus), so "is the focused thing on screen"
+measures the emulator, not the page; assert it is a laid-out element inside
+its container instead.
 
 `blog-editor-check.mjs` is the only check that signs a real user in through the
 UI, and three things it learned are worth reusing. React 19 no longer exposes

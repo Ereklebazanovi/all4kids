@@ -1,14 +1,26 @@
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import type { CSSProperties } from "react";
+import { cn } from "@/lib/cn";
+import type { MarqueeItem } from "@/types";
 
 /**
  * მორბენალი სტრიქონი მთავარ გვერდზე (ROADMAP C4).
  *
  * ტექსტი აქ არ იწერება და არც ნაგულისხმევი ჩანაწერი არსებობს: ცარიელი სია
- * ნიშნავს, რომ სტრიქონი საერთოდ არ დგას გვერდზე. სწორედ ეს წესია მთავარი.
- * მორბენალი ხაზი მხოლოდ მაშინ მუშაობს, როცა მასში ვადიანი სიმართლე წერია
- * (უფასო მიტანის ზღვარი, ახალი მაღაზია, აქცია); მუდმივი ლოზუნგი ორ კვირაში
- * უხილავი ხდება და მერე მხოლოდ ადგილს იკავებს. გამოგონილი placeholder-ი
- * სწორედ ასეთ ლოზუნგად იქცეოდა პირველივე დღეს.
+ * ნიშნავს, რომ სტრიქონი საერთოდ არ დგას გვერდზე. მორბენალი ხაზი მხოლოდ
+ * მაშინ მუშაობს, როცა მასში ვადიანი სიმართლე წერია (უფასო მიტანის ზღვარი,
+ * ახალი მაღაზია, აქცია); მუდმივი ლოზუნგი ორ კვირაში უხილავი ხდება და მერე
+ * მხოლოდ ადგილს იკავებს. გამოგონილი placeholder-ი სწორედ ასეთ ლოზუნგად
+ * იქცეოდა პირველივე დღეს.
+ *
+ * პირველი ვერსია ყვითელ ზოლზე მშრალი ტექსტი იყო და ორი რამ აკლდა. ჯერ
+ * ერთი, ვადიან ამბავს თითქმის ყოველთვის მისამართი აქვს („ახალი მაღაზია"
+ * მის ვიტრინაზე, „დაფაზე 12 ნივთი" დაფაზე), ანუ ტექსტი, რომელსაც
+ * დაწკაპუნება არ შეუძლია, გზას აჩვენებს და არსად უშვებს. მეორეც,
+ * კიდიდან კიდემდე გადებული ფერადი ზოლი ბანერის ჟანრია, გვერდის დანარჩენი
+ * ენა კი თეთრი ბარათია მომწვანო ფონზე. ახლა ჩანაწერი ზუსტად ასეთი
+ * კაფსულაა და ლენტას საკუთარი ფონი აღარ აქვს.
  *
  * ანიმაციის მექანიკა `globals.css`-შია, `marquee` უტილიტაში.
  */
@@ -23,65 +35,120 @@ import type { CSSProperties } from "react";
    და ხაზი მაინც უწყვეტი დარჩება. საწინააღმდეგო შეცდომა ეკრანზე ჩანს, ცარიელი
    ადგილის სახით. */
 const CHAR_PX = 7;
-/** ჩანაწერს შორის დაშორება პლუს გამყოფი წერტილი */
-const ITEM_PX = 56;
+/** ბეიჯის ასო 12px-ია, ანუ ვიწრო */
+const BADGE_CHAR_PX = 6;
+/** კაფსულის საკუთარი padding პლუს მეზობელთან დაშორება */
+const PILL_PX = 44;
+/** ბეიჯის padding და მისი დაშორება ტექსტამდე */
+const BADGE_PX = 26;
+/** ისარი და მისი დაშორება */
+const ARROW_PX = 21;
 /** ყველაზე განიერი ეკრანი, რომელსაც ერთი რიგი უნდა ფარავდეს */
 const MIN_ROW_PX = 1800;
 /** წაკითხვადი სიჩქარე: სწრაფი ხაზი რეკლამის ბანერია და არა ინფორმაცია */
 const SPEED_PX_PER_SECOND = 60;
 
+function widthOf(item: MarqueeItem): number {
+  return (
+    item.text.length * CHAR_PX +
+    PILL_PX +
+    (item.badge ? item.badge.length * BADGE_CHAR_PX + BADGE_PX : 0) +
+    (item.href ? ARROW_PX : 0)
+  );
+}
+
+/* კაფსულის სახე. იგივე ენაა, რაც `Card`-ს: თეთრი, ნაზი კონტური, რბილი
+   ჩრდილი. განსხვავება მხოლოდ ფორმაა, რადგან ერთწინადადებიანი ამბავი
+   ბარათი არაა. */
+const SHELL =
+  "flex shrink-0 items-center gap-2 rounded-full border border-gray-200 bg-white " +
+  "py-1.5 text-sm font-medium text-gray-800 shadow-xs";
+
+/**
+ * ერთი ჩანაწერი.
+ *
+ * `decorative` ნიშნავს, რომ ეს ასლი მოძრავ ლენტაშია. ასლი თაგვს ისევე
+ * ემორჩილება, როგორც ორიგინალი (ვინც ხედავს, ის აწკაპუნებს), მაგრამ
+ * კლავიატურის რიგში არ დგას: ლენტა `aria-hidden`-ია, ხოლო `aria-hidden`-ის
+ * შიგნით მოხვედრილი ფოკუსი ეკრანის წამკითხველს „არარსებულ" ბმულზე აყენებს.
+ * კლავიატურას ნამდვილი სია ემსახურება, რომელიც ფოკუსზე ჩნდება.
+ */
+function Pill({ item, decorative = false }: { item: MarqueeItem; decorative?: boolean }) {
+  const padding = cn(item.badge ? "pl-1.5" : "pl-4", item.href ? "pr-3" : "pr-4");
+
+  const body = (
+    <>
+      {item.badge && (
+        <span className="rounded-full bg-leaf-100 px-2 py-0.5 text-xs font-semibold text-leaf-800">
+          {item.badge}
+        </span>
+      )}
+      <span className="whitespace-nowrap">{item.text}</span>
+      {item.href && <ArrowUpRight size={13} className="shrink-0 text-gray-400" />}
+    </>
+  );
+
+  /* ბმულის გარეშე ეს ბმული არ არის. მისამართის მქონე და უმისამართო
+     ჩანაწერი ერთნაირად რომ გამოიყურებოდეს, კურსორი ერთზე იცვლებოდა და
+     მეორეზე არა, ანუ ფორმა დაპირებას დებდა, რომელსაც ვერ ასრულებდა. */
+  if (!item.href) {
+    return <span className={cn(SHELL, padding)}>{body}</span>;
+  }
+
+  return (
+    <Link
+      href={item.href}
+      tabIndex={decorative ? -1 : undefined}
+      className={cn(
+        SHELL,
+        padding,
+        "transition hover:border-primary-300 hover:shadow-sm"
+      )}
+    >
+      {body}
+    </Link>
+  );
+}
+
 interface MarqueeProps {
-  items: string[];
+  items: MarqueeItem[];
 }
 
 export default function Marquee({ items }: MarqueeProps) {
   if (items.length === 0) return null;
 
-  const itemsPx = items.reduce((sum, item) => sum + item.length * CHAR_PX + ITEM_PX, 0);
-  const repeat = Math.max(1, Math.ceil(MIN_ROW_PX / itemsPx));
-  const seconds = Math.max(12, Math.round((itemsPx * repeat) / SPEED_PX_PER_SECOND));
+  const rowPx = items.reduce((sum, item) => sum + widthOf(item), 0);
+  const repeat = Math.max(1, Math.ceil(MIN_ROW_PX / rowPx));
+  const seconds = Math.max(12, Math.round((rowPx * repeat) / SPEED_PX_PER_SECOND));
 
   /* ერთი რიგი: ჩანაწერები `repeat`-ჯერ. ორივე ასლი ერთნაირია, თორემ
      ნახევარზე დაბრუნება ნახტომად გამოჩნდება. */
   const row = (copy: string) => (
-    <ul key={copy} className="flex shrink-0 items-center gap-6 pr-6">
+    <ul key={copy} className="flex shrink-0 items-center gap-3 pr-3">
       {Array.from({ length: repeat }).flatMap((_, pass) =>
         items.map((item, index) => (
-          <li
-            key={`${pass}-${index}`}
-            className="flex shrink-0 items-center gap-6 whitespace-nowrap text-sm font-medium text-gray-900"
-          >
-            {item}
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-500" />
+          <li key={`${pass}-${index}`} className="flex">
+            <Pill item={item} decorative />
           </li>
         ))
       )}
     </ul>
   );
 
-  /* --- რატომ `accent` და რატომ 200 ---
-
-     ღერძი აქ არჩევანი არაა: `accent` სწორედ ხაზგასმისა და „ყურადღება
-     სჭირდება"-ს ფერია, ვადიანი ამბავი კი ზუსტად ეს არის. `primary` ბრენდისა
-     და მთავარი მოქმედებისაა, `sale` ფასდაკლებისა და წაშლის, `mint`
-     სტატუსის: სამივე სხვა რამეს იტყოდა.
-
-     საფეხური კი გაზომილია და არა შერჩეული: 100 ჯერ სცადა და გვერდის
-     მომწვანო ფონზე ის ორმოცპიქსელიან ზოლად ვერ იკითხებოდა, ორივე ხომ
-     ღია ტონია. სიმაღლე ამ არჩევანს ცვლის: დიდ ზედაპირზე 100 საკმარისია,
-     თხელ ლენტაზე ფერს გამოსაჩენად ნაკლები ადგილი აქვს. `gray-900`
-     `accent-200`-ზე 13.41-ია, იხილეთ `contrast-check.mjs`. */
   return (
     <section
       aria-label="საიტის სიახლეები"
       tabIndex={0}
       style={{ "--marquee-seconds": `${seconds}s` } as CSSProperties}
-      className="marquee border-y border-accent-300 bg-accent-200 py-2.5 focus-visible:outline-offset-[-3px]"
+      className="marquee py-3 focus-visible:outline-offset-[-3px] sm:py-4"
     >
-      {/* ჩანაწერები ერთხელ: წამკითხველისთვის და უმოძრაო რეჟიმისთვის */}
-      <ul data-plain className="px-4 text-sm font-medium text-gray-900">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
+      {/* ნამდვილი სია: ერთხელ, ნამდვილი ბმულებით. ეკრანის წამკითხველი და
+          კლავიატურა მას ხედავენ, ლენტა კი მათთვის არ არსებობს. */}
+      <ul data-plain className="flex flex-wrap items-center justify-center gap-3 px-4">
+        {items.map((item, index) => (
+          <li key={`${item.text}-${index}`} className="flex">
+            <Pill item={item} />
+          </li>
         ))}
       </ul>
 

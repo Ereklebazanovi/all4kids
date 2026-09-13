@@ -1,6 +1,7 @@
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import { normalizeMarqueeItems } from "@/lib/marquee-input";
 import type { SiteCopy } from "@/types";
 
 const COPY_DOC_ID = "copy";
@@ -38,7 +39,9 @@ export async function getSiteCopyForAdmin(): Promise<Omit<SiteCopy, "updatedAt">
     categoriesSectionTitle: data.categoriesSectionTitle ?? "",
     latestProductsSectionTitle: data.latestProductsSectionTitle ?? "",
     catalogDefaultTitle: data.catalogDefaultTitle ?? "",
-    marqueeItems: Array.isArray(data.marqueeItems) ? data.marqueeItems : [],
+    /* ძველი `string[]` ფორმატიც ჩვეულებრივ იკითხება: ფორმა მას ობიექტებად
+       ხედავს და პირველივე შენახვა ახალ ფორმატში ჩაწერს. */
+    marqueeItems: normalizeMarqueeItems(data.marqueeItems),
   };
 }
 

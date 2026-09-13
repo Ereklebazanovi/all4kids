@@ -3,12 +3,18 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { getSiteCopyForAdmin, saveSiteCopy } from "@/services/copy";
+import {
+  MAX_MARQUEE_BADGE,
+  MAX_MARQUEE_HREF,
+  MAX_MARQUEE_ITEMS,
+  MAX_MARQUEE_TEXT,
+} from "@/lib/marquee-input";
 import { DEFAULT_SITE_COPY } from "@/lib/site-copy-defaults";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Card, Notice, Skeleton } from "@/components/ui/Surface";
-import type { SiteCopy } from "@/types";
+import type { MarqueeItem, SiteCopy } from "@/types";
 
 /* ==========================================================================
    დინამიური ქოფირაითინგი (ROADMAP C3).
@@ -26,7 +32,6 @@ type FormValues = Omit<SiteCopy, "updatedAt">;
 
 export default function AdminCopyPage() {
   const [values, setValues] = useState<FormValues | null>(null);
-  const [newMarqueeItem, setNewMarqueeItem] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
@@ -41,12 +46,19 @@ export default function AdminCopyPage() {
     setValues((current) => (current ? { ...current, [key]: value } : current));
   }
 
+  /* ცარიელი რიგი ემატება და არა მზა ჩანაწერი: ადმინი ჯერ ხედავს, სად წერს,
+     და მერე წერს. შენახვისას ცარიელტექსტიანი რიგი ჩუმად ქრება. */
   function addMarqueeItem() {
+    if (!values || values.marqueeItems.length >= MAX_MARQUEE_ITEMS) return;
+    updateField("marqueeItems", [...values.marqueeItems, { text: "" }]);
+  }
+
+  function updateMarqueeItem(index: number, patch: Partial<MarqueeItem>) {
     if (!values) return;
-    const text = newMarqueeItem.trim();
-    if (!text || values.marqueeItems.length >= 5) return;
-    updateField("marqueeItems", [...values.marqueeItems, text]);
-    setNewMarqueeItem("");
+    updateField(
+      "marqueeItems",
+      values.marqueeItems.map((item, i) => (i === index ? { ...item, ...patch } : item))
+    );
   }
 
   function removeMarqueeItem(index: number) {
@@ -123,7 +135,10 @@ export default function AdminCopyPage() {
         </Card>
 
         <Card className="flex flex-col gap-5 p-5">
-          <p className="label-caps text-primary-600">„გაჩუქება და ძებნა" დაფის სექცია</p>
+          {/* ბრჭყალიანი ტექსტი JSX-ის გამოსახულებაშია და არა პირდაპირ
+              მარკირებაში: `react/no-unescaped-entities` ბრჭყალს ტექსტურ
+              კვანძში არ უშვებს, სტრიქონის შიგნით კი ის ჩვეულებრივი სიმბოლოა. */}
+          <p className="label-caps text-primary-600">{'„გაჩუქება და ძებნა" დაფის სექცია'}</p>
 
           <Field label="სექციის სათაური">
             <Input
@@ -191,42 +206,74 @@ export default function AdminCopyPage() {
           </div>
 
           {values.marqueeItems.length > 0 && (
-            <ul className="flex flex-col gap-2">
+            <ul className="flex flex-col gap-3">
               {values.marqueeItems.map((item, index) => (
                 <li
-                  key={`${item}-${index}`}
-                  className="flex items-center justify-between gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-2"
+                  key={index}
+                  className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3"
                 >
-                  <span className="text-sm text-gray-800">{item}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeMarqueeItem(index)}
-                    className="shrink-0 text-gray-400 hover:text-sale-600"
-                    aria-label="ჩანაწერის წაშლა"
-                  >
-                    <X size={16} />
-                  </button>
+                  <div className="flex items-start gap-2">
+                    {/* ველებს ხილული წარწერა არ აქვთ და `aria-label` აქვთ:
+                        სამი წარწერა ხუთჯერ გამეორებული ფორმას წაუკითხავს
+                        ხდის, ხოლო ეკრანის წამკითხველს სახელი მაინც სჭირდება. */}
+                    <Input
+                      aria-label={`ჩანაწერი ${index + 1}, ტექსტი`}
+                      maxLength={MAX_MARQUEE_TEXT}
+                      placeholder="ტექსტი, მაგ: უფასო მიტანა 100₾-დან"
+                      value={item.text}
+                      onChange={(event) =>
+                        updateMarqueeItem(index, { text: event.target.value })
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeMarqueeItem(index)}
+                      className="mt-2 shrink-0 text-gray-400 transition-colors hover:text-sale-600"
+                      aria-label={`ჩანაწერი ${index + 1}, წაშლა`}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col gap-2 pr-6 sm:flex-row">
+                    <Input
+                      className="sm:w-44"
+                      aria-label={`ჩანაწერი ${index + 1}, ბეიჯი`}
+                      maxLength={MAX_MARQUEE_BADGE}
+                      placeholder="ბეიჯი: მიტანა"
+                      value={item.badge ?? ""}
+                      onChange={(event) =>
+                        updateMarqueeItem(index, { badge: event.target.value })
+                      }
+                    />
+                    <Input
+                      aria-label={`ჩანაწერი ${index + 1}, ბმული`}
+                      maxLength={MAX_MARQUEE_HREF}
+                      placeholder="ბმული: /products"
+                      value={item.href ?? ""}
+                      onChange={(event) =>
+                        updateMarqueeItem(index, { href: event.target.value })
+                      }
+                    />
+                  </div>
                 </li>
               ))}
             </ul>
           )}
 
-          {values.marqueeItems.length < 5 && (
-            <div className="flex gap-2">
-              <Input
-                placeholder="მაგ: უფასო მიტანა 100₾-დან"
-                value={newMarqueeItem}
-                onChange={(event) => setNewMarqueeItem(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    addMarqueeItem();
-                  }
-                }}
-              />
+          <p className="text-xs text-gray-500">
+            ტექსტი სავალდებულოა, ბეიჯი და ბმული არა. ბეიჯი ერთი სიტყვაა
+            (მიტანა, აქცია, ახალი) და ჩიპის თავში დგას. ბმული საიტის შიგნით
+            უნდა მიდიოდეს და დახრილი ხაზით იწყებოდეს: /products, /community,
+            /shops/nanukas-toys. ბმულის გარეშე ჩანაწერი უბრალოდ ტექსტია და
+            არა დასაწკაპუნებელი.
+          </p>
+
+          {values.marqueeItems.length < MAX_MARQUEE_ITEMS && (
+            <div>
               <Button type="button" variant="outline" onClick={addMarqueeItem}>
                 <Plus size={16} />
-                დამატება
+                ჩანაწერის დამატება
               </Button>
             </div>
           )}

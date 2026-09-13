@@ -3,8 +3,16 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { cached, COPY_SECONDS, COPY_TAG, refreshCopy } from "@/lib/server/cache";
+import {
+  isInternalPath,
+  MAX_MARQUEE_BADGE,
+  MAX_MARQUEE_HREF,
+  MAX_MARQUEE_ITEMS,
+  MAX_MARQUEE_TEXT,
+  normalizeMarqueeItems,
+} from "@/lib/marquee-input";
 import { DEFAULT_SITE_COPY } from "@/lib/site-copy-defaults";
-import type { SiteCopy } from "@/types";
+import type { MarqueeItem, SiteCopy } from "@/types";
 
 export class CopyError extends Error {}
 
@@ -12,10 +20,9 @@ export class CopyError extends Error {}
 const MAX_TITLE = 120;
 /** ქვესათაურის და აღწერის ჭერი */
 const MAX_TEXT = 300;
-/** მორბენალი სტრიქონი ერთ ხაზზეა, ჩანაწერი ხანგრძლივი ვერ იქნება */
-const MAX_MARQUEE_ITEM = 100;
-/** ROADMAP C4-ის წესი: მაქსიმუმ ხუთი ჩანაწერი */
-const MAX_MARQUEE_ITEMS = 5;
+/* მორბენალი სტრიქონის ზღვრები `src/lib/marquee-input.ts`-შია: იმავე
+   რიცხვებს ადმინის ფორმა `maxLength`-ად აყენებს, ანუ ორი ასლი პირველივე
+   ცვლილებაზე დაშორდებოდა ერთმანეთს. */
 
 /* ==========================================================================
    დინამიური ქოფირაითინგი (ROADMAP C3).
@@ -35,9 +42,9 @@ function resolveText(value: unknown, fallback: string): string {
 }
 
 function resolve(data: Partial<SiteCopy> | undefined): SiteCopy {
-  const marqueeItems = Array.isArray(data?.marqueeItems)
-    ? data.marqueeItems.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-    : DEFAULT_SITE_COPY.marqueeItems;
+  /* ჩანაწერებს ნაგულისხმევი არ აქვს და არც შეიძლება ჰქონდეს: ცარიელი სია
+     ნიშნავს „სტრიქონი არ ჩანს", ტექსტური ველებისგან განსხვავებით. */
+  const marqueeItems = normalizeMarqueeItems(data?.marqueeItems);
 
   return {
     heroTitleLine1: resolveText(data?.heroTitleLine1, DEFAULT_SITE_COPY.heroTitleLine1),
@@ -101,7 +108,54 @@ export interface SiteCopyInput {
   categoriesSectionTitle: string;
   latestProductsSectionTitle: string;
   catalogDefaultTitle: string;
-  marqueeItems: string[];
+  marqueeItems: MarqueeItem[];
+}
+
+/**
+ * ერთი ჩიპის შემოწმება.
+ *
+ * ცარიელტექსტიანი ჩანაწერი ჩუმად ქრება და შეცდომას არ იძლევა: ადმინის
+ * ფორმაში „დამატება" ცარიელ რიგს ამატებს, ანუ შეუვსებელი რიგი ნორმალური
+ * მდგომარეობაა და არა შეცდომა. ზღვრის გადაცილება კი ხმამაღლა ვარდება,
+ * თორემ ადმინი შეინახავს და ვერ გაიგებს, რომ ტექსტი შეიკვეცა.
+ */
+function checkMarqueeItem(raw: unknown, index: number): MarqueeItem | null {
+  const where = `მორბენალი სტრიქონის ${index + 1}-ე ჩანაწერი`;
+  // ძველი ფორმატი (`string[]`) აქაც გაივლის, ანუ მიგრაცია არ სჭირდება
+  const source: Partial<MarqueeItem> | null =
+    typeof raw === "string"
+      ? { text: raw }
+      : raw && typeof raw === "object"
+        ? (raw as Partial<MarqueeItem>)
+        : null;
+  if (!source) return null;
+
+  const text = typeof source.text === "string" ? source.text.trim() : "";
+  if (!text) return null;
+  if (text.length > MAX_MARQUEE_TEXT) {
+    throw new CopyError(`${where}: ტექსტი ${MAX_MARQUEE_TEXT} სიმბოლოზე მეტი ვერ იქნება`);
+  }
+
+  const badge = typeof source.badge === "string" ? source.badge.trim() : "";
+  if (badge.length > MAX_MARQUEE_BADGE) {
+    throw new CopyError(`${where}: ბეიჯი ${MAX_MARQUEE_BADGE} სიმბოლოზე მეტი ვერ იქნება`);
+  }
+
+  const href = typeof source.href === "string" ? source.href.trim() : "";
+  if (href && !isInternalPath(href)) {
+    throw new CopyError(
+      `${where}: ბმული საიტის შიგნით უნდა მიდიოდეს და „/"-ით უნდა იწყებოდეს, მაგალითად /products`
+    );
+  }
+  if (href.length > MAX_MARQUEE_HREF) {
+    throw new CopyError(`${where}: ბმული ${MAX_MARQUEE_HREF} სიმბოლოზე მეტი ვერ იქნება`);
+  }
+
+  return {
+    text,
+    ...(badge ? { badge } : {}),
+    ...(href ? { href } : {}),
+  };
 }
 
 /**
@@ -119,17 +173,13 @@ export async function saveSiteCopy(input: unknown): Promise<void> {
   if (!Array.isArray(raw.marqueeItems)) {
     throw new CopyError("მორბენალი სტრიქონის ჩანაწერები მასივი უნდა იყოს");
   }
+  /* შენახვა მკაცრია, წაკითხვა ტოლერანტული. `normalizeMarqueeItems` აქ
+     განზრახ არ დგას: ის არასწორ ბმულს ჩუმად აგდებს, ანუ ადმინი შეცდომას
+     ვერასდროს დაინახავდა და ბმული უბრალოდ „არ მუშაობდა". */
   const marqueeItems = raw.marqueeItems
-    .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-    .slice(0, MAX_MARQUEE_ITEMS)
-    .map((item) => {
-      if (item.length > MAX_MARQUEE_ITEM) {
-        throw new CopyError(
-          `მორბენალი სტრიქონის ჩანაწერი ${MAX_MARQUEE_ITEM} სიმბოლოზე მეტი ვერ იქნება`
-        );
-      }
-      return item.trim();
-    });
+    .map((item, index) => checkMarqueeItem(item, index))
+    .filter((item): item is MarqueeItem => item !== null)
+    .slice(0, MAX_MARQUEE_ITEMS);
 
   const value: SiteCopyInput = {
     heroTitleLine1: checkTitle(raw.heroTitleLine1, "ვიტრინის სათაურის პირველი სტრიქონი"),

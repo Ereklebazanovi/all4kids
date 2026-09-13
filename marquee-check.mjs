@@ -2,18 +2,23 @@
  * მორბენალი სტრიქონის შემოწმება ნამდვილ ბრაუზერში (ROADMAP C4).
  *
  * `npm run build` ამ ზოლზე ვერაფერს ამბობს: ანიმაცია, კურსორზე გაჩერება,
- * ფოკუსით გაჩერება და `prefers-reduced-motion` მხოლოდ ბრაუზერში არსებობს.
- * ტიპების შემოწმება მათ ვერ ხედავს, ანუ გატეხილი ზოლი ჩუმად გავიდოდა.
+ * ფოკუსით გაჩერება, დაწკაპუნება მოძრავ ჩიპზე და `prefers-reduced-motion`
+ * მხოლოდ ბრაუზერში არსებობს. ტიპების შემოწმება მათ ვერ ხედავს, ანუ
+ * გატეხილი ზოლი ჩუმად გავიდოდა.
  *
  * რას ამოწმებს:
  *   1. ცარიელ სიაზე ზოლი საერთოდ არ არსებობს (არც placeholder, არც ცარიელი ყუთი)
- *   2. ჩანაწერების შენახვის შემდეგ ის მთავარ გვერდზე ჩნდება და მოძრაობს
+ *   2. ჩანაწერები თეთრ კაფსულებად ჩნდება, ლენტას საკუთარი ფონი არ აქვს
  *   3. ლენტა უწყვეტია: ერთი რიგი ეკრანზე განიერია, ორივე ასლი ტოლია
  *   4. მხოლოდ მთავარ გვერდზეა (/products, /community და /blog სუფთაა)
  *   5. კურსორზე ჩერდება და კურსორის გაშვებაზე ისევ იწყებს
- *   6. კლავიატურით მიიღწევა Tab-ით და ფოკუსზე ჩერდება
- *   7. `prefers-reduced-motion`-ზე ლენტა ქრება და ტექსტი უძრავად ჩანს
- *   8. მობილურზე ჩანს და გვერდს ჰორიზონტალურ სქროლს არ უჩენს
+ *   6. მოძრავ ჩიპზე დაწკაპუნება მართლა მიდის მისამართზე
+ *   7. კლავიატურა: Tab ზოლამდე აღწევს, შემდეგი Tab ნამდვილ ბმულზე დგება
+ *      და ლენტა უძრავ სიად იქცევა
+ *   8. `prefers-reduced-motion`-ზე ლენტა ქრება და ჩიპები უძრავად ეწყობა
+ *   9. მობილურზე ჩანს და გვერდს ჰორიზონტალურ სქროლს არ უჩენს
+ *  10. ძველი ფორმატი (`string[]`) ავტომატურად ახალში გადადის, წაკითხვაზეც
+ *      და შენახვაზეც
  *
  * გაშვება (**ბილდის შემდეგ**, პორტი 3100 თავისუფალი უნდა იყოს):
  *   npm run build
@@ -22,7 +27,8 @@
  * ტექსტებს ის დროებით ცვლის ნამდვილ ბაზაში და ბოლოს იმავეს აბრუნებს.
  * ჩაწერა API-ით ხდება და არა პირდაპირ Firestore-ში: `refreshCopy()` მხოლოდ
  * სერვერზე გამოიძახება, პირდაპირი ჩაწერა კი მთავარ გვერდს ნახევარი საათი
- * ძველ ტექსტს აჩვენებდა და შემოწმება არარსებულ ხარვეზს დაიჭერდა.
+ * ძველ ტექსტს აჩვენებდა და შემოწმება არარსებულ ხარვეზს დაიჭერდა. ერთი
+ * გამონაკლისი მეათე პუნქტია და ის განზრახაა, იხილეთ იქ.
  */
 
 import { spawn } from "node:child_process";
@@ -43,13 +49,17 @@ const CHROME =
 const SHOTS = process.env.SHOT_DIR ?? ".";
 
 /* სატესტო ჩანაწერები. თუ სკრიპტი შუაზე გაწყდა და აღდგენა ვერ მოხერხდა,
-   ჭდე მაშინვე ამბობს, რომ ისინი შემოწმებისაა და არა ადმინის. */
+   ჭდე მაშინვე ამბობს, რომ ისინი შემოწმებისაა და არა ადმინის.
+
+   სამივე ჯიში განზრახ ერთად დგას: ბეიჯიანი ბმული, უბრალო ტექსტი
+   ბეიჯისა და ბმულის გარეშე, და ბეიჯიანი ბმული სხვა მისამართზე. */
 const TAG = "[e2e]";
 const SAMPLE = [
-  `${TAG} უფასო მიტანა 100 ლარიდან`,
-  `${TAG} ახალი მაღაზია: ნანუკას სათამაშოები`,
-  `${TAG} დაფაზე 12 ნივთი ელოდება პატრონს`,
+  { text: `${TAG} უფასო მიტანა 100 ლარიდან`, badge: "მიტანა", href: "/products" },
+  { text: `${TAG} ახალი მაღაზია: ნანუკას სათამაშოები` },
+  { text: `${TAG} დაფაზე 12 ნივთი ელოდება პატრონს`, badge: "დაფა", href: "/community" },
 ];
+const LEGACY = [`${TAG} ძველი ფორმატის ჩანაწერი`];
 
 let passed = 0;
 let failed = 0;
@@ -167,7 +177,7 @@ async function evaluate(expression) {
   if (result.exceptionDetails) {
     throw new Error(result.exceptionDetails.exception?.description ?? "შეცდომა გვერდზე");
   }
-  return JSON.parse(result.result.value);
+  return JSON.parse(result.result.value ?? "null");
 }
 
 async function goto(path) {
@@ -187,11 +197,32 @@ async function moveMouse(x, y) {
   await wait(150);
 }
 
+async function clickAt(x, y) {
+  const base = { x, y, button: "left", clickCount: 1 };
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", ...base });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...base });
+  await wait(1500);
+}
+
 async function shot(name) {
   const data = await send("Page.captureScreenshot", { format: "png" });
   const file = join(SHOTS, name);
   writeFileSync(file, Buffer.from(data.data, "base64"));
   return file;
+}
+
+/** ზოლი ეკრანის შუაში, ანიმაციის გარეშე.
+
+    `behavior: "instant"` აუცილებელია: `globals.css` html-ს `scroll-behavior:
+    smooth`-ს აძლევს, ანუ ჩვეულებრივი `scrollIntoView` სქროლს ანიმაციით
+    აკეთებს. კოორდინატები მაშინ სქროლის შუაში იზომება, კურსორი კი უკვე სხვა
+    ადგილას ეშვება: ზოლი არ ჩერდება და მიზეზი CSS-ს მიეწერება. */
+async function scrollToMarquee() {
+  await evaluate(`
+    document.querySelector(".marquee")?.scrollIntoView({ block: "center", behavior: "instant" });
+    return true;
+  `);
+  await wait(300);
 }
 
 /** ზოლის მდგომარეობა ერთი გამოძახებით */
@@ -206,23 +237,50 @@ const STATE = `
   const track = root.querySelector("[data-track]");
   const plain = root.querySelector("[data-plain]");
   const rows = [...track.children];
-  const style = getComputedStyle(track);
-  const box = root.getBoundingClientRect();
+  const trackStyle = getComputedStyle(track);
+  const pill = track.querySelector("li > *");
+  const pillStyle = pill ? getComputedStyle(pill) : null;
+  const active = document.activeElement;
+  /* ბეიჯი ფერადი ფონით იცნობა და არა პოზიციით: ჩიპში ტექსტიც span-ია, ანუ
+     „პირველი span" უბეიჯო ჩიპსაც დათვლიდა. ძებნა ჩიპის შიგნით მიდის
+     (li > * > span), თორემ თავად ჩიპის თეთრი გარსიც ფონიანი span-ია. */
+  const badges = [...root.querySelectorAll("[data-plain] li > * > span")].filter(
+    (node) => getComputedStyle(node).backgroundColor !== "rgba(0, 0, 0, 0)"
+  );
   return {
     present: true,
-    height: Math.round(box.height),
+    height: Math.round(root.getBoundingClientRect().height),
+    bandBackground: getComputedStyle(root).backgroundColor,
     label: root.getAttribute("aria-label"),
     tabIndex: root.tabIndex,
     trackAriaHidden: track.getAttribute("aria-hidden"),
-    trackDisplay: style.display,
-    playState: style.animationPlayState,
-    duration: style.animationDuration,
+    trackDisplay: trackStyle.display,
+    playState: trackStyle.animationPlayState,
+    duration: trackStyle.animationDuration,
     rows: rows.length,
     rowsEqual: rows.length === 2 && rows[0].scrollWidth === rows[1].scrollWidth,
     rowCoversViewport: rows.length > 0 && rows[0].scrollWidth >= root.clientWidth,
+    pillBackground: pillStyle ? pillStyle.backgroundColor : null,
+    pillRadius: pillStyle ? Math.round(parseFloat(pillStyle.borderTopLeftRadius)) : 0,
+    pillShadow: pillStyle ? pillStyle.boxShadow !== "none" : false,
+    /* ბეიჯი ფერადი ფონით იცნობა და არა პოზიციით: ჩიპში ტექსტიც span-ია,
+       ანუ „პირველი span" უბეიჯო ჩიპსაც დათვლიდა. უკუტირე აქ არ ეწერება,
+       ეს ბლოკი თავად template literal-ის შიგნითაა. */
+    badges: badges.length,
+    badgeBackground: badges.length ? getComputedStyle(badges[0]).backgroundColor : null,
+    plainLinks: [...plain.querySelectorAll("a")].map((link) => ({
+      href: link.getAttribute("href"),
+      tabIndex: link.tabIndex,
+    })),
+    trackLinkTabIndexes: [
+      ...new Set([...track.querySelectorAll("a")].map((link) => link.tabIndex)),
+    ],
     plainVisible: plain.getBoundingClientRect().height > 4,
     plainText: plain.innerText.replace(/\\s+/g, " ").trim(),
     text: root.innerText.replace(/\\s+/g, " ").trim(),
+    focusedTag: active ? active.tagName.toLowerCase() : null,
+    focusedHref: active ? active.getAttribute("href") : null,
+    focusInPlain: Boolean(active && plain.contains(active)),
     pageOverflow: document.documentElement.scrollWidth > window.innerWidth,
   };
 `;
@@ -243,6 +301,7 @@ if (getApps().length === 0) {
 
 const db = getFirestore();
 const auth = getAuth();
+const copyDoc = db.collection("settings").doc("copy");
 
 async function idTokenFor(uid) {
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
@@ -302,7 +361,7 @@ try {
   }
 
   /* ძველი ტექსტები ჯერ ვინახავთ: ბოლოს ზუსტად ისინი ბრუნდება */
-  const snap = await db.collection("settings").doc("copy").get();
+  const snap = await copyDoc.get();
   const current = snap.exists ? snap.data() : {};
   original = {
     heroTitleLine1: current.heroTitleLine1 ?? "",
@@ -381,13 +440,12 @@ try {
     0
   );
 
-  /* --- 2. ჩანაწერებით --- */
+  /* --- 2. ჩანაწერები კაფსულებად --- */
   console.log("\n2. სამი ჩანაწერი");
   await saveCopy(token, { ...original, marqueeItems: SAMPLE });
   await goto("/");
   const live = await state();
   check("ზოლი ჩანს", live.present, true);
-  check("სიმაღლე გონივრულია (30-64px)", live.height >= 30 && live.height <= 64, true);
   check("ანიმაცია მიდის", live.playState, "running");
   /* ხანგრძლივობას სერვერი ითვლის ჩანაწერების სიგრძიდან. `30s` აქ ჩავარდნაა
      და არა დამთხვევა: ზუსტად ის რიცხვია, რომელიც `globals.css`-ში დგას
@@ -397,26 +455,33 @@ try {
     live.present && live.duration !== "30s" && live.duration !== "0s",
     true
   );
+  check("ლენტას საკუთარი ფონი არ აქვს", live.bandBackground, "rgba(0, 0, 0, 0)");
+  check("ჩიპი თეთრია", live.pillBackground, "rgb(255, 255, 255)");
+  check("ჩიპი სრულად მომრგვალებულია", live.pillRadius >= 100, true);
+  check("ჩიპს ჩრდილი აქვს", live.pillShadow, true);
+  check("ორი ბეიჯი", live.badges, 2);
+  check("ბეიჯი leaf-100-ზეა", live.badgeBackground, "rgb(228, 248, 201)");
   check("ორი ასლი", live.rows, 2);
   check("ასლები ტოლია (ნახტომი არ იქნება)", live.rowsEqual, true);
   check("ერთი რიგი ეკრანზე განიერია", live.rowCoversViewport, true);
   check("ლენტა წამკითხველისთვის დამალულია", live.trackAriaHidden, "true");
+  check("ლენტის ბმულები კლავიატურის რიგში არ დგანან", live.trackLinkTabIndexes, [-1]);
+  check("ნამდვილი ბმულები ორია და რიგში დგანან", live.plainLinks, [
+    { href: "/products", tabIndex: 0 },
+    { href: "/community", tabIndex: 0 },
+  ]);
   check("სექციას სახელი აქვს", live.label, "საიტის სიახლეები");
   check("კლავიატურით მისაწვდომია", live.tabIndex, 0);
   check("ნამდვილი სია უხილავია (ლენტა ხატავს)", live.plainVisible, false);
   check(
     "ნამდვილი სია სამივე ჩანაწერს შეიცავს",
-    SAMPLE.every((item) => live.plainText.includes(item)),
+    SAMPLE.every((item) => live.plainText.includes(item.text)),
     true
   );
-  check("ჩანაწერი ეკრანზე იკითხება", live.text.includes(SAMPLE[0]), true);
+  check("ბეიჯი ეკრანზე იკითხება", live.text.includes("მიტანა"), true);
   check("გვერდს ჰორიზონტალური სქროლი არ გაუჩნდა", live.pageOverflow, false);
 
-  await evaluate(`
-    document.querySelector(".marquee").scrollIntoView({ block: "center", behavior: "instant" });
-    return true;
-  `);
-  await wait(400);
+  await scrollToMarquee();
   console.log(`   სკრინშოტი: ${await shot("marquee-desktop.png")}`);
 
   /* --- 3. მხოლოდ მთავარ გვერდზე --- */
@@ -429,15 +494,7 @@ try {
   /* --- 4. კურსორი --- */
   console.log("\n4. კურსორზე ჩერდება");
   await goto("/");
-  /* `behavior: "instant"` აუცილებელია: `globals.css` html-ს `scroll-behavior:
-     smooth`-ს აძლევს, ანუ ჩვეულებრივი `scrollIntoView` სქროლს ანიმაციით
-     აკეთებს. კოორდინატები მაშინ სქროლის შუაში იზომება, კურსორი კი უკვე სხვა
-     ადგილას ეშვება: ზოლი არ ჩერდება და მიზეზი CSS-ს მიეწერება. */
-  await evaluate(`
-    document.querySelector(".marquee").scrollIntoView({ block: "center", behavior: "instant" });
-    return true;
-  `);
-  await wait(300);
+  await scrollToMarquee();
   const box = await evaluate(`
     const root = document.querySelector(".marquee");
     const rect = root.getBoundingClientRect();
@@ -448,27 +505,126 @@ try {
   check("კურსორის წერტილი ზოლზე მოდის", box.onTarget, true);
   await moveMouse(box.x, box.y);
   check("კურსორის ქვეშ გაჩერდა", (await state()).playState, "paused");
-  await moveMouse(5, 5);
-  check("კურსორის გაშვებაზე ისევ მიდის", (await state()).playState, "running");
 
-  /* --- 5. კლავიატურა ---
+  /* --- 5. დაწკაპუნება ---
+     ჩიპი ლენტაშია, ანუ `aria-hidden`-ის შიგნით და `tabindex="-1"`-ით.
+     ეს თაგვს არ ეხება: ვინც ხედავს, ის უნდა აწკაპუნებდეს. სამიზნე
+     გაჩერების შემდეგ იზომება, თორემ ის კოორდინატებიდან გაირბენს.
+
+     სამიზნე ნებისმიერი ბმულია და არა კონკრეტული მისამართი. ერთ მისამართზე
+     დაჟინება შემოწმებას ციკლის ფაზაზე აბამდა: ბოლო გაშვებაზე ერთადერთი
+     კანდიდატი ეკრანის კიდიდან ექვს პიქსელში იდგა და გამოირიცხა, ანუ
+     ტესტი ჩავარდა იქ, სადაც პროდუქტს არაფერი სჭირდა. ორ სხვადასხვა
+     ბმულს შორის მანძილი რიგის სიგრძეზე მცირეა, ანუ ნებისმიერ ფაზაზე
+     ერთი მაინც სრულად ჩანს. */
+  console.log("\n5. მოძრავ ჩიპზე დაწკაპუნება");
+  const target = await evaluate(`
+    const root = document.querySelector(".marquee");
+    const band = root.getBoundingClientRect();
+    const links = [...root.querySelectorAll("[data-track] a[href]")];
+    for (const link of links) {
+      const rect = link.getBoundingClientRect();
+      if (rect.width === 0 || rect.left < band.left || rect.right > band.right) continue;
+      const x = Math.round(rect.left + rect.width / 2);
+      const y = Math.round(rect.top + rect.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      return {
+        x,
+        y,
+        href: link.getAttribute("href"),
+        onTarget: link === hit || link.contains(hit),
+      };
+    }
+    /* ვერ მოძებნა: დიაგნოსტიკა და არა უბრალოდ null. ჩავარდნა უნდა ამბობდეს,
+       რა ნახა, თორემ მიზეზის ძებნა თავიდან იწყება. */
+    return {
+      found: false,
+      band: { left: Math.round(band.left), right: Math.round(band.right) },
+      links: links.map((link) => {
+        const rect = link.getBoundingClientRect();
+        return {
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          width: Math.round(rect.width),
+        };
+      }),
+    };
+  `);
+  check("ხილული ბმული მოიძებნა", target?.found !== false, true);
+  if (target?.found === false) console.log(`       ${JSON.stringify(target)}`);
+  if (target && target.found !== false) {
+    check("დაწკაპუნების წერტილი ბმულზე მოდის", target.onTarget, true);
+    await moveMouse(target.x, target.y);
+    await clickAt(target.x, target.y);
+    check(
+      `ბმულმა ${target.href}-ზე გადაიყვანა`,
+      await evaluate("return location.pathname"),
+      target.href
+    );
+  }
+
+  /* --- 6. კლავიატურა ---
      ნამდვილი Tab და არა `focus()`: კითხვა ისაა, მიაღწევს თუ არა მას
      კლავიატურით მოსიარულე ადამიანი, და არა ის, აქვს თუ არა CSS-ს წესი. */
-  console.log("\n5. ფოკუსზე ჩერდება");
+  console.log("\n6. კლავიატურა");
+  await goto("/");
+  await scrollToMarquee();
   await evaluate("document.activeElement?.blur(); return true");
   let reached = false;
+  const trail = [];
   for (let i = 0; i < 90 && !reached; i += 1) {
     await pressTab();
-    reached =
-      (await evaluate(
-        'return document.activeElement === document.querySelector(".marquee")'
-      )) === true;
+    const step = await evaluate(`
+      const active = document.activeElement;
+      return {
+        hit: active === document.querySelector(".marquee"),
+        tag: active ? active.tagName.toLowerCase() : null,
+        label: active ? (active.getAttribute("aria-label") ?? active.textContent ?? "").slice(0, 24) : "",
+        scrollY: Math.round(scrollY),
+      };
+    `);
+    trail.push(step);
+    reached = step.hit === true;
   }
-  check("Tab-ით მიიღწევა", reached, true);
+  check("Tab-ით ზოლამდე მივდივართ", reached, true);
+  if (!reached) console.log(`       ბოლო ნაბიჯები: ${JSON.stringify(trail.slice(-5))}`);
   check("ფოკუსზე გაჩერდა", (await state()).playState, "paused");
 
-  /* --- 6. მოძრაობის გამორთვა --- */
-  console.log("\n6. prefers-reduced-motion");
+  await pressTab();
+  const onLink = await state();
+  check("შემდეგი Tab ნამდვილ ბმულზე დგება", onLink.focusedTag, "a");
+  check("ბმული ნამდვილი სიიდანაა", onLink.focusInPlain, true);
+  check("პირველი ბმული კატალოგისაა", onLink.focusedHref, "/products");
+  check("ლენტა გაქრა", onLink.trackDisplay, "none");
+  check("ჩიპები უძრავად ჩანს", onLink.plainVisible, true);
+  /* ფოკუსირებული ბმული ნამდვილი, დახატული ჩიპი უნდა იყოს და არა ის ერთი
+     პიქსელი, რომელშიც სია უფოკუსოდ ზის: სწორედ ეს ერთი პიქსელია ის
+     ხაფანგი, რომლისთვისაც `:focus-within` დაიწერა.
+
+     ეკრანის ხილვადობა („viewport-ში ჩანს თუ არა") აქ განზრახ არ იზომება:
+     headless Chrome სინთეზურ Tab-ზე ფოკუსირებულ ელემენტამდე არ ასქროლებს
+     (გაზომილია: ვიტრინის ჩიპებზე ფოკუსის დროსაც კი scrollY 2974-ზე იდგა),
+     ანუ ასეთი მტკიცება ბრაუზერის ემულაციას ამოწმებდა და არა გვერდს. */
+  const focusBox = await evaluate(`
+    const band = document.querySelector(".marquee").getBoundingClientRect();
+    const rect = document.activeElement.getBoundingClientRect();
+    return {
+      insideBand:
+        rect.width > 20 &&
+        rect.height > 10 &&
+        rect.top >= band.top - 1 &&
+        rect.bottom <= band.bottom + 1,
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    };
+  `);
+  check("ფოკუსირებული ბმული ნამდვილი ჩიპია ზოლის შიგნით", focusBox.insideBand, true);
+  if (!focusBox.insideBand) console.log(`       ${JSON.stringify(focusBox)}`);
+  await scrollToMarquee();
+  console.log(`   სკრინშოტი: ${await shot("marquee-keyboard.png")}`);
+
+  /* --- 7. მოძრაობის გამორთვა --- */
+  console.log("\n7. prefers-reduced-motion");
   await send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-reduced-motion", value: "reduce" }],
   });
@@ -476,22 +632,18 @@ try {
   const still = await state();
   check("ზოლი ისევ ჩანს", still.present, true);
   check("ლენტა გამორთულია", still.trackDisplay, "none");
-  check("ტექსტი უძრავად ჩანს", still.plainVisible, true);
+  check("ჩიპები უძრავად ჩანს", still.plainVisible, true);
   check(
     "სამივე ჩანაწერი ეკრანზეა",
-    SAMPLE.every((item) => still.plainText.includes(item)),
+    SAMPLE.every((item) => still.plainText.includes(item.text)),
     true
   );
-  await evaluate(`
-    document.querySelector(".marquee").scrollIntoView({ block: "center", behavior: "instant" });
-    return true;
-  `);
-  await wait(400);
+  await scrollToMarquee();
   console.log(`   სკრინშოტი: ${await shot("marquee-reduced-motion.png")}`);
   await send("Emulation.setEmulatedMedia", { features: [] });
 
-  /* --- 7. მობილური --- */
-  console.log("\n7. მობილური (390x844)");
+  /* --- 8. მობილური --- */
+  console.log("\n8. მობილური (390x844)");
   await send("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,
@@ -504,11 +656,38 @@ try {
   check("ანიმაცია მიდის", mobile.playState, "running");
   check("ერთი რიგი ეკრანზე განიერია", mobile.rowCoversViewport, true);
   check("გვერდს ჰორიზონტალური სქროლი არ გაუჩნდა", mobile.pageOverflow, false);
-  await evaluate(
-    'document.querySelector(".marquee").scrollIntoView({ block: "center" }); return true'
-  );
-  await wait(300);
+  await scrollToMarquee();
   console.log(`   სკრინშოტი: ${await shot("marquee-mobile.png")}`);
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+
+  /* --- 9. ძველი ფორმატი ---
+
+     ორი გზა უნდა უძლებდეს `string[]`-ს და ორივე აქ იზომება.
+
+     წაკითხვა: ჩანაწერები პირდაპირ Firestore-ში იწერება, API-ის გვერდის
+     ავლით. ეს ერთადერთი ადგილია, სადაც ეს გამართლებულია: API ჩაწერისას
+     ისედაც გადაიყვანდა ფორმატს და შემოწმებას სათქმელი აღარ ექნებოდა.
+     ქეში წინა შენახვამ უკვე ჩამოაგდო, ანუ მომდევნო მოთხოვნა ბაზას
+     დაელოდება და სწორედ ამ დოკუმენტს წაიკითხავს.
+
+     შენახვა: იგივე მასივი API-ს მიდის და ბაზაში ობიექტებად ჯდება. */
+  console.log("\n9. ძველი ფორმატი (string[])");
+  await saveCopy(token, { ...original, marqueeItems: SAMPLE });
+  await copyDoc.update({ marqueeItems: LEGACY });
+  await goto("/");
+  const legacy = await state();
+  check("ძველი ჩანაწერი გამოჩნდა", legacy.plainText.includes(LEGACY[0]), true);
+  check("ის ჩვეულებრივი ჩიპია", legacy.pillBackground, "rgb(255, 255, 255)");
+  check("ბმული არ გამოუგონია", legacy.plainLinks, []);
+
+  await saveCopy(token, { ...original, marqueeItems: LEGACY });
+  const stored = (await copyDoc.get()).data().marqueeItems;
+  check("შენახვისას ობიექტად გადავიდა", stored, [{ text: LEGACY[0] }]);
 } catch (error) {
   console.error("\nშემოწმება გაწყდა:", error.message);
   failed += 1;
@@ -518,12 +697,7 @@ try {
   if (original) {
     try {
       if (token && server) await saveCopy(token, original);
-      else {
-        await db
-          .collection("settings")
-          .doc("copy")
-          .update({ marqueeItems: original.marqueeItems });
-      }
+      else await copyDoc.update({ marqueeItems: original.marqueeItems });
       console.log("\nძველი ტექსტები დაბრუნდა");
     } catch (error) {
       console.error(

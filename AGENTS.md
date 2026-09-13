@@ -504,9 +504,22 @@ background, because measuring only contrast always scores the palest option
 highest.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
-never catch it. `pwa-check.mjs`, `push-check.mjs` and `blog-editor-check.mjs`
-drive real Chrome over the DevTools protocol; all three start and stop their own
-server, so they need a build first and a free port 3100.
+never catch it. `pwa-check.mjs`, `push-check.mjs`, `blog-editor-check.mjs` and
+`marquee-check.mjs` drive real Chrome over the DevTools protocol; all four start
+and stop their own server, so they need a build first and a free port 3100.
+
+`marquee-check.mjs` measures what a ratio and a type cannot: that the strip
+moves, that it stops under the cursor and under a real Tab press, that
+`prefers-reduced-motion` removes the motion rather than speeding it up, and
+that an empty list renders nothing at all. Two traps in it cost a false
+failure each and both belong to any check that changes data and then looks at
+a page. Chrome caches the ISR HTML, so the second visit to the same URL shows
+the answer from before the write and the blame lands on the component: turn
+the browser cache off (`Network.setCacheDisabled`). And `globals.css` sets
+`scroll-behavior: smooth`, so a plain `scrollIntoView` is still animating when
+the coordinates are read and the synthetic mouse lands somewhere else; scroll
+with `behavior: "instant"`, then assert `elementFromPoint` actually hits the
+target before trusting a hover result.
 
 `blog-editor-check.mjs` is the only check that signs a real user in through the
 UI, and three things it learned are worth reusing. React 19 no longer exposes

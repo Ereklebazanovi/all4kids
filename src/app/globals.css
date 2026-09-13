@@ -558,3 +558,89 @@
 @utility drift-slow {
   animation: drift 14s ease-in-out infinite;
 }
+
+
+/* --- მორბენალი სტრიქონი ---
+
+   ROADMAP C4. ჩანაწერებს ადმინი წერს `/admin/copy`-დან, ტექსტი აქ არსად
+   არ იწერება.
+
+   რატომ ორი ასლი და არა ერთი: უწყვეტი ხაზი ერთადერთი გზით კეთდება, ერთი
+   და იგივე რიგი ორჯერ დგას გვერდიგვერდ და ლენტა ზუსტად ნახევარზე ბრუნდება
+   საწყის წერტილში. ამ მომენტში მეორე ასლი ზუსტად იქ დგას, სადაც პირველი
+   იდგა, ანუ თვალი ნახტომს ვერ ხედავს. სწორედ ამიტომ არის `-50%` მუდმივი
+   და არა გამოთვლილი: ნებისმიერი სხვა რიცხვი ციკლს ყოველ წრეზე ხილვად
+   ნახტომს მისცემდა.
+
+   რიგის შიგნით ჩანაწერები იმდენჯერ მეორდება, რომ ერთი რიგი განიერ ეკრანსაც
+   აცილებდეს (`Marquee.tsx`-ის ანგარიში). ერთი მოკლე ჩანაწერი ორ ასლად
+   ლეპტოპის სიგანესაც ვერ ფარავს, ანუ ხაზს შუაში ცარიელი ადგილი გაუჩნდებოდა.
+
+   სიჩქარეს `--marquee-seconds` განსაზღვრავს და მას სერვერი წერს: ხუთი
+   ჩანაწერი და ერთი ჩანაწერი ერთსა და იმავე დროში რომ გარბოდეს, მოკლე
+   სტრიქონი წასაკითხად ძალიან სწრაფი გამოვიდოდა. */
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@utility marquee {
+  position: relative;
+  overflow: hidden;
+
+  /* ნამდვილი სია: ეკრანის წამკითხველი მას კითხულობს და არა მოძრავ ლენტას,
+     სადაც იგივე ტექსტი ათჯერ წერია. ჩვეულებრივ უხილავია, მაგრამ DOM-შია. */
+  & [data-plain] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  & [data-track] {
+    display: flex;
+    width: max-content;
+    animation: marquee var(--marquee-seconds, 30s) linear infinite;
+  }
+
+  /* კურსორზე და კლავიატურის ფოკუსზე მოძრაობა ჩერდება. ფოკუსი აქ ნამდვილად
+     მიიღწევა: სექციას `tabindex` აქვს, ანუ კლავიატურით მოსიარულე ადამიანს
+     გაჩერების გზა აქვს და არა მხოლოდ თაგვიანს. */
+  &:hover [data-track],
+  &:focus-within [data-track] {
+    animation-play-state: paused;
+  }
+
+  /* მოძრაობის გამორთვისას ლენტა საერთოდ ქრება და ნამდვილი სია ჩნდება
+     ჩვეულებრივ, უძრავ რიგად.
+
+     `@layer base`-ის საერთო წესი აქ არ კმარა: ის ხანგრძლივობას 0.01ms-ზე
+     აყენებს, ანუ უსასრულო ციკლი კი არ ჩერდება, უსასრულოდ სწრაფი ხდება და
+     ტექსტი კანკალებს. სწორედ ის, რისგანაც ეს წესი უნდა იცავდეს. */
+  @media (prefers-reduced-motion: reduce) {
+    & [data-track] {
+      display: none;
+    }
+
+    & [data-plain] {
+      position: static;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.25rem 1.5rem;
+      width: auto;
+      height: auto;
+      margin: 0;
+      overflow: visible;
+      clip-path: none;
+      white-space: normal;
+    }
+  }
+}

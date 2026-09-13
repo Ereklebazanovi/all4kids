@@ -20,6 +20,7 @@ import CloudImage from "@/components/CloudImage";
 import JsonLd from "@/components/JsonLd";
 import ProductCard from "@/components/ProductCard";
 import KidArt from "@/components/KidArt";
+import Marquee from "@/components/Marquee";
 import AgePicker from "@/components/AgePicker";
 import GenderPicker from "@/components/GenderPicker";
 import { ButtonLink } from "@/components/ui/Button";
@@ -266,6 +267,21 @@ export default async function Home() {
           </div>
         </Container>
       </section>
+
+      {/* --- მორბენალი სტრიქონი ---
+          მხოლოდ აქ და არსად სხვაგან: ვადიანი ამბავი მთავარ გვერდზე ეუბნება
+          ადამიანს „ახლა ეს ხდება", კატალოგში ან კალათაში კი იმ საქმეს უშლის
+          ხელს, რომლის შუაშიც ის დგას.
+
+          ადგილი ვიტრინის ქვემოთაა და არა ჰედერის ქვეშ. ზედა ზოლი უკვე
+          არსებობს (ცისფერი, ბრენდის დაპირებებით) და ყველა გვერდზე დგას;
+          მის ქვეშ მესამე ზოლის ჩადება გვერდის თავს სამსართულიან ბანერად
+          აქცევდა. აქ კი მას მეორე საქმეც აქვს: თეთრ ვიტრინასა და
+          განყოფილებებს შორის ჰორიზონტალური ბიჯი დგება, რაც გვერდის
+          „ერთმანეთზე დაწყობილი ფილების" რიტმს არღვევს.
+
+          ცარიელ სიაზე კომპონენტი `null`-ს აბრუნებს, ანუ ზოლი არ არსებობს. */}
+      <Marquee items={copy.marqueeItems} />
 
       <Container className="py-12 sm:py-14">
         <div className="flex flex-col gap-14 sm:gap-16">

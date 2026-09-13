@@ -11,14 +11,16 @@
  *   2. ჩანაწერები თეთრ კაფსულებად ჩნდება, ლენტას საკუთარი ფონი არ აქვს
  *   3. ლენტა უწყვეტია: ერთი რიგი ეკრანზე განიერია, ორივე ასლი ტოლია
  *   4. მხოლოდ მთავარ გვერდზეა (/products, /community და /blog სუფთაა)
- *   5. კურსორზე ჩერდება და კურსორის გაშვებაზე ისევ იწყებს
- *   6. მოძრავ ჩიპზე დაწკაპუნება მართლა მიდის მისამართზე
+ *   5. კურსორზე ჩერდება, ისარი მუქდება და დაწკაპუნება მისამართზე მიდის
+ *   6. დაწკაპუნების შემდეგ ლენტა **არ** იყინება (ნამდვილი ბაგის რეგრესია)
  *   7. კლავიატურა: Tab ზოლამდე აღწევს, შემდეგი Tab ნამდვილ ბმულზე დგება
  *      და ლენტა უძრავ სიად იქცევა
  *   8. `prefers-reduced-motion`-ზე ლენტა ქრება და ჩიპები უძრავად ეწყობა
  *   9. მობილურზე ჩანს და გვერდს ჰორიზონტალურ სქროლს არ უჩენს
  *  10. ძველი ფორმატი (`string[]`) ავტომატურად ახალში გადადის, წაკითხვაზეც
  *      და შენახვაზეც
+ *  11. ბრაუზერიდან დაკოპირებული სრული ბმული შიდა გზად ჩაიწერება, უცხო
+ *      დომენი კი უარყოფილია
  *
  * გაშვება (**ბილდის შემდეგ**, პორტი 3100 თავისუფალი უნდა იყოს):
  *   npm run build
@@ -60,6 +62,15 @@ const SAMPLE = [
   { text: `${TAG} დაფაზე 12 ნივთი ელოდება პატრონს`, badge: "დაფა", href: "/community" },
 ];
 const LEGACY = [`${TAG} ძველი ფორმატის ჩანაწერი`];
+
+/* გატეხილი მილი სკრიპტს არ კლავს.
+
+   ეს არ არის სიფრთხილე მარაგში: `node marquee-check.mjs | head -32` ერთხელ
+   უკვე მოკლა სკრიპტი შუა გზაზე (EPIPE stdout-ზე), `finally` ბლოკამდე ვერ
+   მივიდა და სატესტო ჩანაწერები ნამდვილ ბაზაში დარჩა. მომდევნო გაშვებამ
+   ისინი „ძველ ტექსტებად" ჩათვალა და ბოლოს ისევ ჩაწერა. სკრიპტი, რომელიც
+   ცოცხალ მონაცემს ცვლის, დაბეჭდვის ჩავარდნით არ უნდა კვდებოდეს. */
+process.stdout.on("error", () => {});
 
 let passed = 0;
 let failed = 0;
@@ -334,6 +345,17 @@ async function makeAdmin() {
   return { uid: user.uid, token: await idTokenFor(user.uid) };
 }
 
+/** შენახვის ცდა, რომელსაც უარიც პასუხად მიაჩნია */
+async function saveCopyRaw(bearer, copy) {
+  const response = await fetch(`${BASE_URL}/api/admin/copy`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}` },
+    body: JSON.stringify(copy),
+  });
+  const body = await response.json().catch(() => ({}));
+  return { status: response.status, error: body.error ?? "" };
+}
+
 /** ტექსტების შენახვა API-ით, ანუ ისე, როგორც ადმინი ინახავს */
 async function saveCopy(bearer, copy) {
   const response = await fetch(`${BASE_URL}/api/admin/copy`, {
@@ -528,11 +550,18 @@ try {
       const x = Math.round(rect.left + rect.width / 2);
       const y = Math.round(rect.top + rect.height / 2);
       const hit = document.elementFromPoint(x, y);
+      // ნიშანი, რომ იმავე ბმულს მოგვიანებით ისრის ფერისთვის მივწვდეთ
+      link.setAttribute("data-check-target", "");
+      /* „მოსვენებული" ფერი სხვა ჩიპზე იზომება და არა ამაზე: კურსორი ამ
+         წუთში ზოლზე დგას (გაჩერებისთვის), ანუ სამიზნე ჩიპი შეიძლება
+         სწორედ მის ქვეშ იყოს. პირველმა გაზომვამ ზუსტად ეს აჩვენა. */
+      const other = links.find((item) => item !== link);
       return {
         x,
         y,
         href: link.getAttribute("href"),
         onTarget: link === hit || link.contains(hit),
+        arrowRest: other ? getComputedStyle(other.querySelector("svg")).color : null,
       };
     }
     /* ვერ მოძებნა: დიაგნოსტიკა და არა უბრალოდ null. ჩავარდნა უნდა ამბობდეს,
@@ -554,7 +583,15 @@ try {
   if (target?.found === false) console.log(`       ${JSON.stringify(target)}`);
   if (target && target.found !== false) {
     check("დაწკაპუნების წერტილი ბმულზე მოდის", target.onTarget, true);
+    check("უჰოვერო ჩიპის ისარი gray-400-ია", target.arrowRest, "rgb(154, 166, 182)");
     await moveMouse(target.x, target.y);
+    check(
+      "კურსორის ქვეშ ისარი primary-600-ზე გადადის",
+      await evaluate(
+        'return getComputedStyle(document.querySelector("[data-check-target] svg")).color'
+      ),
+      "rgb(92, 36, 188)"
+    );
     await clickAt(target.x, target.y);
     check(
       `ბმულმა ${target.href}-ზე გადაიყვანა`,
@@ -563,10 +600,51 @@ try {
     );
   }
 
-  /* --- 6. კლავიატურა ---
+  /* --- 6. დაწკაპუნების შემდეგ ისევ მიდის ---
+
+     ნამდვილი ბაგის რეგრესია. თაგვით დაწკაპუნება ფოკუსს ტოვებს: ჩიპის
+     ბმულზე ან თავად სექციაზე, რადგან მას `tabindex` აქვს და ბრაუზერი
+     არაფოკუსირებად ადგილზე დაწკაპუნებისას უახლოეს ფოკუსირებად წინაპარს
+     აფოკუსებს. `:focus-within`-ზე დამოკიდებული პაუზა ამას კლავიატურად
+     კითხულობდა და ლენტა ერთი დაწკაპუნების შემდეგ სამუდამოდ იყინებოდა.
+
+     შემოწმება უბმულო ჩიპზე აწკაპუნებს განზრახ: ბმული გვერდს შეცვლიდა და
+     გაყინვას ვერავინ დაინახავდა. ორივე მტკიცება ერთად აზრიანია: ფოკუსი
+     მართლა სექციაზეა (ანუ ძველი წესი აქ ჩავარდებოდა) და მაინც მიდის. */
+  console.log("\n6. დაწკაპუნების შემდეგ ლენტა არ იყინება");
+  await goto("/");
+  await scrollToMarquee();
+  const plainPill = await evaluate(`
+    const root = document.querySelector(".marquee");
+    const band = root.getBoundingClientRect();
+    for (const pill of root.querySelectorAll("[data-track] li > span")) {
+      const rect = pill.getBoundingClientRect();
+      if (rect.width === 0 || rect.left < band.left || rect.right > band.right) continue;
+      return {
+        x: Math.round(rect.left + rect.width / 2),
+        y: Math.round(rect.top + rect.height / 2),
+      };
+    }
+    return null;
+  `);
+  check("უბმულო ჩიპი მოიძებნა", plainPill !== null, true);
+  if (plainPill) {
+    await moveMouse(plainPill.x, plainPill.y);
+    await clickAt(plainPill.x, plainPill.y);
+    check("დაწკაპუნებამ გვერდი არ შეცვალა", await evaluate("return location.pathname"), "/");
+    check(
+      "ფოკუსი სექციაზე დარჩა (ძველი წესი სწორედ ამას იჭერდა)",
+      await evaluate('return document.activeElement === document.querySelector(".marquee")'),
+      true
+    );
+    await moveMouse(5, 5);
+    check("კურსორის მოშორების შემდეგ ისევ მიდის", (await state()).playState, "running");
+  }
+
+  /* --- 7. კლავიატურა ---
      ნამდვილი Tab და არა `focus()`: კითხვა ისაა, მიაღწევს თუ არა მას
      კლავიატურით მოსიარულე ადამიანი, და არა ის, აქვს თუ არა CSS-ს წესი. */
-  console.log("\n6. კლავიატურა");
+  console.log("\n7. კლავიატურა");
   await goto("/");
   await scrollToMarquee();
   await evaluate("document.activeElement?.blur(); return true");
@@ -623,8 +701,8 @@ try {
   await scrollToMarquee();
   console.log(`   სკრინშოტი: ${await shot("marquee-keyboard.png")}`);
 
-  /* --- 7. მოძრაობის გამორთვა --- */
-  console.log("\n7. prefers-reduced-motion");
+  /* --- 8. მოძრაობის გამორთვა --- */
+  console.log("\n8. prefers-reduced-motion");
   await send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-reduced-motion", value: "reduce" }],
   });
@@ -642,8 +720,8 @@ try {
   console.log(`   სკრინშოტი: ${await shot("marquee-reduced-motion.png")}`);
   await send("Emulation.setEmulatedMedia", { features: [] });
 
-  /* --- 8. მობილური --- */
-  console.log("\n8. მობილური (390x844)");
+  /* --- 9. მობილური --- */
+  console.log("\n9. მობილური (390x844)");
   await send("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,
@@ -665,7 +743,7 @@ try {
     mobile: false,
   });
 
-  /* --- 9. ძველი ფორმატი ---
+  /* --- 10. ძველი ფორმატი ---
 
      ორი გზა უნდა უძლებდეს `string[]`-ს და ორივე აქ იზომება.
 
@@ -676,7 +754,7 @@ try {
      დაელოდება და სწორედ ამ დოკუმენტს წაიკითხავს.
 
      შენახვა: იგივე მასივი API-ს მიდის და ბაზაში ობიექტებად ჯდება. */
-  console.log("\n9. ძველი ფორმატი (string[])");
+  console.log("\n10. ძველი ფორმატი (string[])");
   await saveCopy(token, { ...original, marqueeItems: SAMPLE });
   await copyDoc.update({ marqueeItems: LEGACY });
   await goto("/");
@@ -688,6 +766,39 @@ try {
   await saveCopy(token, { ...original, marqueeItems: LEGACY });
   const stored = (await copyDoc.get()).data().marqueeItems;
   check("შენახვისას ობიექტად გადავიდა", stored, [{ text: LEGACY[0] }]);
+
+  /* --- 11. ბმულის გასწორება ---
+
+     ჩანაწერს ფაუნდერი წერს და ბრაუზერიდან სრულ ბმულს აკოპირებს. სამივე
+     ფორმა ერთსა და იმავე გვერდზე მიდის, ანუ სამივე უნდა მუშაობდეს, ხოლო
+     შეცდომა მხოლოდ მაშინ, როცა ბმული სხვა საიტზე მიდის. */
+  console.log("\n11. ბმულის გასწორება");
+  await saveCopy(token, {
+    ...original,
+    marqueeItems: [
+      { text: `${TAG} სრული მისამართი`, href: "https://all4kids.ge/products" },
+      { text: `${TAG} დომენი სქემის გარეშე`, href: "all4kids.ge/community" },
+      { text: `${TAG} მხოლოდ სახელი`, href: "products" },
+    ],
+  });
+  check(
+    "სამივე ფორმა შიდა გზად ჩაიწერა",
+    (await copyDoc.get()).data().marqueeItems.map((item) => item.href),
+    ["/products", "/community", "/products"]
+  );
+  await goto("/");
+  check(
+    "ეკრანზეც იგივე ბმულებია",
+    (await state()).plainLinks.map((link) => link.href),
+    ["/products", "/community", "/products"]
+  );
+
+  const foreign = await saveCopyRaw(token, {
+    ...original,
+    marqueeItems: [{ text: `${TAG} უცხო ბმული`, href: "https://google.com/search" }],
+  });
+  check("უცხო დომენი უარყოფილია", foreign.status, 400);
+  check("შეცდომა ამბობს, რა უნდა გაკეთდეს", foreign.error.includes("all4kids.ge"), true);
 } catch (error) {
   console.error("\nშემოწმება გაწყდა:", error.message);
   failed += 1;

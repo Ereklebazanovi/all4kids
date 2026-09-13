@@ -8,6 +8,7 @@ import {
   MAX_MARQUEE_HREF,
   MAX_MARQUEE_ITEMS,
   MAX_MARQUEE_TEXT,
+  normalizeHref,
 } from "@/lib/marquee-input";
 import { DEFAULT_SITE_COPY } from "@/lib/site-copy-defaults";
 import { PanelHeading } from "@/components/panel/PanelShell";
@@ -76,7 +77,22 @@ export default function AdminCopyPage() {
     setSaved(false);
     setSaving(true);
     try {
-      await saveSiteCopy(values);
+      /* ბმულები შენახვამდე სწორდება და შედეგი ველშივე ჩანს: ადმინმა ჩასვა
+         „https://all4kids.ge/products", შენახვის შემდეგ კი ხედავს
+         „/products"-ს და ხვდება, რა ჩაიწერა. სერვერი იმავეს აკეთებს,
+         რადგან ფორმა ერთადერთი კარი არ არის, მაგრამ ჩუმად გასწორებული
+         ველი, რომელიც ეკრანზე ძველად რჩება, თავად ხდება კითხვა. */
+      const normalized = {
+        ...values,
+        marqueeItems: values.marqueeItems.map((item) => {
+          const href = normalizeHref(item.href ?? "");
+          // `null` უცხო მისამართია: ის ველში რჩება, რომ სერვერის შეცდომა
+          // ზუსტად იმ ტექსტზე ლაპარაკობდეს, რომელსაც ადმინი ხედავს
+          return href === null ? item : { ...item, href };
+        }),
+      };
+      setValues(normalized);
+      await saveSiteCopy(normalized);
       setSaved(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "შენახვა ვერ მოხერხდა. სცადეთ ხელახლა.");
@@ -135,10 +151,9 @@ export default function AdminCopyPage() {
         </Card>
 
         <Card className="flex flex-col gap-5 p-5">
-          {/* ბრჭყალიანი ტექსტი JSX-ის გამოსახულებაშია და არა პირდაპირ
-              მარკირებაში: `react/no-unescaped-entities` ბრჭყალს ტექსტურ
-              კვანძში არ უშვებს, სტრიქონის შიგნით კი ის ჩვეულებრივი სიმბოლოა. */}
-          <p className="label-caps text-primary-600">{'„გაჩუქება და ძებნა" დაფის სექცია'}</p>
+          <p className="label-caps text-primary-600">
+            გაზიარების სივრცე (გაჩუქება და ძებნა)
+          </p>
 
           <Field label="სექციის სათაური">
             <Input
@@ -210,12 +225,14 @@ export default function AdminCopyPage() {
               {values.marqueeItems.map((item, index) => (
                 <li
                   key={index}
-                  className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3"
+                  className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3"
                 >
                   <div className="flex items-start gap-2">
-                    {/* ველებს ხილული წარწერა არ აქვთ და `aria-label` აქვთ:
-                        სამი წარწერა ხუთჯერ გამეორებული ფორმას წაუკითხავს
-                        ხდის, ხოლო ეკრანის წამკითხველს სახელი მაინც სჭირდება. */}
+                    {/* თავად ტექსტს ხილული წარწერა არ სჭირდება: მისი
+                        placeholder უკვე ამბობს, რა იწერება, ხოლო ეკრანის
+                        წამკითხველს სახელი `aria-label`-ით აქვს. ბეიჯსა და
+                        ბმულს პირიქით, ხილული წარწერა აქვთ: მათი დანიშნულება
+                        მაგალითიდან არ იკითხება. */}
                     <Input
                       aria-label={`ჩანაწერი ${index + 1}, ტექსტი`}
                       maxLength={MAX_MARQUEE_TEXT}
@@ -235,26 +252,35 @@ export default function AdminCopyPage() {
                     </button>
                   </div>
 
-                  <div className="flex flex-col gap-2 pr-6 sm:flex-row">
-                    <Input
-                      className="sm:w-44"
-                      aria-label={`ჩანაწერი ${index + 1}, ბეიჯი`}
-                      maxLength={MAX_MARQUEE_BADGE}
-                      placeholder="ბეიჯი: მიტანა"
-                      value={item.badge ?? ""}
-                      onChange={(event) =>
-                        updateMarqueeItem(index, { badge: event.target.value })
-                      }
-                    />
-                    <Input
-                      aria-label={`ჩანაწერი ${index + 1}, ბმული`}
-                      maxLength={MAX_MARQUEE_HREF}
-                      placeholder="ბმული: /products"
-                      value={item.href ?? ""}
-                      onChange={(event) =>
-                        updateMarqueeItem(index, { href: event.target.value })
-                      }
-                    />
+                  <div className="grid gap-3 pr-6 sm:grid-cols-[11rem_1fr]">
+                    {/* „ბეიჯი" და არა „ბეიჯი (არასავალდებულო)": გრძელი
+                        წარწერა ვიწრო სვეტში ორ ხაზად იტეხებოდა და ორი ველი
+                        ერთმანეთს აცდებოდა. არასავალდებულობა ქვემოთ, ბარათის
+                        ახსნაში ისედაც წერია. */}
+                    <Field label="ბეიჯი">
+                      <Input
+                        maxLength={MAX_MARQUEE_BADGE}
+                        placeholder="მაგ: მიტანა"
+                        value={item.badge ?? ""}
+                        onChange={(event) =>
+                          updateMarqueeItem(index, { badge: event.target.value })
+                        }
+                      />
+                    </Field>
+
+                    <Field
+                      label="ბმული (არასავალდებულო)"
+                      hint="შეგიძლიათ პირდაპირ ჩასვათ საიტის ნებისმიერი გვერდის ლინკი ბრაუზერიდან."
+                    >
+                      <Input
+                        maxLength={MAX_MARQUEE_HREF}
+                        placeholder="მაგ: https://all4kids.ge/products ან /products"
+                        value={item.href ?? ""}
+                        onChange={(event) =>
+                          updateMarqueeItem(index, { href: event.target.value })
+                        }
+                      />
+                    </Field>
                   </div>
                 </li>
               ))}
@@ -263,10 +289,9 @@ export default function AdminCopyPage() {
 
           <p className="text-xs text-gray-500">
             ტექსტი სავალდებულოა, ბეიჯი და ბმული არა. ბეიჯი ერთი სიტყვაა
-            (მიტანა, აქცია, ახალი) და ჩიპის თავში დგას. ბმული საიტის შიგნით
-            უნდა მიდიოდეს და დახრილი ხაზით იწყებოდეს: /products, /community,
-            /shops/nanukas-toys. ბმულის გარეშე ჩანაწერი უბრალოდ ტექსტია და
-            არა დასაწკაპუნებელი.
+            (მიტანა, აქცია, ახალი) და ჩანაწერის თავში დგას. ბმულის გარეშე
+            ჩანაწერი უბრალოდ ტექსტია და არა დასაწკაპუნებელი. ბმული all4kids.ge-ის
+            გვერდზე უნდა მიდიოდეს: სხვა საიტს ეს სტრიქონი არ გაუშვებს.
           </p>
 
           {values.marqueeItems.length < MAX_MARQUEE_ITEMS && (

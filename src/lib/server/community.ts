@@ -216,7 +216,7 @@ export async function createCommunityPost(
     admins.map((adminUid) => ({
       uid: adminUid,
       type: "community.posted" as const,
-      title: "ახალი განცხადება დაფაზე",
+      title: "ახალი განცხადება გაზიარების სივრცეში",
       body: `${authorName} ${kindBadge(fields.kind)}: „${fields.title}" (${fields.city})`,
       href: "/admin/community",
     }))

@@ -84,7 +84,7 @@ export default function AdminCommunityPage() {
   return (
     <>
       <PanelHeading
-        title="განცხადებების დაფა"
+        title="გაზიარების სივრცე"
         description="გაჩუქება და ძებნა მშობლებს შორის. განცხადება დამტკიცების გარეშე ჩნდება, ამიტომ აქ მხოლოდ მოდერაციაა."
       />
 

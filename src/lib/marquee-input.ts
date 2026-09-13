@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/lib/site";
 import type { MarqueeItem } from "@/types";
 
 /* ==========================================================================
@@ -21,18 +22,81 @@ export const MAX_MARQUEE_BADGE = 15;
 /** მისამართი: საკუთარი გვერდები ამაზე გრძელი არსად გვაქვს */
 export const MAX_MARQUEE_HREF = 120;
 
+/* --- ვის ვცნობთ საკუთარ სახლად ---
+
+   `SITE_URL` გარემოდან მოდის, ანუ Vercel-ის მისამართიც ავტომატურად ჯდება.
+   `all4kids.ge` მაინც ცხადად წერია, რადგან ადმინი ბმულს ცოცხალი საიტიდან
+   აკოპირებს მაშინაც, როცა `NEXT_PUBLIC_SITE_URL` ჯერ შევსებული არ არის.
+   `localhost` და `127.0.0.1` ლოკალური ბილდისთვისაა. */
+const OWN_HOSTS = new Set(
+  [
+    (() => {
+      try {
+        return new URL(SITE_URL).hostname;
+      } catch {
+        return "";
+      }
+    })(),
+    "all4kids.ge",
+    "www.all4kids.ge",
+    "localhost",
+    "127.0.0.1",
+  ].filter(Boolean)
+);
+
 /**
- * მისამართი მხოლოდ საიტის შიგნით.
+ * მისამართის გასწორება ადამიანის ნაწერიდან.
  *
- * ჩანაწერს ადმინი წერს, ანუ ნდობა აქ თითქოს პრობლემა არაა, მაგრამ ეს ველი
- * პირდაპირ `href`-ში ჯდება: `javascript:`-ით დაწყებული სტრიქონი მთავარ
- * გვერდზე შესრულებადი კოდია, `//example.com` კი სხვა საიტია, რომელიც
- * საკუთარ საიტად გამოიყურება. ერთი ჩაწერილი წესი ორივეს ხურავს, და
- * არაფერს გვიშლის: სტრიქონი მთავარ გვერდზე დგას და საკუთარ გვერდებზე
- * უნდა მიდიოდეს.
+ * ეს ველი პირდაპირ `href`-ში ჯდება, ანუ ერთი წესი აუცილებელია:
+ * `javascript:`-ით დაწყებული სტრიქონი მთავარ გვერდზე შესრულებადი კოდია,
+ * `//example.com` კი სხვისი საიტი ჩვენი სახელით.
+ *
+ * მკაცრი წესი კი მარტო არ კმარა. ჩანაწერს ფაუნდერი წერს და არა
+ * დეველოპერი: ის ბრაუზერიდან სრულ ბმულს აკოპირებს
+ * („https://all4kids.ge/products"), ხოლო „მისამართი „/"-ით უნდა
+ * იწყებოდეს" მისთვის შეცდომაა და არა მინიშნება. ამიტომ ის, რაც ჩვენს
+ * საიტზე მიდის, ჩუმად სწორდება, და შეცდომა მხოლოდ მაშინ ჩნდება, როცა
+ * ბმული სხვაგან მიდის.
+ *
+ * აბრუნებს გასწორებულ შიდა გზას, ცარიელ სტრიქონს (ბმული არ არის) ან
+ * `null`-ს (ეს მისამართი ჩვენი არ არის).
  */
-export function isInternalPath(href: string): boolean {
-  return href.startsWith("/") && !href.startsWith("//");
+export function normalizeHref(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return "";
+
+  /** URL-ის გზა, თუ ჰოსტი ჩვენია */
+  const pathOf = (candidate: string): string | null => {
+    let url: URL;
+    try {
+      url = new URL(candidate);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (!OWN_HOSTS.has(url.hostname)) return null;
+    return `${url.pathname}${url.search}${url.hash}`;
+  };
+
+  // სრული მისამართი სქემით: https://all4kids.ge/products, javascript:...
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return pathOf(value);
+
+  // სქემის გარეშე, ჰოსტით: //all4kids.ge/products
+  if (value.startsWith("//")) return pathOf(`https:${value}`);
+
+  // უკვე შიდა გზა
+  if (value.startsWith("/")) return value;
+
+  /* პირველი მონაკვეთი წერტილით ან ორწერტილით ჰოსტია და არა საქაღალდე:
+     „all4kids.ge/products" და „localhost:3000/products" ერთ მხარესაა,
+     „products" კი მეორეზე. ამ განსხვავების გარეშე „google.com/x"
+     „/google.com/x"-ად იქცეოდა, ანუ გატეხილ შიდა ბმულად და არა შეცდომად. */
+  const firstSegment = value.split(/[/?#]/)[0];
+  if (firstSegment.includes(".") || firstSegment.includes(":")) {
+    return pathOf(`https://${value}`);
+  }
+
+  return `/${value}`;
 }
 
 /**
@@ -64,11 +128,13 @@ export function normalizeMarqueeItems(value: unknown): MarqueeItem[] {
     if (!text) continue;
 
     const badge = typeof source.badge === "string" ? source.badge.trim() : "";
-    const href = typeof source.href === "string" ? source.href.trim() : "";
+    /* წაკითხვა ტოლერანტულია: უცხო ან გატეხილი ბმული ჩუმად ქრება და ჩიპი
+       ტექსტად რჩება. შეცდომას შენახვა ამბობს, სადაც ადამიანი დგას. */
+    const href = typeof source.href === "string" ? normalizeHref(source.href) : "";
     items.push({
       text,
       ...(badge ? { badge } : {}),
-      ...(href && isInternalPath(href) ? { href } : {}),
+      ...(href ? { href } : {}),
     });
   }
   return items;

@@ -239,7 +239,7 @@ export default function CommunityForm({
           ))}
         </div>
         <p className="text-xs text-gray-500">
-          რამდენიმეს არჩევა შეიძლება. ასაკი დაფაზე მთავარი ფილტრია.
+          რამდენიმეს არჩევა შეიძლება. ასაკი აქ მთავარი ფილტრია.
         </p>
       </fieldset>
 

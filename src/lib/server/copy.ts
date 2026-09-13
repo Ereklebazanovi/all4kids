@@ -4,11 +4,11 @@ import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { cached, COPY_SECONDS, COPY_TAG, refreshCopy } from "@/lib/server/cache";
 import {
-  isInternalPath,
   MAX_MARQUEE_BADGE,
   MAX_MARQUEE_HREF,
   MAX_MARQUEE_ITEMS,
   MAX_MARQUEE_TEXT,
+  normalizeHref,
   normalizeMarqueeItems,
 } from "@/lib/marquee-input";
 import { DEFAULT_SITE_COPY } from "@/lib/site-copy-defaults";
@@ -141,10 +141,14 @@ function checkMarqueeItem(raw: unknown, index: number): MarqueeItem | null {
     throw new CopyError(`${where}: ბეიჯი ${MAX_MARQUEE_BADGE} სიმბოლოზე მეტი ვერ იქნება`);
   }
 
-  const href = typeof source.href === "string" ? source.href.trim() : "";
-  if (href && !isInternalPath(href)) {
+  /* ბმული ჯერ სწორდება და მერე მოწმდება. „https://all4kids.ge/products"
+     და „products" ორივე სწორი პასუხია კითხვაზე „სად მიდის", უბრალოდ
+     სხვადასხვა ენით დაწერილი. შეცდომა მხოლოდ მაშინ რჩება, როცა ბმული
+     სხვა საიტზე მიდის. */
+  const href = typeof source.href === "string" ? normalizeHref(source.href) : "";
+  if (href === null) {
     throw new CopyError(
-      `${where}: ბმული საიტის შიგნით უნდა მიდიოდეს და „/"-ით უნდა იწყებოდეს, მაგალითად /products`
+      `${where}: ბმული all4kids.ge-ის გვერდზე უნდა მიდიოდეს. ჩასვით მისამართი ბრაუზერიდან, მაგალითად https://all4kids.ge/products`
     );
   }
   if (href.length > MAX_MARQUEE_HREF) {
@@ -185,8 +189,8 @@ export async function saveSiteCopy(input: unknown): Promise<void> {
     heroTitleLine1: checkTitle(raw.heroTitleLine1, "ვიტრინის სათაურის პირველი სტრიქონი"),
     heroTitleLine2: checkTitle(raw.heroTitleLine2, "ვიტრინის სათაურის მეორე სტრიქონი"),
     heroSubtitle: checkText(raw.heroSubtitle, "ვიტრინის ქვესათაური"),
-    communityTitle: checkTitle(raw.communityTitle, "დაფის სექციის სათაური"),
-    communityDescription: checkText(raw.communityDescription, "დაფის სექციის აღწერა"),
+    communityTitle: checkTitle(raw.communityTitle, "გაზიარების სივრცის სათაური"),
+    communityDescription: checkText(raw.communityDescription, "გაზიარების სივრცის აღწერა"),
     categoriesSectionTitle: checkTitle(
       raw.categoriesSectionTitle,
       "კატეგორიების სექციის სათაური"

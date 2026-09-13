@@ -415,7 +415,7 @@ export default async function Home() {
                 <Gift size={22} />
               </span>
               <div>
-                <p className="label-caps text-leaf-700">დაფა</p>
+                <p className="label-caps text-leaf-700">გაზიარების სივრცე</p>
                 <h2 className="mt-1 font-display text-xl font-bold text-gray-900 sm:text-2xl">
                   {copy.communityTitle}
                 </h2>
@@ -429,7 +429,7 @@ export default async function Home() {
               variant="outline"
               className="w-full shrink-0 rounded-full border-leaf-400 bg-white sm:w-auto"
             >
-              დაფის ნახვა
+              ყველა განცხადება
               <ArrowRight size={15} />
             </ButtonLink>
           </section>

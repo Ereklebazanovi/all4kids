@@ -89,7 +89,7 @@ export default function MyCommunityPostsPage() {
     <Container size="narrow" className="py-8">
       <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-2">
-          <p className="label-caps text-gray-500">დაფა</p>
+          <p className="label-caps text-gray-500">გაზიარების სივრცე</p>
           <h1 className="font-display text-2xl leading-tight font-bold text-gray-900">
             ჩემი განცხადებები
           </h1>

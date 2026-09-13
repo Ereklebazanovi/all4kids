@@ -118,7 +118,7 @@ export default async function CommunityPage({ searchParams }: Props) {
 
       <header className="mb-5 flex flex-col gap-4 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1.5">
-          <p className="label-caps text-gray-500">დაფა</p>
+          <p className="label-caps text-gray-500">გაზიარების სივრცე</p>
           <h1 className="font-display text-2xl leading-tight font-bold text-gray-900 sm:text-3xl">
             გაჩუქება და ძებნა
           </h1>
@@ -150,7 +150,7 @@ export default async function CommunityPage({ searchParams }: Props) {
 
       {posts.length === 0 ? (
         <EmptyState
-          title={hasFilters ? "ამ ფილტრით არაფერი მოიძებნა" : "დაფა ჯერ ცარიელია"}
+          title={hasFilters ? "ამ ფილტრით არაფერი მოიძებნა" : "განცხადებები ჯერ არ არის"}
           description={
             hasFilters
               ? "სცადეთ სხვა ასაკი ან ქალაქი. ან თავად დადეთ განცხადება."

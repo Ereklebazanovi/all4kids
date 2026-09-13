@@ -510,10 +510,13 @@ and stop their own server, so they need a build first and a free port 3100.
 
 `marquee-check.mjs` measures what a ratio and a type cannot: that the strip
 moves, that it stops under the cursor and under a real Tab press, that a
-moving pill can actually be clicked and goes where it says, that
-`prefers-reduced-motion` removes the motion rather than speeding it up, that
-the legacy `string[]` shape still renders, and that an empty list renders
-nothing at all. Four traps in it cost a false failure each.
+moving pill can actually be clicked and goes where it says, that it keeps
+moving after that click (pausing on `:focus-within` froze it for good, since
+a mouse click leaves focus behind), that `prefers-reduced-motion` removes the
+motion rather than speeding it up, that a pasted `https://all4kids.ge/...`
+is stored as an internal path while a foreign domain is refused, that the
+legacy `string[]` shape still renders, and that an empty list renders nothing
+at all. Four traps in it cost a false failure each.
 
 Chrome caches the ISR HTML, so the second visit to the same URL shows the
 answer from before the write and the blame lands on the component: turn the

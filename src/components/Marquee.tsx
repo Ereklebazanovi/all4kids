@@ -16,8 +16,9 @@ import type { MarqueeItem } from "@/types";
  *
  * პირველი ვერსია ყვითელ ზოლზე მშრალი ტექსტი იყო და ორი რამ აკლდა. ჯერ
  * ერთი, ვადიან ამბავს თითქმის ყოველთვის მისამართი აქვს („ახალი მაღაზია"
- * მის ვიტრინაზე, „დაფაზე 12 ნივთი" დაფაზე), ანუ ტექსტი, რომელსაც
- * დაწკაპუნება არ შეუძლია, გზას აჩვენებს და არსად უშვებს. მეორეც,
+ * მის ვიტრინაზე, „გაზიარებულია 12 ნივთი" გაზიარების სივრცეში), ანუ
+ * ტექსტი, რომელსაც დაწკაპუნება არ შეუძლია, გზას აჩვენებს და არსად უშვებს.
+ * მეორეც,
  * კიდიდან კიდემდე გადებული ფერადი ზოლი ბანერის ჟანრია, გვერდის დანარჩენი
  * ენა კი თეთრი ბარათია მომწვანო ფონზე. ახლა ჩანაწერი ზუსტად ასეთი
  * კაფსულაა და ლენტას საკუთარი ფონი აღარ აქვს.
@@ -79,12 +80,19 @@ function Pill({ item, decorative = false }: { item: MarqueeItem; decorative?: bo
   const body = (
     <>
       {item.badge && (
-        <span className="rounded-full bg-leaf-100 px-2 py-0.5 text-xs font-semibold text-leaf-800">
+        <span className="shrink-0 rounded-full bg-leaf-100 px-2 py-0.5 text-xs leading-5 font-semibold text-leaf-800">
           {item.badge}
         </span>
       )}
       <span className="whitespace-nowrap">{item.text}</span>
-      {item.href && <ArrowUpRight size={13} className="shrink-0 text-gray-400" />}
+      {/* ისარი ჩიპთან ერთად მუქდება: ის ერთადერთი ნიშანია, რომელიც ამბობს,
+          რომ ეს ჩანაწერი სადმე მიდის, და hover-ზე სწორედ ამას ადასტურებს. */}
+      {item.href && (
+        <ArrowUpRight
+          size={13}
+          className="shrink-0 text-gray-400 transition-colors group-hover:text-primary-600"
+        />
+      )}
     </>
   );
 
@@ -102,7 +110,7 @@ function Pill({ item, decorative = false }: { item: MarqueeItem; decorative?: bo
       className={cn(
         SHELL,
         padding,
-        "transition hover:border-primary-300 hover:shadow-sm"
+        "group transition-all duration-200 hover:border-primary-300 hover:shadow-sm"
       )}
     >
       {body}
@@ -140,7 +148,7 @@ export default function Marquee({ items }: MarqueeProps) {
       aria-label="საიტის სიახლეები"
       tabIndex={0}
       style={{ "--marquee-seconds": `${seconds}s` } as CSSProperties}
-      className="marquee py-3 focus-visible:outline-offset-[-3px] sm:py-4"
+      className="marquee py-3.5 focus-visible:outline-offset-[-3px] sm:py-5"
     >
       {/* ნამდვილი სია: ერთხელ, ნამდვილი ბმულებით. ეკრანის წამკითხველი და
           კლავიატურა მას ხედავენ, ლენტა კი მათთვის არ არსებობს. */}

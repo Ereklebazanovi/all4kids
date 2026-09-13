@@ -55,15 +55,15 @@ export default async function CommunityPostPage({ params }: Props) {
         className="mb-6 inline-flex items-center gap-1.5 text-sm text-gray-600 transition-colors hover:text-primary-700"
       >
         <ArrowLeft size={16} />
-        დაფაზე დაბრუნება
+        განცხადებებზე დაბრუნება
       </Link>
 
       {post.status === "taken" && (
         <div className="mb-6">
           <Notice tone="success">
             {looking
-              ? "ავტორმა ნივთი უკვე იპოვა. დაფაზე სხვა განცხადებებია."
-              : "ეს ნივთი უკვე გატანილია. დაფაზე სხვა განცხადებებია."}
+              ? "ავტორმა ნივთი უკვე იპოვა. იხილეთ სხვა განცხადებები."
+              : "ეს ნივთი უკვე გატანილია. იხილეთ სხვა განცხადებები."}
           </Notice>
         </div>
       )}

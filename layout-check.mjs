@@ -88,7 +88,15 @@ const ASKED = args
 const WIDTHS = [360, 390, 414, 640, 700, 768, 900, 1024, 1280, 1440];
 
 /** საჯარო გვერდები. `/shops/{slug}` ცოცხალი ბაზიდან ემატება */
-const PUBLIC_PATHS = ["/", "/products", "/community", "/services", "/blog", "/cart"];
+const PUBLIC_PATHS = [
+  "/",
+  "/products",
+  "/community",
+  "/services",
+  "/blog",
+  "/cart",
+  "/checkout",
+];
 
 /** მხოლოდ შესულისთვის */
 const PRIVATE_PATHS = ["/orders"];

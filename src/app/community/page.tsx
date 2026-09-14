@@ -4,6 +4,7 @@ import JsonLd from "@/components/JsonLd";
 import Pagination from "@/components/catalog/Pagination";
 import CommunityCard from "@/components/community/CommunityCard";
 import CommunityFilters from "@/components/community/CommunityFilters";
+import MyPostsLink from "@/components/community/MyPostsLink";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container, EmptyState, Notice } from "@/components/ui/Surface";
 import { breadcrumbJsonLd } from "@/lib/jsonld";
@@ -127,10 +128,18 @@ export default async function CommunityPage({ searchParams }: Props) {
           </p>
         </div>
 
-        <ButtonLink href="/community/new" variant="primary">
-          <Plus size={16} />
-          განცხადების დადება
-        </ButtonLink>
+        {/* ორი მოქმედება ერთ რიგში: დადება და უკვე დადებულის მართვა.
+            მეორე მხოლოდ ავტორიზებულს უჩანს და ის თავად წყვეტს, გამოჩნდეს
+            თუ არა, რადგან ეს გვერდი ISR-ია. `flex-wrap` იმისთვის, რომ
+            ვიწრო ეკრანზე ორი ღილაკი ერთმანეთს ქვემოთ ჩაუდგეს და ზოლი
+            განივად არ გაიწელოს. */}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <ButtonLink href="/community/new" variant="primary">
+            <Plus size={16} />
+            განცხადების დადება
+          </ButtonLink>
+          <MyPostsLink />
+        </div>
       </header>
 
       {/* სოციალური მტკიცებულება ერთი რიცხვით. ჩამრთველი „მაჩვენე

@@ -504,9 +504,27 @@ background, because measuring only contrast always scores the palest option
 highest.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
-never catch it. `pwa-check.mjs`, `push-check.mjs`, `blog-editor-check.mjs` and
-`marquee-check.mjs` drive real Chrome over the DevTools protocol; all four start
-and stop their own server, so they need a build first and a free port 3100.
+never catch it. `pwa-check.mjs`, `push-check.mjs`, `blog-editor-check.mjs`,
+`marquee-check.mjs` and `layout-check.mjs` drive real Chrome over the DevTools
+protocol; all five start and stop their own server, so they need a build first
+and a free port 3100.
+
+`layout-check.mjs` asserts one thing across every main page: nothing scrolls
+sideways. Ten widths from 360 to 1440, both signed out and signed in through a
+real login, with the throwaway account deleted afterwards. Three traps are
+baked into it. **The scrollbar takes 15 pixels**, so an overflow measured
+against `window.innerWidth` reads smaller than it is, and
+`documentElement.clientWidth` is the only honest budget: the header bug was
+recorded as 35px when it was really 57px. **Signed in is a separate layout**,
+not a variation on one, because the two states put different elements in the
+same row and never appear together: fixing the signed-out header left a 52px
+overflow standing for everyone who was logged in. And **the list of culprits
+has to be trustworthy**, so anything inside an `overflow-x` container is
+filtered out; the marquee and the catalog chip rows are deliberately wider than
+the screen and the first version printed them at +3780px, burying the real
+cause. Widths are swept by resizing rather than reloading, which is what makes
+it fast enough to run often; a component that reads its width once at mount
+would need `--reload`.
 
 `marquee-check.mjs` measures what a ratio and a type cannot: that the strip
 moves, that it stops under the cursor and under a real Tab press, that a

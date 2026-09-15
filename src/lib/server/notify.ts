@@ -10,7 +10,22 @@ import {
   dropPushSubscription,
   getPushSubscriptions,
 } from "@/lib/server/push-store";
-import type { NotificationType, User } from "@/types";
+import { sendSms, smsEnabled } from "@/lib/server/sms";
+import { smsText } from "@/lib/sms/events.mjs";
+import type { NotificationType, User, Vendor } from "@/types";
+
+/**
+ * რომელი მოვლენა იმსახურებს SMS-ს.
+ *
+ * სამი სახელი და არა `NotificationType`-ის ქვესიმრავლე, რადგან ერთი ტიპი
+ * ორ სხვადასხვა ადამიანს ორ სხვადასხვა ამბავს ეუბნება: `order.paid`
+ * მყიდველისთვის ქვითარია, ვენდორისთვის კი ახალი შეკვეთა. ტიპით გარჩევა
+ * `href`-ის კითხვას მოითხოვდა, ანუ არხის არჩევანი ბმულის ტექსტზე
+ * დაეკიდებოდა და პირველივე რედაქტირებაზე ჩუმად გაფუჭდებოდა.
+ *
+ * თავად ტექსტები `src/lib/sms/events.mjs`-შია.
+ */
+export type SmsEvent = "order_created" | "vendor_new_order" | "order_shipped";
 
 export interface NotifyEntry {
   /** ვის მიდის */
@@ -36,6 +51,28 @@ export interface NotifyEntry {
    * ერთი და იგივე რჩება, ანუ ეს გაგრძელებაა და არა მეორე შეტყობინება.
    */
   lines?: string[];
+  /**
+   * ტელეფონი პირდაპირ, ანგარიშის გვერდის ავლით.
+   *
+   * იგივე მიზეზი, რაც `email`-ს აქვს, ოღონდ უფრო მკვეთრი: სტუმრად მყიდველს
+   * `users/{uid}` დოკუმენტი არ აქვს, ანუ ნომერი ვერსაიდან წაიკითხება, თუმცა
+   * გადახდის ფორმაში ის სავალდებულოდ წერია. ამის გარეშე SMS სწორედ იმ
+   * ადამიანს ვერ მისწვდებოდა, რომელსაც ის ყველაზე მეტად სჭირდება.
+   */
+  phone?: string;
+  /**
+   * SMS-ის ტექსტის აღწერა, ან არაფერი.
+   *
+   * არყოფნა ნაგულისხმევია: **ყველა** ტიპი იგზავნება ფოსტით, რადგან წერილი
+   * უფასოა, SMS კი ფასიანია და ქართული ტექსტი უნიკოდია, ანუ ერთი
+   * შეტყობინება 70 სიმბოლოა. ამიტომ აქ ქვესიმრავლეა.
+   *
+   * არჩევანს გამომძახებელი აკეთებს და არა `notify()`, ორი მიზეზით: მხოლოდ
+   * მან იცის, შეკვეთის რომელი მხარეა მიმღები, და ტექსტს შეკვეთის ნომერი
+   * სჭირდება, რომელიც შეტყობინების ველებში არსად წერია. თავად გაგზავნა კი
+   * მთლიანად აქ ხდება, ანუ არხების ცხრილი ისევ ერთ ადგილას რჩება.
+   */
+  sms?: { event: SmsEvent; orderId: string };
 }
 
 /**
@@ -68,12 +105,17 @@ export async function notify(entries: NotifyEntry[]): Promise<void> {
       snaps.filter((snap) => snap.exists).map((snap) => snap.id)
     );
 
-    /* ფოსტის მისამართები იმავე წაკითხვიდან: მიმღების დოკუმენტი ისედაც
-       ხელთაა, ანუ მეორე არხი დამატებით არც ერთ წაკითხვას არ ღირს. */
+    /* ფოსტის მისამართები და ნომრები იმავე წაკითხვიდან: მიმღების დოკუმენტი
+       ისედაც ხელთაა, ანუ დამატებითი არხი არც ერთ წაკითხვას არ ღირს. */
     const emails = new Map<string, string>();
+    const phones = new Map<string, string>();
     for (const snap of snaps) {
-      const email = snap.exists ? (snap.data() as User).email?.trim() : "";
+      if (!snap.exists) continue;
+      const user = snap.data() as User;
+      const email = user.email?.trim();
       if (email) emails.set(snap.id, email);
+      const phone = user.phone?.trim();
+      if (phone) phones.set(snap.id, phone);
     }
 
     const batch = adminDb.batch();
@@ -136,11 +178,22 @@ export async function notify(entries: NotifyEntry[]): Promise<void> {
        და არც უნდა იყოს, თორემ არხების ცხრილი ორად გაიყოფა. */
     const pushable = written > 0 ? entries.filter((entry) => known.has(entry.uid)) : [];
 
-    if (posts.length > 0 || pushable.length > 0) {
+    /* SMS მეოთხე არხია და ერთადერთი ფასიანი. ამიტომ ის ქვესიმრავლეზე
+       მიდის: მხოლოდ იმ სამ მოვლენაზე, სადაც მიმღები პასუხს დღეს ელოდება.
+       არჩევანი `entry.sms`-შია და გაგზავნა აქ, ანუ არხების ცხრილი ისევ
+       ერთ ფუნქციაშია.
+
+       `known`-ით არ იფილტრება და ეს განზრახაა, ზუსტად ისე, როგორც ფოსტა:
+       სტუმრად მყიდველს `users/{uid}` არ აქვს, ნომერი კი შეკვეთაში წერია,
+       და სწორედ ის არის ადამიანი, ვისთვისაც SMS ერთადერთი კვალია. */
+    const smsable = smsEnabled() ? entries.filter((entry) => entry.sms) : [];
+
+    if (posts.length > 0 || pushable.length > 0 || smsable.length > 0) {
       const send = async () => {
         await Promise.allSettled([
           ...posts.map((post) => sendEmail(post)),
           ...pushable.map((entry) => pushTo(entry)),
+          smsTo(smsable, phones),
         ]);
       };
       try {
@@ -193,6 +246,77 @@ async function pushTo(entry: NotifyEntry): Promise<void> {
   for (const { id, result } of results) {
     if (result === "gone") await dropPushSubscription(entry.uid, id);
   }
+}
+
+/**
+ * SMS: ვისზე და რა ტექსტით.
+ *
+ * ნომერი სამი წყაროდან მოდის, ამ რიგით.
+ *
+ * 1. `entry.phone`, თუ გამომძახებელმა პირდაპირ მიაწოდა. შეკვეთაში ჩაწერილი
+ *    ნომერი სწორედ ის არის, რომელსაც ამ შესყიდვაზე ელოდება, და სტუმრისთვის
+ *    ის ერთადერთია.
+ * 2. `users/{uid}.phone`, რომელიც `notify()`-ს ისედაც წაკითხული აქვს.
+ * 3. `vendors/{uid}.contacts.phone`.
+ *
+ * მესამე საფეხური ცალკე წაკითხვაა და მისი არსებობა ვენდორზეა: მაღაზიის
+ * ნომერი განაცხადში იწერება და პროფილში იხსნება, `users/{uid}`-ზე კი
+ * არასდროს ხვდება. მის გარეშე „ახალი შეკვეთა" ვენდორს ვერასდროს მისწვდებოდა,
+ * ანუ სწორედ ის მიმღები დარჩებოდა უცნობი, ვისთვისაც ეს არხი შემოვიდა.
+ *
+ * ხარჯი მცირეა და შემოსაზღვრული: წაკითხვა ხდება მხოლოდ SMS-ის ღირსეულ
+ * მოვლენაზე (დღეში შეკვეთების რაოდენობა და არა გვერდის ნახვების),
+ * მხოლოდ მაშინ, როცა ნომერი პირველ ორ წყაროში არ იყო, და `after()`-ის
+ * შიგნით, ანუ გადახდის პასუხს ის არ აყოვნებს.
+ */
+async function smsTo(
+  entries: NotifyEntry[],
+  phones: Map<string, string>
+): Promise<void> {
+  if (entries.length === 0) return;
+
+  const wanted = entries
+    .map((entry) => ({ entry, text: smsText(entry.sms) }))
+    .filter(
+      (row): row is { entry: NotifyEntry; text: string } => Boolean(row.text)
+    );
+  if (wanted.length === 0) return;
+
+  const missing = [
+    ...new Set(
+      wanted
+        .filter(
+          ({ entry }) => !(entry.phone?.trim() || phones.get(entry.uid))
+        )
+        .map(({ entry }) => entry.uid)
+    ),
+  ];
+
+  const shops = new Map<string, string>();
+  if (missing.length > 0) {
+    const snaps = await adminDb.getAll(
+      ...missing.map((uid) => adminDb.collection(COLLECTIONS.vendors).doc(uid))
+    );
+    for (const snap of snaps) {
+      if (!snap.exists) continue;
+      const phone = (snap.data() as Vendor).contacts?.phone?.trim();
+      if (phone) shops.set(snap.id, phone);
+    }
+  }
+
+  await Promise.allSettled(
+    wanted
+      .map(({ entry, text }) => ({
+        to:
+          entry.phone?.trim() ||
+          phones.get(entry.uid) ||
+          shops.get(entry.uid) ||
+          "",
+        text,
+      }))
+      .filter((message) => message.to.length > 0)
+      .map((message) => sendSms(message))
+  );
 }
 
 /**

@@ -252,15 +252,43 @@ inside the catalog once a parent is selected.
   writes one notification, and the recipient's channels are decided in that one
   function: in-app always, email through Resend (`src/lib/server/email.ts`)
   whenever `RESEND_API_KEY` is set, web push (`src/lib/server/push.ts`) to
-  whoever turned it on, and SMS later in the same place. Never send a message
-  from a route handler directly, or the channels start telling different
-  stories about the same event. Email and push both go out inside `after()` so
-  a slow provider cannot delay a payment or a save, email reuses the user
-  document `notify()` has already read, and a missing key is a silent no-op
-  rather than an error. Every type is emailed on purpose: choosing a subset
-  means a second table that drifts behind the event list, and today's volume
-  makes the extra mail harmless. If that changes, filter it there and nowhere
-  else.
+  whoever turned it on, and SMS through smsoffice.ge (`src/lib/server/sms.ts`)
+  on three events. Never send a message from a route handler directly, or the
+  channels start telling different stories about the same event. All three
+  outbound channels go out inside `after()` so a slow provider cannot delay a
+  payment or a save, email reuses the user document `notify()` has already
+  read, and a missing key is a silent no-op rather than an error. Every type is
+  emailed on purpose: choosing a subset means a second table that drifts behind
+  the event list, and today's volume makes the extra mail harmless. If that
+  changes, filter it there and nowhere else.
+- **SMS is the one channel that costs money, so it is the one channel with a
+  subset, a ceiling, and an off switch.** A Georgian message is Unicode, which
+  means one SMS is 70 UTF-16 units, not 160, and the 71st character silently
+  buys a second message. So three events carry it and nothing else: the buyer's
+  order receipt, the vendor's new order, and the buyer's shipment. The texts
+  live in `src/lib/sms/events.mjs`; an entry without an `sms` field sends
+  nothing, which is the default every other event gets. `SMS_MODE` is `off`
+  unless it spells `dry` or `live`, because on a paid channel the default state
+  is silence, and `SMS_ALLOWLIST` is what keeps e2e runs (which create real
+  orders with a real-looking `555000000`) from texting a stranger: a number
+  outside the list is logged as rehearsed, never as a failure. `SMS_DAILY_CAP`
+  is counted in `smsUsage/{day}` inside a transaction, on Tbilisi time, and it
+  is charged before the send rather than after: a ceiling that protects a
+  balance from a runaway loop has to be slightly strict, not slightly lenient.
+- **Whether an SMS goes out is decided in plain `.mjs`, not in the server
+  module.** `src/lib/sms/wire.mjs` holds the number format, the sender rule,
+  the length rule and `plan()`, which answers off / blocked / rehearsed / dry /
+  send; `src/lib/server/sms.ts` only reads the environment, charges the daily
+  counter and makes the request. Same reason the push protocol and the blog
+  sanitizer are `.mjs`: a server module imports `server-only`, so a Node script
+  can never reach it, and the worst bug on a paid channel is the one that
+  breaks nothing (one typo in `SMS_MODE` and a rehearsal quietly becomes a real
+  send). `sms-check.mjs` runs the real `plan()` with no network and no build.
+  Two traps are baked into the number rule: a Georgian landline
+  (`995 32 2...`) passes every length check and receives nothing, so the `5`
+  prefix is tested explicitly, and a mistyped local number must not be reported
+  as a foreign one, so the two are separated by whether the person typed a
+  country code at all.
 - **Push is opt-in per device, and a dead subscription must be deleted.** The
   browser cancels a subscription when the permission is revoked or the app is
   removed, and nobody tells us: the only signal is a 404 or 410 at send time,
@@ -502,6 +530,16 @@ assert a fourth, that the page tone darkened no grey against the old
 `#f8fafc`. That check was retired on purpose: it passed the invisible
 background, because measuring only contrast always scores the palest option
 highest.
+
+`node sms-check.mjs` guards the SMS channel and needs neither a server nor a
+build: it runs the real number normaliser, measures all three message texts in
+UTF-16 units against the 70 unit ceiling, and drives the real `plan()` through
+every mode, the allowlist, the sender rule and the daily cap parser. Run it
+after touching a text or a gate, since a build type-checks a template literal
+but cannot see that one added word doubled the price of every order
+confirmation. A real send is possible and never automatic:
+`node --env-file=.env.local sms-check.mjs live 555123456` spends real money on
+one real phone.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
 never catch it. `pwa-check.mjs`, `push-check.mjs`, `blog-editor-check.mjs`,

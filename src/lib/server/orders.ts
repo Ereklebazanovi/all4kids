@@ -556,7 +556,15 @@ export async function applyPaymentResult(
   /* მყიდველის ქვითრისთვის საჭირო მონაცემი. ტრანზაქციის შიგნით ისედაც
      იკითხება, ანუ ცალკე წაკითხვა არ სჭირდება. მასივია და არა ცალკე ცვლადი,
      იმავე მიზეზით რაც ზემოთ: ხელახლა გაშვება არაფერს აგროვებს. */
-  let receipts: { uid: string; email: string; lines: string[] }[] = [];
+  let receipts: {
+    uid: string;
+    email: string;
+    /* ნომერი შეკვეთიდან და არა ანგარიშიდან, სწორედ სტუმრის გამო: მას
+       `users/{uid}` დოკუმენტი არ აქვს, ანუ SMS სხვა წყაროდან ვერ იპოვიდა
+       მისამართს. */
+    phone: string;
+    lines: string[];
+  }[] = [];
 
   await adminDb.runTransaction(async (tx) => {
     paidVendors = [];
@@ -640,6 +648,7 @@ export async function applyPaymentResult(
         {
           uid: order.customerUid,
           email: order.customerEmail ?? "",
+          phone: order.customerPhone ?? "",
           lines,
         },
       ];
@@ -658,7 +667,8 @@ export async function applyPaymentResult(
 
   /* ეს არის ერთადერთი შეტყობინება, რომელზეც ფული დგას: ვენდორმა შეკვეთა
      წუთებში უნდა დაინახოს, თორემ მყიდველი უპასუხოდ რჩება. სწორედ ამიტომ
-     მიიღებს ის მოგვიანებით SMS-საც, დანარჩენები კი არა. */
+     მიდის SMS-იც, დანარჩენ მოვლენებზე კი არა. ნომერი აქ არ იკითხება:
+     მაღაზიის ნომერი `vendors/{uid}`-ზე წერია და მას `notify()` პოულობს. */
   await notify(
     paidVendors.map(({ vendorId, earnings }) => ({
       uid: vendorId,
@@ -666,6 +676,7 @@ export async function applyPaymentResult(
       title: "ახალი შეკვეთა",
       body: `გადახდა დადასტურდა, თქვენი წილი ${earnings} ლარი. დაადასტურეთ და გააგზავნეთ.`,
       href: "/vendor/orders",
+      sms: { event: "vendor_new_order" as const, orderId },
     }))
   );
 
@@ -677,19 +688,21 @@ export async function applyPaymentResult(
      იღებდა. მისამართი ყოველთვის გვაქვს, რადგან გადახდის ფორმა მას
      სავალდებულოდ ითხოვს.
 
-     `email` პირდაპირ მიდის სწორედ სტუმრის გამო: მისი `users/{uid}`
+     `email` და `phone` პირდაპირ მიდის სწორედ სტუმრის გამო: მისი `users/{uid}`
      დოკუმენტი არ არსებობს და ანგარიშიდან წაკითხვა ვერაფერს დააბრუნებდა.
      ზარი მას არც დასჭირდება, ის ისედაც არ შედის. */
   await notify(
     receipts.map((paid) => ({
       uid: paid.uid,
       email: paid.email,
+      phone: paid.phone,
       type: "order.paid" as const,
       title: "შეკვეთა მიღებულია",
       body: "გადახდა დადასტურდა. მაღაზიები შეკვეთას დაადასტურებენ და გამოგზავნიან, სტატუსს ყოველ ეტაპზე შეგატყობინებთ.",
       lines: paid.lines,
       // ცალკე შეკვეთის გვერდი არ არსებობს, სია კი ორივესთვის იხსნება
       href: "/orders",
+      sms: { event: "order_created" as const, orderId },
     }))
   );
 }
@@ -801,12 +814,14 @@ export async function setSubOrderStatus(
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
 
   let customerUid: string | null = null;
-  // სტუმარს ანგარიში არ აქვს, ანუ მისამართი მხოლოდ შეკვეთაშია
+  // სტუმარს ანგარიში არ აქვს, ანუ მისამართიც და ნომერიც მხოლოდ შეკვეთაშია
   let customerEmail = "";
+  let customerPhone = "";
 
   await adminDb.runTransaction(async (tx) => {
     customerUid = null;
     customerEmail = "";
+    customerPhone = "";
 
     const snap = await tx.get(subRef);
     if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
@@ -846,14 +861,20 @@ export async function setSubOrderStatus(
       const order = orderSnap.data() as Order;
       customerUid = order.customerUid ?? null;
       customerEmail = order.customerEmail ?? "";
+      customerPhone = order.customerPhone ?? "";
     }
 
     tx.update(subRef, update);
   });
 
   /* მყიდველს არ უნდა უწევდეს გვერდის ხელახლა გახსნა იმის გასაგებად, რომ
-     ამანათი გზაშია. ეს შეტყობინება ინფორმაციულია და არა სამოქმედო, ანუ
-     უფასო არხებით მიდის. */
+     ამანათი გზაშია.
+
+     ოთხი სტატუსიდან SMS მხოლოდ „გაგზავნილს" მიდის და ეს არჩევანი განზრახაა.
+     დანარჩენ სამზე მყიდველი არაფერს აკეთებს: „მიღებულია" გადახდისთანავე
+     უკვე ითქვა, „დაადასტურა" შიდა ეტაპია, „ჩაბარებულად მოინიშნა" კი იმ
+     წუთს ხდება, როცა ნივთი უკვე ხელშია. „გზაშია" ერთადერთია, რომელიც
+     ადამიანის დღეს ცვლის: სწორედ მას შემდეგ იწყებს ის კურიერის ლოდინს. */
   if (customerUid) {
     const said: Record<typeof status, string> = {
       new: "შეკვეთა მიღებულია",
@@ -866,6 +887,7 @@ export async function setSubOrderStatus(
         uid: customerUid,
         // სტუმარმაც უნდა გაიგოს, რომ ამანათი გზაშია
         email: customerEmail,
+        phone: customerPhone,
         type: "order.status",
         title: said[status],
         body:
@@ -873,6 +895,9 @@ export async function setSubOrderStatus(
             ? "თუ რამე არ მოგერგოთ, დაბრუნება 14 დღის განმავლობაში შეგიძლიათ."
             : "დეტალები თქვენს შეკვეთებშია.",
         href: "/orders",
+        ...(status === "shipped"
+          ? { sms: { event: "order_shipped" as const, orderId } }
+          : {}),
       },
     ]);
   }

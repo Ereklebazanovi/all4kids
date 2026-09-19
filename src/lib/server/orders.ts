@@ -817,11 +817,16 @@ export async function setSubOrderStatus(
   // სტუმარს ანგარიში არ აქვს, ანუ მისამართიც და ნომერიც მხოლოდ შეკვეთაშია
   let customerEmail = "";
   let customerPhone = "";
+  /* პირველად იგზავნება თუ არა ეს ამანათი. მხოლოდ ამ შემთხვევაში მიდის SMS,
+     იხ. `shippedAt`-ის კომენტარი ქვემოთ. `=` და არა `||=`: ტრანზაქცია
+     შეიძლება ხელახლა გაეშვას და დაგროვება ტყუილს დაწერდა. */
+  let firstShipment = false;
 
   await adminDb.runTransaction(async (tx) => {
     customerUid = null;
     customerEmail = "";
     customerPhone = "";
+    firstShipment = false;
 
     const snap = await tx.get(subRef);
     if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
@@ -856,6 +861,15 @@ export async function setSubOrderStatus(
       }
     }
 
+    /* იგივე წესი გაგზავნაზე, ოღონდ აქ ფული სხვა მხრიდან დგას: ამ თარიღზეა
+       მიბმული SMS. `asAdmin` ერთნაბიჯიან წესს გვერდს უვლის, ანუ „ჩაბარებული
+       → გაგზავნილი → ჩაბარებული" გადაყვანა მყიდველს იმავე შეტყობინებას
+       ყოველ ჯერზე ახლიდან უგზავნიდა. */
+    if (status === "shipped" && !sub.shippedAt) {
+      update.shippedAt = now;
+      firstShipment = true;
+    }
+
     const orderSnap = await tx.get(orderRef);
     if (orderSnap.exists) {
       const order = orderSnap.data() as Order;
@@ -867,6 +881,25 @@ export async function setSubOrderStatus(
     tx.update(subRef, update);
   });
 
+  /* მაღაზიის სახელი მხოლოდ მაშინ იკითხება, როცა SMS ნამდვილად გადის.
+
+     ტრანზაქციის შიგნით განზრახ არ არის: ეს წაკითხვა შეტყობინებას ეხება და
+     არა ფულს, ხოლო ტრანზაქციაში ჩამატება მას ყოველ სტატუსის ცვლილებაზე
+     გადაახდევინებდა. სახელი ქვე-შეკვეთაზე დენორმალიზებული არ არის, ანუ
+     სხვა წყარო არ არსებობს. ჩავარდნისას ცარიელი რჩება და ტექსტი ძველ
+     ფორმაზე ბრუნდება. */
+  let shop = "";
+  if (firstShipment) {
+    const vendorSnap = await adminDb
+      .collection(COLLECTIONS.vendors)
+      .doc(vendorId)
+      .get()
+      .catch(() => null);
+    shop = vendorSnap?.exists
+      ? ((vendorSnap.data() as Vendor).businessName ?? "").trim()
+      : "";
+  }
+
   /* მყიდველს არ უნდა უწევდეს გვერდის ხელახლა გახსნა იმის გასაგებად, რომ
      ამანათი გზაშია.
 
@@ -874,7 +907,9 @@ export async function setSubOrderStatus(
      დანარჩენ სამზე მყიდველი არაფერს აკეთებს: „მიღებულია" გადახდისთანავე
      უკვე ითქვა, „დაადასტურა" შიდა ეტაპია, „ჩაბარებულად მოინიშნა" კი იმ
      წუთს ხდება, როცა ნივთი უკვე ხელშია. „გზაშია" ერთადერთია, რომელიც
-     ადამიანის დღეს ცვლის: სწორედ მას შემდეგ იწყებს ის კურიერის ლოდინს. */
+     ადამიანის დღეს ცვლის: სწორედ მას შემდეგ იწყებს ის კურიერის ლოდინს.
+
+     `firstShipment` და არა `status === "shipped"`: იხ. `shippedAt`. */
   if (customerUid) {
     const said: Record<typeof status, string> = {
       new: "შეკვეთა მიღებულია",
@@ -895,8 +930,8 @@ export async function setSubOrderStatus(
             ? "თუ რამე არ მოგერგოთ, დაბრუნება 14 დღის განმავლობაში შეგიძლიათ."
             : "დეტალები თქვენს შეკვეთებშია.",
         href: "/orders",
-        ...(status === "shipped"
-          ? { sms: { event: "order_shipped" as const, orderId } }
+        ...(firstShipment
+          ? { sms: { event: "order_shipped" as const, orderId, shop } }
           : {}),
       },
     ]);

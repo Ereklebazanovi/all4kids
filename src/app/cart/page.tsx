@@ -6,6 +6,7 @@ import { CldImage } from "next-cloudinary";
 import { countVendors, itemsSubtotal, useCart } from "@/lib/cartStore";
 import { useAuth } from "@/context/AuthContext";
 import CityPicker from "@/components/CityPicker";
+import ReturnNote from "@/components/ReturnNote";
 import {
   loadDeliveryTerms,
   quoteDelivery,
@@ -230,9 +231,22 @@ export default function CartPage() {
                     const withdrawn = fresh != null && !fresh.onSale;
 
                     return (
+                      /* ტელეფონზე რიგი ორ სტრიქონად იშლება: ზემოთ ფოტო,
+                         სახელი და წაშლა, ქვემოთ რაოდენობა და ჯამი.
+
+                         ერთ სტრიქონში სახელის სვეტს 390 პიქსელიან ეკრანზე
+                         დაახლოებით 94 პიქსელი რჩებოდა, ანუ დაახლოებით ცხრა
+                         ქართული ასო: „სუპერგმირი კოსტიუმ..." ორ სტრიქონშიც
+                         იჭრებოდა. ახლა სახელს ორჯერ მეტი აქვს.
+
+                         `order` მხოლოდ ვიწრო ეკრანისთვისაა: `sm`-დან ზემოთ
+                         რიგი ისევ ერთია და თანმიმდევრობაც ძველი. ჯამი
+                         ტელეფონზეც ჩნდება, რადგან მეორე სტრიქონზე ადგილი
+                         ისედაც არის, ხოლო ბოლო ეკრანზე ფასის დამალვა
+                         ზუსტად ის იყო, რაზეც ტესტი ჩიოდა. */
                       <li
                         key={item.productId}
-                        className="flex items-center gap-3 p-3 sm:gap-4"
+                        className="flex flex-wrap items-center gap-3 p-3 sm:flex-nowrap sm:gap-4"
                       >
                         {item.image ? (
                           <CldImage
@@ -248,7 +262,16 @@ export default function CartPage() {
                         )}
 
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-gray-900">
+                          {/* ორი სტრიქონი და არა ერთი. `truncate` ქართულ
+                              სახელს ტელეფონზე დაახლოებით ოც ასოზე ჭრიდა
+                              („კონსტრუქტორი მანქან..."), ანუ ბოლო ეკრანი,
+                              სადაც მყიდველი ამოწმებს, სწორი ნივთი იყიდა
+                              თუ არა, სწორედ იმ სიტყვებს მალავდა, რომლითაც
+                              ორი მსგავსი ნივთი ერთმანეთისგან განსხვავდება.
+                              checkout-ის ჯამი ისედაც `line-clamp-2`-ია,
+                              ანუ ორი ეკრანი ერთსა და იმავე სახელს ორნაირად
+                              აჩვენებდა. */}
+                          <p className="line-clamp-2 font-medium text-gray-900">
                             {item.name}
                           </p>
                           <p className="tnum text-sm text-gray-500">
@@ -271,38 +294,40 @@ export default function CartPage() {
                           )}
                         </div>
 
-                        <div className="flex items-center rounded-md border border-gray-300">
-                          <button
-                            onClick={() =>
-                              setQuantity(item.productId, item.quantity - 1)
-                            }
-                            className="p-2 text-gray-600 transition-colors hover:text-primary-600"
-                            aria-label="რაოდენობის შემცირება"
-                          >
-                            <Minus size={14} />
-                          </button>
-                          <span className="tnum w-8 text-center text-sm font-medium">
-                            {item.quantity}
-                          </span>
-                          <button
-                            onClick={() =>
-                              setQuantity(item.productId, item.quantity + 1)
-                            }
-                            disabled={atMax}
-                            className="p-2 text-gray-600 transition-colors hover:text-primary-600 disabled:text-gray-300"
-                            aria-label="რაოდენობის გაზრდა"
-                          >
-                            <Plus size={14} />
-                          </button>
-                        </div>
+                        <div className="order-4 flex w-full items-center justify-between gap-3 sm:order-3 sm:w-auto sm:justify-start">
+                          <div className="flex items-center rounded-md border border-gray-300">
+                            <button
+                              onClick={() =>
+                                setQuantity(item.productId, item.quantity - 1)
+                              }
+                              className="p-2 text-gray-600 transition-colors hover:text-primary-600"
+                              aria-label="რაოდენობის შემცირება"
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <span className="tnum w-8 text-center text-sm font-medium">
+                              {item.quantity}
+                            </span>
+                            <button
+                              onClick={() =>
+                                setQuantity(item.productId, item.quantity + 1)
+                              }
+                              disabled={atMax}
+                              className="p-2 text-gray-600 transition-colors hover:text-primary-600 disabled:text-gray-300"
+                              aria-label="რაოდენობის გაზრდა"
+                            >
+                              <Plus size={14} />
+                            </button>
+                          </div>
 
-                        <p className="tnum hidden w-24 text-right font-semibold text-gray-900 sm:block">
-                          {gel(item.price * item.quantity)}
-                        </p>
+                          <p className="tnum w-24 text-right font-semibold text-gray-900">
+                            {gel(item.price * item.quantity)}
+                          </p>
+                        </div>
 
                         <button
                           onClick={() => remove(item.productId)}
-                          className="rounded-md p-2 text-gray-400 transition-colors hover:bg-primary-50 hover:text-primary-600"
+                          className="order-3 shrink-0 rounded-md p-2 text-gray-400 transition-colors hover:bg-primary-50 hover:text-primary-600 sm:order-4"
                           aria-label={`${item.name} კალათიდან წაშლა`}
                         >
                           <Trash2 size={16} />
@@ -393,6 +418,14 @@ export default function CartPage() {
               </span>
             </div>
           </div>
+
+          {/* დაბრუნების პირობა ჯამის ქვეშ, ღილაკის წინ. აქამდე მასზე
+              ერთადერთი ბმული checkout-ის თანხმობის მონიშვნაში იდგა, ანუ
+              კითხვა „რა მოხდება, თუ არ მოერგება" ყიდვის მთელ გზაზე
+              უპასუხოდ რჩებოდა. ფასი აქ არ გადაეცემა: კალათაში სხვადასხვა
+              ფასის ნივთია და ერთი რიცხვი არ არსებობს, ამიტომ ტექსტი
+              ზღვარს ასახელებს. */}
+          <ReturnNote />
         </Card>
 
         {/* ღილაკი ითიშება და არა უბრალოდ ჩივის: გადასვლა checkout-ზე

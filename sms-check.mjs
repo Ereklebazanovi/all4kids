@@ -35,7 +35,14 @@ import {
   textProblem,
   toWire,
 } from "./src/lib/sms/wire.mjs";
-import { smsText, SMS_EVENTS, orderTag } from "./src/lib/sms/events.mjs";
+import {
+  orderTag,
+  SERVICE_LIMIT,
+  SHOP_LIMIT,
+  shortName,
+  SMS_EVENTS,
+  smsText,
+} from "./src/lib/sms/events.mjs";
 
 let passed = 0;
 let failed = 0;
@@ -117,8 +124,23 @@ console.log("--- შაბლონების სიგრძე ---");
    ჭერთან მანძილი ნამდვილი იყოს და არა იღბლიანი. */
 const WIDEST_ID = "WWWWWWWWmmmmmmmmmmmm";
 
+/* ყველაზე ცუდი შემთხვევა მაღაზიის სახელზე: ჭერის ზუსტად ტოლი და მთლიანად
+   „განიერი" ასოებით. სიტყვის ნაპრალი განზრახ არ არის, რომ ჭრამ ვერსად
+   შეამოკლოს და სიგრძე მაქსიმალური დარჩეს. */
+const WIDEST_SHOP = "მ".repeat(SHOP_LIMIT);
+
+/* ყველაზე გრძელი ქართული მობილური მავთულის ფორმაში ცხრაციფრიანია, ველში
+   კი ის ასე ინახება. ტექსტში სწორედ ეს ფორმა დგას. */
+const WIDEST_PHONE = "599887766";
+
 for (const event of SMS_EVENTS) {
-  const text = smsText({ event, orderId: WIDEST_ID });
+  const text = smsText({
+    event,
+    orderId: WIDEST_ID,
+    shop: WIDEST_SHOP,
+    contact: WIDEST_PHONE,
+    service: WIDEST_SHOP,
+  });
   const units = smsUnits(text);
 
   check(`„${event}" ტექსტს აბრუნებს`, typeof text === "string" && text.length > 0);
@@ -127,7 +149,14 @@ for (const event of SMS_EVENTS) {
     units <= SMS_LIMIT
   );
   check(`„${event}" ტექსტი ვარგისია`, textProblem(text) === null);
-  check(`„${event}" შეკვეთის ნომერს შეიცავს`, text.includes(orderTag(WIDEST_ID)));
+  /* ჯავშანს შეკვეთა არ აქვს: მისი საიდენტიფიკაციო ნიშანი მშობლის ნომერია.
+     სწორედ ეს არის მიზეზი, რის გამოც ეს ცალკე შემოწმებაა და არა საერთო. */
+  check(
+    `„${event}" მიმღებს ამოსაცნობს აძლევს`,
+    event === "booking_created"
+      ? text.includes(WIDEST_PHONE)
+      : text.includes(orderTag(WIDEST_ID))
+  );
   /* გრძელი ტირე პროექტის წესით აკრძალულია, SMS-ში კი ორმაგადაც: ის ყველა
      ტელეფონზე ერთნაირად არ იხატება. თავად სიმბოლო აქ კოდით წერია, რომ ეს
      ფაილიც იმავე წესს დაემორჩილოს, რომელსაც ამოწმებს. */
@@ -154,6 +183,110 @@ const SILENT = [
 for (const sms of SILENT) {
   check(`${JSON.stringify(sms) ?? "undefined"} → null`, smsText(sms) === null);
 }
+
+/* ==========================================================================
+   2b. მაღაზიის სახელი გაგზავნის ტექსტში
+
+   ერთი შეკვეთა რამდენიმე მაღაზიაზე იყოფა და თითოეული ამანათი ცალკე
+   იგზავნება. სახელის გარეშე მყიდველი სამ სიტყვასიტყვით ერთნაირ SMS-ს
+   იღებდა ერთი და იმავე ნომრით: სამმაგი ფასი და გატეხილი სისტემის
+   შთაბეჭდილება.
+   ========================================================================== */
+
+console.log("--- მაღაზიის სახელი ---");
+
+const SHOPS = [
+  // [სრული სახელი, რა უნდა დარჩეს]
+  ["Baby Shop", "Baby Shop"],
+  ["პატარა სამყარო", "პატარა სამყარო"],
+  // ჭრა სიტყვის ნაპრალზე და არა შუაგულში
+  ["ნანუკას სათამაშოები", "ნანუკას"],
+  ["ბავშვთა სამოსი და აქსესუარები", "ბავშვთა სამოსი"],
+  // ერთსიტყვიანი გრძელი სახელი ნაპრალს ვერ პოულობს, მაშინ უბრალოდ ჭრა
+  ["სუპერსათამაშოებისსამყარო", "სუპერსათამაშოები"],
+  // ჰარები ნორმალიზდება, თორემ ჭრა ცარიელ სიტყვაზე მოხვდებოდა
+  ["  ორი   ჰარა  ", "ორი ჰარა"],
+  ["", ""],
+];
+
+for (const [full, expected] of SHOPS) {
+  const actual = shortName(full, SHOP_LIMIT);
+  check(
+    `„${full}" → „${expected}"${actual === expected ? "" : `, მოვიდა „${actual}"`}`,
+    actual === expected
+  );
+  check(`„${expected}" ჭერში ჯდება`, actual.length <= SHOP_LIMIT);
+}
+
+/* ორი მაღაზია, ერთი შეკვეთა: ტექსტები არ უნდა ემთხვეოდეს, თორემ მთელ ამ
+   ცვლილებას აზრი არ ჰქონდა. */
+const shipA = smsText({ event: "order_shipped", orderId: "rQ6O7Crp", shop: "Baby Shop" });
+const shipB = smsText({ event: "order_shipped", orderId: "rQ6O7Crp", shop: "პატარა სამყარო" });
+check(`ორი მაღაზია ორ სხვადასხვა ტექსტს იძლევა`, shipA !== shipB);
+check(`ორივე შეკვეთის ნომერს ინარჩუნებს`, shipA.includes("rQ6O7Crp") && shipB.includes("rQ6O7Crp"));
+console.log(`  ${String(shipA.length).padStart(2)} სიმბოლო: ${shipA}`);
+console.log(`  ${String(shipB.length).padStart(2)} სიმბოლო: ${shipB}`);
+
+/* სახელის გარეშე ძველი ფორმა რჩება: წაშლილი ვენდორის დოკუმენტი
+   შეტყობინებას არ უნდა კარგავდეს. */
+for (const missing of [undefined, "", "   "]) {
+  const text = smsText({ event: "order_shipped", orderId: "rQ6O7Crp", shop: missing });
+  check(
+    `სახელის გარეშე ძველ ფორმაზე ბრუნდება (${JSON.stringify(missing)})`,
+    text === "შეკვეთა #rQ6O7Crp გამოგზავნილია და გზაშია. all4kids.ge"
+  );
+}
+
+/* ბრუნვის დაბოლოება განზრახ არ არის: „-მა" ხმოვანზე დაბოლოებულ ქართულ
+   სახელს ამტვრევს და ლათინურზე საერთოდ უცხოა. */
+check(`ბრუნვის დაბოლოებას არ იყენებს`, !shipB.includes("-მა "));
+
+/* ==========================================================================
+   2c. ჯავშანი
+
+   ერთადერთი SMS, რომელსაც გადახდა წინ არ უძღვის, ანუ ერთადერთი, რომლის
+   გამოძახებაც უფასოა. ჭერი `bookings.ts`-შია და აქედან არ ჩანს, ტექსტი კი
+   აქ იზომება.
+   ========================================================================== */
+
+console.log("--- ჯავშანი ---");
+
+const booking = (extra) =>
+  smsText({ event: "booking_created", contact: "555123456", ...extra });
+
+const withService = booking({ service: "საბავშვო ფოტოსესია" });
+const noService = booking({});
+
+/* მშობლის ნომერი ტექსტში დგას და არა ჯავშნის კოდი: შემსრულებლის შემდეგი
+   ქმედება დარეკვაა და ის პირდაპირ SMS-იდან უნდა შეეძლოს. */
+check(`ნომერი ტექსტშია`, withService.includes("555123456"));
+check(`სერვისის სახელი ტექსტშია`, withService.includes("საბავშვო"));
+check(`სერვისის გარეშეც მუშაობს`, noService.includes("555123456"));
+check(`ორივე ფორმა ჭერშია`, smsUnits(withService) <= SMS_LIMIT && smsUnits(noService) <= SMS_LIMIT);
+console.log(`  ${String(withService.length).padStart(2)} სიმბოლო: ${withService}`);
+console.log(`  ${String(noService.length).padStart(2)} სიმბოლო: ${noService}`);
+
+/* გრძელი სერვისის სახელი იჭრება ისევე, როგორც მაღაზიისა */
+const longService = booking({ service: "დაბადების დღის სრული ორგანიზება ბავშვებისთვის" });
+check(`გრძელი სერვისის სახელი ჭერშია (${smsUnits(longService)})`, smsUnits(longService) <= SMS_LIMIT);
+check(
+  `სერვისი ${SERVICE_LIMIT} სიმბოლოზე იჭრება`,
+  shortName("დაბადების დღის სრული ორგანიზება", SERVICE_LIMIT).length <= SERVICE_LIMIT
+);
+
+/* ნომრის გარეშე ტექსტი აზრს კარგავს: შემსრულებელს დასარეკი აღარაფერი
+   რჩება, ანუ ფასიანი შეტყობინება არაფერს ეუბნება. */
+for (const missing of [undefined, "", "   "]) {
+  check(
+    `ნომრის გარეშე null (${JSON.stringify(missing)})`,
+    booking({ contact: missing }) === null
+  );
+}
+
+/* ჯავშანს შეკვეთის ნომერი არ სჭირდება და მისი არქონა მას არ უნდა ხშობდეს:
+   სწორედ ეს იყო ის ხაფანგი, რომლის გამოც `orderTag`-ის შემოწმება ამ
+   მოვლენის შემდეგ გადავიდა. */
+check(`შეკვეთის ნომრის გარეშეც გადის`, booking({ orderId: undefined }) !== null);
 
 /* ==========================================================================
    3. გადაწყვეტილება
@@ -341,4 +474,12 @@ if (process.argv[2] === "live") {
 }
 
 console.log(`\nჯამი: ${passed} გავიდა, ${failed} ჩავარდა`);
-process.exit(failed === 0 ? 0 : 1);
+
+/* `process.exitCode` და არა `process.exit()`, და ეს პირველივე ცოცხალმა
+   გაშვებამ გვასწავლა. Windows-ზე `fetch`-ის შემდეგ იძულებითი გასვლა libuv-ს
+   ჩაშლის (`Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`) და
+   პროცესი 127-ით ბრუნდება მაშინაც, როცა 91 შემოწმებიდან ერთიც არ ჩავარდა.
+   ანუ სკრიპტს არ შეეძლო „საქმე ჩავარდა"-სა და „ჩემი ხელსაწყო ჩავარდა"-ს
+   გარჩევა, რაც ამ პროექტში ცალკე დაწერილი გაკვეთილია. ასე Node თავად
+   ხურავს სოკეტს და კოდიც მართალია. */
+process.exitCode = failed === 0 ? 0 : 1;

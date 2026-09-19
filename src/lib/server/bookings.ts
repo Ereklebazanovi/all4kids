@@ -4,7 +4,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { contactLinks } from "@/lib/contact-links";
-import { monthKey } from "@/lib/format";
+import { dayKey, monthKey } from "@/lib/format";
 import { notify } from "@/lib/server/notify";
 import type { BookingRequest, BookingStatus, Service, Vendor } from "@/types";
 
@@ -23,6 +23,45 @@ export class BookingError extends Error {}
 
 /** კომენტარის ჭერი: ვენდორი მას სიაში კითხულობს */
 const MAX_NOTE = 500;
+
+/* ==========================================================================
+   ორი ჭერი და ორი სხვადასხვა საფრთხე.
+
+   ჯავშანი ერთადერთი SMS-ის ღირსი მოვლენაა, რომელსაც გადახდა წინ არ უძღვის.
+   შეკვეთაზე ბოტს ბარათით 150 ლარის გადახდა მოუწევს, ჯავშანი კი უფასოა, ანუ
+   აქ ონკანი პრინციპში ღიაა.
+
+   **პირველი ჭერი ვენდორზე დგას და არა მომთხოვნზე, და ეს არსებითია.**
+   ანონიმური სესია ამ საიტზე ჩართულია და სწორად (`startGuestSession`,
+   სტუმრად ყიდვა მასზე დგას), ანუ ანგარიში უფასოა: ბოტი ქმნის ანგარიშს,
+   ტოვებს ჯავშანს, აგდებს და თავიდან იწყებს. მომთხოვნზე დადებული ლიმიტი მას
+   ერთხელაც არ შეეხება. ჭერი იმაზე უნდა იდგეს, რასაც ვიცავთ: შემსრულებლის
+   ტელეფონზე.
+
+   **მეორე ჭერი მომთხოვნზეა და ის ბოტს არ იჭერს, პატიოსან შეცდომას იჭერს:**
+   ორმაგ დაწკაპუნებას და იმავე ფორმის ხელახლა გაგზავნას. ათი იმიტომ, რომ
+   დაბადების დღის დაგეგმვისას მშობელი ერთ საღამოს ანიმატორს, ფოტოგრაფსა და
+   ტორტს ეძებს: სამი მცირეა.
+
+   რატომ არ არის საკმარისი მხოლოდ `SMS_DAILY_CAP`: ის მთელ ბალანსს იცავს და
+   არა ამ არხს. სანამ ის ჩაირთვება, დღის ბიუჯეტი უკვე დახარჯულია და
+   ნამდვილი შეკვეთის SMS `capped`-ად წავა. ანუ გლობალური ჭერი დაცვას
+   შეკვეთის ხარჯზე ყიდულობს.
+   ========================================================================== */
+
+/** რამდენ ჯავშანს ტოვებს ერთი ანგარიში დღეში */
+export const DAILY_BOOKINGS = 10;
+
+/** რამდენ ჯავშნის SMS-ს იღებს ერთი შემსრულებელი დღეში */
+export const DAILY_BOOKING_SMS = 10;
+
+/** ვინ რამდენი ჯავშანი დატოვა დღეს. სერვერისაა, წესებში დახურული */
+const LIMITS = "bookingLimits";
+
+/** ვის რამდენი ჯავშნის SMS მივიდა დღეს. სერვერისაა, წესებში დახურული */
+const SMS_QUOTA = "bookingSmsQuota";
+
+export class BookingLimitError extends BookingError {}
 
 export interface BookingInput {
   serviceId: string;
@@ -47,6 +86,11 @@ export async function createBooking(
   if (service.status !== "approved") {
     throw new BookingError("ეს სერვისი ამჟამად ხელმისაწვდომი არ არის");
   }
+
+  /* ჯერ ჭერი, მერე ჩაწერა. პირიქით რომ იყოს, პარალელური მოთხოვნები
+     ერთდროულად წაიკითხავდნენ ერთსა და იმავე ძველ რიცხვს და ჭერს გვერდს
+     აუვლიდნენ, რაც სწორედ ის შემთხვევაა, რომლისთვისაც ის არსებობს. */
+  const smsAllowed = await chargeBookingLimits(customerUid, service.vendorId);
 
   const now = Date.now();
   const ref = adminDb.collection(COLLECTIONS.bookingRequests).doc();
@@ -91,6 +135,21 @@ export async function createBooking(
       body: `„${service.name}": ${input.customerName}, ${input.customerPhone}`,
       href: "/vendor/bookings",
       ...(booking.note ? { lines: [`კომენტარი: ${booking.note}`] } : {}),
+      /* ნომერი იმავე წაკითხვიდან, რომელიც მრიცხველისთვის ისედაც გაკეთდა.
+         `notify()` მას თავადაც იპოვიდა, ოღონდ მეორე წაკითხვის ფასად. */
+      ...(vendor?.contacts?.phone ? { phone: vendor.contacts.phone } : {}),
+      /* ჭერის ზემოთ SMS ჩერდება და ჯავშანი არა: ზარი, ფოსტა და push
+         ისევ მიდის, ანუ მეთერთმეტე მოთხოვნა არ იკარგება, უბრალოდ
+         ტელეფონს აღარ არხევს. */
+      ...(smsAllowed
+        ? {
+            sms: {
+              event: "booking_created" as const,
+              contact: input.customerPhone,
+              service: service.name,
+            },
+          }
+        : {}),
     },
     /* მშობელს დასტური (დანართი 2.2). ჯავშანი გადახდა არ არის, ანუ საიტზე
        მას კვალი თითქმის არ რჩება: შემდეგი ნაბიჯი ვენდორის ზარია და ის
@@ -111,6 +170,69 @@ export async function createBooking(
   ]);
 
   return ref.id;
+}
+
+/**
+ * ორივე ჭერი ერთ ტრანზაქციაში.
+ *
+ * ერთი და არა ორი: ისინი ერთსა და იმავე მოვლენას ზომავენ ორი მხრიდან და
+ * ცალკე ტრანზაქციები იმას ნიშნავდა, რომ მეორის ჩავარდნისას პირველი უკვე
+ * დახარჯულია. ორი წაკითხვა და ორი ჩაწერა ჯავშანზე, რომელიც დღეში ერთეულებია.
+ *
+ * დღე დოკუმენტში ველად წერია და არა მის სახელში, ზუსტად როგორც
+ * `contactViews`-ში: ასე კოლექცია ერთ დოკუმენტზე რჩება თითო ანგარიშზე და
+ * ძველი დღეები არ გროვდება. სხვა დღე ცარიელ ფურცელს ნიშნავს, ანუ განულება
+ * არავის მოეთხოვება. სარტყელი თბილისისაა (`dayKey`), თორემ ქართული
+ * შუაღამის შემდეგ დატოვებული ჯავშანი გუშინდელ ჭერს ჭამდა.
+ *
+ * ჩავარდნისას მომთხოვნის ჭერი უშვებს და SMS ჩერდება: მრიცხველის
+ * მიუწვდომლობა ჯავშნის უარყოფის საფუძველი არ არის (მშობელი უდანაშაულოა),
+ * ფასიანი შეტყობინების გაშვების საფუძველი კი მით უმეტეს არა.
+ *
+ * @returns გადის თუ არა SMS ამ ჯავშანზე
+ */
+async function chargeBookingLimits(
+  customerUid: string,
+  vendorId: string
+): Promise<boolean> {
+  const today = dayKey();
+  const mine = adminDb.collection(LIMITS).doc(customerUid);
+  const theirs = adminDb.collection(SMS_QUOTA).doc(vendorId);
+
+  try {
+    return await adminDb.runTransaction(async (tx) => {
+      const [mineSnap, theirsSnap] = await tx.getAll(mine, theirs);
+
+      const made = countToday(mineSnap, today);
+      if (made >= DAILY_BOOKINGS) {
+        throw new BookingLimitError(
+          `დღეში ${DAILY_BOOKINGS} ჯავშნის დატოვება შეიძლება. ლიმიტი შუაღამისას განახლდება.`
+        );
+      }
+      tx.set(mine, { day: today, count: made + 1, updatedAt: Date.now() });
+
+      const sent = countToday(theirsSnap, today);
+      // ჭერს მიღწეული შემსრულებელი ჯავშანს იღებს, SMS-ს კი აღარ
+      if (sent >= DAILY_BOOKING_SMS) return false;
+
+      tx.set(theirs, { day: today, count: sent + 1, updatedAt: Date.now() });
+      return true;
+    });
+  } catch (error) {
+    if (error instanceof BookingLimitError) throw error;
+    console.error("chargeBookingLimits failed", error);
+    return false;
+  }
+}
+
+/** დღევანდელი რიცხვი, სხვა დღეზე ნული */
+function countToday(
+  snap: FirebaseFirestore.DocumentSnapshot,
+  today: string
+): number {
+  if (!snap.exists) return 0;
+  const data = snap.data() as { day?: string; count?: number };
+  return data.day === today ? Number(data.count ?? 0) : 0;
 }
 
 /**

@@ -372,6 +372,12 @@ async function sweep(title) {
   const users = await taggedDocs("users", "displayName");
   for (const doc of users) {
     await deleteSubcollection(doc.ref, "notifications");
+    /* ჯავშნის ორივე მრიცხველიც წაიშალოს, იმავე მიზეზით, რის გამოც დაფის
+       სასუფთავებელი `contactViews`-ს შლის: ჩავარდნილი გაშვება ბაზაში
+       დატოვებდა დოკუმენტს, რომელსაც პატრონი აღარ ჰყავს. ისინი uid-ით
+       იძებნება და არა `[e2e]` ნიშნით, ანუ ტეგიანი ძებნა მათ ვერ იპოვის. */
+    await db.collection("bookingLimits").doc(doc.id).delete().catch(() => {});
+    await db.collection("bookingSmsQuota").doc(doc.id).delete().catch(() => {});
     await doc.ref.delete();
   }
 

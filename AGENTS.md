@@ -264,10 +264,11 @@ inside the catalog once a parent is selected.
 - **SMS is the one channel that costs money, so it is the one channel with a
   subset, a ceiling, and an off switch.** A Georgian message is Unicode, which
   means one SMS is 70 UTF-16 units, not 160, and the 71st character silently
-  buys a second message. So three events carry it and nothing else: the buyer's
-  order receipt, the vendor's new order, and the buyer's shipment. The texts
-  live in `src/lib/sms/events.mjs`; an entry without an `sms` field sends
-  nothing, which is the default every other event gets. `SMS_MODE` is `off`
+  buys a second message. So four events carry it and nothing else: the buyer's
+  order receipt, the vendor's new order, the buyer's shipment, and the service
+  vendor's new booking. The texts live in `src/lib/sms/events.mjs`; an entry
+  without an `sms` field sends nothing, which is the default every other event
+  gets. `SMS_MODE` is `off`
   unless it spells `dry` or `live`, because on a paid channel the default state
   is silence, and `SMS_ALLOWLIST` is what keeps e2e runs (which create real
   orders with a real-looking `555000000`) from texting a stranger: a number
@@ -275,6 +276,46 @@ inside the catalog once a parent is selected.
   is counted in `smsUsage/{day}` inside a transaction, on Tbilisi time, and it
   is charged before the send rather than after: a ceiling that protects a
   balance from a runaway loop has to be slightly strict, not slightly lenient.
+  The allowlist is a manual guard, not a barrier in the code, so the rule that
+  governs it is worth stating plainly: **it may be emptied only once
+  `PAYMENT_TEST_MODE` is `false`.** Until the real bank is wired, the mock page
+  at `/checkout/pay/[id]` confirms a payment with no card, so "a real payment
+  gates the buyer's SMS" is not yet true, and the allowlist is the only thing
+  standing between a loop of test orders and a stranger's phone.
+- **A paid message must be sent once per thing that happened, not once per
+  time the row changed.** Two holes had to be closed before the channel could
+  be trusted, and both are about counting. A cart splits across shops
+  (`subOrders`), each parcel ships on its own, so one order produces one
+  shipment SMS *per shop*: without the shop name those messages were
+  byte-for-byte identical and carried the same order number, which reads as a
+  broken system and costs three times. The name goes through `shopTag()`,
+  truncated at a word boundary to 16 characters so the total cannot reach 71,
+  and it is joined with a colon rather than a case ending, because `-მა`
+  mangles a Georgian name ending in a vowel (`პატარა სამყარო-მა`) and means
+  nothing after a Latin one. And `asAdmin` deliberately bypasses the one-step
+  transition rule, so an admin correcting a mistake could walk delivered →
+  shipped → delivered and re-send the same SMS each time; `shippedAt` is
+  written once, exactly like `deliveredAt` beside it, and gates **only** the
+  SMS. The in-app notification, the email and the push still fire on every
+  status change, because they are free and they are the status history.
+- **A booking is the one paid message with no payment in front of it, so its
+  ceiling sits on the vendor's phone, not on the requester.** Every other SMS
+  is gated by a card: a bot would have to pay 150 GEL to make one fire. A
+  booking costs nothing to trigger, and anonymous sign-in is deliberately
+  enabled here (`startGuestSession`, guest checkout depends on it), so an
+  account is free too: a per-requester limit is defeated by making a new
+  account for every request. `DAILY_BOOKING_SMS` therefore caps how many
+  booking texts **one vendor** receives in a day, counted in
+  `bookingSmsQuota/{vendorId}`, and past it the booking still arrives by
+  in-app, email and push. `DAILY_BOOKINGS` in `bookingLimits/{uid}` sits
+  beside it and catches the honest case instead: a double-clicked submit, a
+  resent form. Do not mistake the second for protection. `SMS_DAILY_CAP` is
+  not a substitute for either, because it buys safety with the orders: by the
+  time the global cap trips, the day's budget is gone and a real order's SMS
+  comes back `capped`. Both counters are charged in one transaction before the
+  booking is written, and both are rejected in `firestore.rules` for the same
+  reason `contactViews` is: a client-writable ceiling is one `delete` away
+  from not existing.
 - **Whether an SMS goes out is decided in plain `.mjs`, not in the server
   module.** `src/lib/sms/wire.mjs` holds the number format, the sender rule,
   the length rule and `plan()`, which answers off / blocked / rehearsed / dry /
@@ -532,14 +573,26 @@ background, because measuring only contrast always scores the palest option
 highest.
 
 `node sms-check.mjs` guards the SMS channel and needs neither a server nor a
-build: it runs the real number normaliser, measures all three message texts in
+build: it runs the real number normaliser, measures all four message texts in
 UTF-16 units against the 70 unit ceiling, and drives the real `plan()` through
 every mode, the allowlist, the sender rule and the daily cap parser. Run it
 after touching a text or a gate, since a build type-checks a template literal
 but cannot see that one added word doubled the price of every order
-confirmation. A real send is possible and never automatic:
-`node --env-file=.env.local sms-check.mjs live 555123456` spends real money on
-one real phone.
+confirmation. It also measures the worst case rather than a typical one: the
+shop name is fed at exactly `SHOP_LIMIT` in the widest glyphs available, so the
+70 unit headroom it reports is real and not lucky. A real send is possible and
+never automatic: `node --env-file=.env.local sms-check.mjs live 555123456`
+spends real money on one real phone.
+
+Two things about that live send are worth knowing before it is used again.
+Windows Node aborts with a libuv assertion when `process.exit()` runs after a
+`fetch`, so the script sets `process.exitCode` instead; without that it
+returned 127 with every assertion passing, which is the exact failure mode this
+project keeps warning about. And the same trap has a second form: `npm run dev`
+survives the shell that started it, so a stale server on port 3000 will happily
+answer an e2e run against yesterday's code. Kill it by process, not by closing
+the terminal:
+`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*next*dev*' }`.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
 never catch it. `pwa-check.mjs`, `push-check.mjs`, `blog-editor-check.mjs`,

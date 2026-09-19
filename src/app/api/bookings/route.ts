@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getUidFromRequest } from "@/lib/server/auth";
-import { BookingError, createBooking } from "@/lib/server/bookings";
+import {
+  BookingError,
+  BookingLimitError,
+  createBooking,
+} from "@/lib/server/bookings";
 import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
 
 /**
@@ -51,6 +55,12 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ ok: true, id });
   } catch (error) {
+    /* ჭერი ცალკე სტატუსით: 400 „შენ არასწორად შეავსე"-ს ნიშნავს, აქ კი
+       ფორმა სწორია და მხოლოდ რაოდენობაა ბევრი. ტექსტი ორივე შემთხვევაში
+       ერთნაირად ჩანს ფორმაში, სტატუსი კი ჟურნალში მიზეზს არჩევს. */
+    if (error instanceof BookingLimitError) {
+      return NextResponse.json({ error: error.message }, { status: 429 });
+    }
     if (error instanceof BookingError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

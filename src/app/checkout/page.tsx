@@ -10,6 +10,7 @@ import { getDeliveryQuote, type DeliveryQuote } from "@/services/delivery";
 import { startGuestSession } from "@/services/auth";
 import { useAuth } from "@/context/AuthContext";
 import CityPicker from "@/components/CityPicker";
+import ReturnNote from "@/components/ReturnNote";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, Field, Input, Textarea } from "@/components/ui/Field";
 import PhoneInput from "@/components/ui/PhoneInput";
@@ -387,6 +388,12 @@ export default function CheckoutPage() {
               : "ვადასტურებ, რომ ზემოთ მითითებული მაღაზიისგან ვყიდულობ."}
           </Checkbox>
 
+          {/* დაბრუნება თანხმობის მონიშვნის ქვეშ და არა მასში: მონიშვნა
+              უკვე სამ ბმულს ითვლის და მეოთხე მას ტექსტის კედლად აქცევდა.
+              ეს კი ცალკე ფაქტია, რომლის წაკითხვაც შეიძლება ისე, რომ
+              არაფერს დაეთანხმო. */}
+          <ReturnNote />
+
           {error && <Notice>{error}</Notice>}
 
           {/* ღილაკი მონიშვნის გარეშეც აქტიურია: გამორთული ღილაკი მიზეზს არ
@@ -395,9 +402,33 @@ export default function CheckoutPage() {
           <Button type="submit" size="lg" disabled={submitting || blocked}>
             {submitting ? "მუშავდება" : "გადახდაზე გადასვლა"}
           </Button>
+
+          {/* ბარათის ნიშნები ფორმაში გადმოვიდა, ღილაკის ქვეშ. ადრე ისინი
+              მარჯვენა სვეტში იდგნენ, რაც დესკტოპზე მუშაობდა და ტელეფონზე
+              პირიქით: იქ ბადე ერთსვეტიანია, ანუ ისინი ღილაკიდან მთელი
+              ფორმით შორს ხვდებოდნენ. კომენტარი, რომლითაც ისინი აქ
+              მოხვდნენ, სწორედ ამას ამბობს: „ვის ვაძლევ ბარათის ნომერს"
+              ბოლო კითხვაა გადახდამდე, ანუ მან ღილაკის გვერდით უნდა
+              იდგეს და არა ერთი ეკრანით ქვემოთ. */}
+          <PaymentMethods align="start" />
         </form>
 
-        <div className="flex h-fit flex-col gap-4 md:sticky md:top-24">
+        {/* ტელეფონზე ჯამი ფორმის **ზემოთ** ადის და დესკტოპზე მარჯვენა
+            სვეტში რჩება.
+
+            მიზეზი განლაგებაა. `md`-ზე ქვემოთ ბადე ერთსვეტიანი ხდება და
+            DOM-ის რიგი ეკრანის რიგი ხდება, ანუ ფორმის შემდეგ მდგარი
+            ბარათი გადახდის ღილაკის **ქვემოთ** ხვდებოდა. შედეგად
+            ტელეფონზე მყიდველი checkout-ს მხოლოდ ცარიელ ველებად ხედავდა:
+            რა იყიდა, რამდენი ამანათია, რა ჯდება მიტანა და სულ რამდენია,
+            ყველაფერი ღილაკს მიღმა რჩებოდა. იმავე ეკრანის კომენტარი
+            („ვისგან ყიდულობთ" ბლოკი) ამ ხაფანგს უკვე ამჩნევდა, მაგრამ
+            მაშინ მხოლოდ ერთი ბლოკი გადმოვიდა, თანხიანი ბარათი კი დარჩა.
+
+            `order-first` და არა DOM-ში ადგილის შეცვლა: მარჯვენა სვეტმა
+            ბადეში მეორე უნდა დარჩეს, თორემ დესკტოპზე ფართო სვეტში
+            მოხვდება. */}
+        <div className="order-first flex h-fit flex-col gap-4 md:order-0 md:sticky md:top-24">
         <Card as="section" className="flex flex-col gap-3 p-5">
           <h2 className="font-display text-base font-semibold text-gray-900">
             თქვენი შეკვეთა
@@ -482,10 +513,6 @@ export default function CheckoutPage() {
             </span>
           </div>
         </Card>
-
-        {/* ბარათის ნიშნები სწორედ აქ და არა მხოლოდ ფუტერში: გადახდის
-            ღილაკამდე ბოლო კითხვა „ვის ვაძლევ ბარათის ნომერს" არის. */}
-        <PaymentMethods />
         </div>
       </div>
     </Container>

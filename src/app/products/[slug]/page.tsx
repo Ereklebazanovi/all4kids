@@ -15,6 +15,7 @@ import {
 import CloudImage from "@/components/CloudImage";
 import JsonLd from "@/components/JsonLd";
 import AddToCartButton from "@/components/AddToCartButton";
+import ReturnNote from "@/components/ReturnNote";
 import RecentlyViewed from "@/components/RecentlyViewed";
 import RelatedProducts from "@/components/catalog/RelatedProducts";
 import ReviewList from "@/components/reviews/ReviewList";
@@ -31,6 +32,8 @@ import { getReviews } from "@/lib/server/reviews";
 import { Container } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
 import { photoTintFor } from "@/lib/photo-tint";
+import { AGE_GROUPS, genderLabel } from "@/lib/taxonomy";
+import { ageTint } from "@/lib/age-tints";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -70,6 +73,37 @@ export default async function ProductPage({ params }: Props) {
   ]);
   const hasSale = product.salePrice != null;
   const inStock = product.stock > 0;
+
+  /* ასაკი და სქესი. ორივე ბაზაში დიდი ხანია წერია და ბარათზეც ჩანს,
+     ამ გვერდზე კი არასდროს დახატულა, ანუ ყიდვის გადაწყვეტილების წერტილში
+     მშობელს ზუსტად ის ფაქტი აკლდა, რომლითაც კატალოგში ფილტრავდა.
+
+     ეს უბრალო გამოტოვება არ ყოფილა, ორი გადაწყვეტილება ერთმანეთს
+     დაემთხვა. `ProductCard` ასაკის ჩიპს განზრახ მალავს, როცა ასაკის
+     ფილტრი ჩართულია (ფილტრისგან განსხვავებული რიცხვი ბარათზე გატეხილ
+     ფილტრად იკითხება), ანუ მშობელი, რომელმაც „3-6 წელი" აირჩია, ასაკს
+     ვერსად ხედავდა: ბარათზე დამალული იყო, გვერდზე კი არ არსებობდა.
+     ბარათის ქცევა უცვლელი რჩება, რადგან მისი მიზეზი ისევ ძალაშია.
+     პასუხი იქ უნდა იდგეს, სადაც კითხვაა, ანუ აქ.
+
+     ჩიპები ცალ-ცალკეა და არა ერთ მონაკვეთად შეკრული („1-6 წელი"),
+     როგორც ბარათზე. ბადეში მონაკვეთი სწორია, რადგან იქ ერთ სტრიქონს
+     ვიწრო ბარათი აქვს. აქ კი ჩიპი იმავე ექვსეულიდანაა, საიდანაც მთავარი
+     გვერდის ასაკის ფილტრი, ტონიც იგივე აქვს (`age-tints.ts`), ანუ ვინც
+     ვარდისფერ „3-6"-ს დააჭირა, ზუსტად იმავე ვარდისფერ „3-6"-ს ხედავს
+     ფასის გვერდით. სწორედ ამისთვის არსებობს ეს ფერები.
+
+     რიგი `AGE_GROUPS`-იდან მოდის და არა დოკუმენტიდან: Firestore-ში მასივი
+     იმ რიგითაა ჩაწერილი, რა რიგითაც ვენდორმა მონიშნა. */
+  const ages = AGE_GROUPS.filter((group) =>
+    product.ageGroups?.includes(group.value)
+  );
+  /* „უნისექსი" განზრახ არ იწერება: ის პასუხია კითხვაზე, რომელიც არავის
+     დაუსვამს, და მხოლოდ ხმაურია იმ სტრიქონში, სადაც ასაკი დგას. */
+  const genderText =
+    product.gender && product.gender !== "unisex"
+      ? genderLabel(product.gender)
+      : null;
 
   /* მიტანის პირობები ყიდვის გადაწყვეტილების ნაწილია და არა წვრილმანი
      ფუტერში: მაღაზია, რომელსაც რეგიონებში არაფერი მიაქვს, ამას აქ უნდა
@@ -256,6 +290,32 @@ export default async function ProductPage({ params }: Props) {
               )}
             </p>
 
+            {/* ასაკი ფასსა და კალათის ღილაკს შორის დგას და არა აღწერაში:
+                სწორედ აქ იღებს მშობელი გადაწყვეტილებას და სწორედ ეს
+                კითხვა („ჩემი ბავშვისთვისაა თუ არა") მიჰყავს მას აღწერამდე,
+                კომენტარებამდე და უკან კატალოგში. */}
+            {(ages.length > 0 || genderText) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {ages.map((group) => (
+                  <span
+                    key={group.value}
+                    className={`tnum rounded-full px-3 py-1 text-sm font-semibold text-gray-900 ring-1 ${ageTint(
+                      group.value
+                    )}`}
+                  >
+                    {group.label}
+                  </span>
+                ))}
+                {/* სქესი ნეიტრალურია: ასაკი აქ მთავარი ფაქტია და ორი
+                    ფერადი ჩიპი ერთმანეთს ასუსტებს. */}
+                {genderText && (
+                  <span className="rounded-full px-3 py-1 text-sm font-medium text-gray-700 ring-1 ring-gray-200">
+                    {genderText}
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* კომერციული გარანტია. კანონისმიერი უფლებები ამის გარეშეც
                 მოქმედებს, ამიტომ ეს ხაზი დაპირებაა და არა შეზღუდვა. */}
             {product.warrantyMonths != null && (
@@ -331,6 +391,13 @@ export default async function ProductPage({ params }: Props) {
               )}
             </div>
           )}
+
+          {/* დაბრუნება მიტანის ბლოკის ქვეშ: ორივე ერთსა და იმავე კითხვას
+              ეკუთვნის, „რა მოხდება ყიდვის შემდეგ", და ორივე ღილაკამდე
+              უნდა იდგეს. ფასი გადაეცემა, რადგან 30 ლარამდე ნივთზე
+              უპირობო დაბრუნება არ მოქმედებს და საერთო ფრაზა სწორედ იაფ
+              ნივთზე იქნებოდა სიცრუე. */}
+          <ReturnNote price={product.salePrice ?? product.price} />
 
           {product.description && (
             <div className="flex flex-col gap-2 border-t border-gray-200 pt-6">

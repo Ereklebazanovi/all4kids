@@ -31,9 +31,21 @@ const methods: Method[] = [
   },
 ];
 
-export default function PaymentMethods() {
+/**
+ * `align` მხოლოდ იმიტომ არსებობს, რომ ეს ბლოკი ორ სხვადასხვა სიგანეში
+ * დგას. ფუტერში და ვიწრო სვეტში ის მარჯვენა კიდეს ეკვრის, checkout-ის
+ * ფორმაში კი გადახდის ღილაკის ქვეშ დგას, სადაც მარჯვნივ გადაწეული
+ * ნიშნები ღილაკს მოწყვეტილი ჩანს.
+ */
+export default function PaymentMethods({
+  align = "end",
+}: {
+  align?: "start" | "end";
+}) {
   return (
-    <div className="flex flex-col gap-2 sm:items-end">
+    <div
+      className={`flex flex-col gap-2 ${align === "end" ? "sm:items-end" : ""}`}
+    >
       <ul
         aria-label="გადახდის მეთოდები"
         className="flex flex-wrap items-center gap-2"

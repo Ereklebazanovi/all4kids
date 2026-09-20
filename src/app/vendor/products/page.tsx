@@ -9,6 +9,7 @@ import { deleteProduct, getVendorProducts, setStock } from "@/services/products"
 import { PanelHeading } from "@/components/panel/PanelShell";
 import ReadinessGate from "@/components/vendor/ReadinessGate";
 import { Button, ButtonLink } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import {
   Badge,
   Card,
@@ -40,6 +41,8 @@ export default function VendorProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /* რომელი პროდუქტი ელოდება წაშლის დადასტურებას */
+  const [deleting, setDeleting] = useState<Product | null>(null);
   /* დრო ერთხელ იზომება და მერე არ იცვლება: რენდერისას `Date.now()`-ის
      კითხვა ნიშნავს, რომ ერთი და იგივე მონაცემი ორ რენდერზე ორ სხვადასხვა
      პასუხს იძლევა. */
@@ -56,9 +59,16 @@ export default function VendorProductsPage() {
   }, [firebaseUser]);
 
   async function handleDelete(product: Product) {
-    if (!confirm(`წაიშალოს „${product.name}"?`)) return;
-    await deleteProduct(product.id);
-    setProducts((previous) => previous.filter((item) => item.id !== product.id));
+    setBusyId(product.id);
+    try {
+      await deleteProduct(product.id);
+      setProducts((previous) =>
+        previous.filter((item) => item.id !== product.id)
+      );
+      setDeleting(null);
+    } finally {
+      setBusyId(null);
+    }
   }
 
   /* მარაგის შეცვლა ერთი დაჭერით, გვერდის გადატვირთვის გარეშე.
@@ -255,7 +265,7 @@ export default function VendorProductsPage() {
                     <Pencil size={16} />
                   </Link>
                   <button
-                    onClick={() => handleDelete(product)}
+                    onClick={() => setDeleting(product)}
                     className="rounded-md p-2 text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600"
                     aria-label={`${product.name} წაშლა`}
                   >
@@ -267,6 +277,29 @@ export default function VendorProductsPage() {
           })}
         </ul>
       )}
+
+      {/* წაშლის დადასტურება.
+
+          ტექსტი ორივე მხარეს ამბობს: რა იკარგება და რა არა. უკვე
+          გაფორმებული შეკვეთები არ იშლება, რადგან `OrderItem` ნივთის
+          სახელს, ფასსა და ფოტოს **საკუთარ ასლად** ინახავს. ეს
+          ვენდორისთვის მთავარი შიშია და პასუხი მას ჯობია იქვე ჰქონდეს,
+          თორემ ის ან საერთოდ ვერ შლის, ან შლის და ღელავს. */}
+      <ConfirmDialog
+        open={deleting !== null}
+        title="პროდუქტის წაშლა"
+        description={
+          deleting
+            ? `„${deleting.name}" კატალოგიდან სამუდამოდ ქრება და აღდგენა შეუძლებელია. უკვე გაფორმებულ შეკვეთებს ეს არ შეეხება: იქ ნივთის სახელი და ფასი ცალკე ინახება. თუ ნივთი დროებით აღარ გყიდიათ, მარაგის ნულზე დაყენება სჯობს.`
+            : undefined
+        }
+        confirmLabel="წაშლა"
+        cancelLabel="დახურვა"
+        tone="danger"
+        busy={busyId === deleting?.id}
+        onConfirm={() => deleting && handleDelete(deleting)}
+        onCancel={() => setDeleting(null)}
+      />
     </>
   );
 }

@@ -9,6 +9,7 @@ import { deleteService, getVendorServices } from "@/services/services";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import ReadinessGate from "@/components/vendor/ReadinessGate";
 import { ButtonLink } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/Surface";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import type { ModerationStatus, Service } from "@/types";
@@ -31,6 +32,9 @@ export default function VendorServicesPage() {
   const { firebaseUser } = useAuth();
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
+  /* რომელი სერვისი ელოდება წაშლის დადასტურებას */
+  const [deleting, setDeleting] = useState<Service | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -40,9 +44,16 @@ export default function VendorServicesPage() {
   }, [firebaseUser]);
 
   async function handleDelete(service: Service) {
-    if (!confirm(`წაიშალოს „${service.name}"?`)) return;
-    await deleteService(service.id);
-    setServices((previous) => previous.filter((item) => item.id !== service.id));
+    setBusy(true);
+    try {
+      await deleteService(service.id);
+      setServices((previous) =>
+        previous.filter((item) => item.id !== service.id)
+      );
+      setDeleting(null);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -137,7 +148,7 @@ export default function VendorServicesPage() {
                     <Pencil size={16} />
                   </Link>
                   <button
-                    onClick={() => handleDelete(service)}
+                    onClick={() => setDeleting(service)}
                     className="rounded-md p-2 text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600"
                     aria-label={`${service.name} წაშლა`}
                   >
@@ -149,6 +160,25 @@ export default function VendorServicesPage() {
           })}
         </ul>
       )}
+
+      {/* სერვისზე გადახდა საიტზე არ ხდება, ანუ შეკვეთის ისტორია მასზე
+          არ ეკიდება. სამაგიეროდ ჯავშნები ეკიდება: მათში სერვისის
+          სახელი ცალკე ინახება, ანუ წაშლის შემდეგაც იკითხება. */}
+      <ConfirmDialog
+        open={deleting !== null}
+        title="სერვისის წაშლა"
+        description={
+          deleting
+            ? `„${deleting.name}" კატალოგიდან სამუდამოდ ქრება და აღდგენა შეუძლებელია. უკვე მიღებულ ჯავშნებს ეს არ შეეხება.`
+            : undefined
+        }
+        confirmLabel="წაშლა"
+        cancelLabel="დახურვა"
+        tone="danger"
+        busy={busy}
+        onConfirm={() => deleting && handleDelete(deleting)}
+        onCancel={() => setDeleting(null)}
+      />
     </>
   );
 }

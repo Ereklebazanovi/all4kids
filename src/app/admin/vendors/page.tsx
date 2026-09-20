@@ -12,6 +12,7 @@ import {
 import { getSettings } from "@/services/settings";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Field";
 import {
   Badge,
@@ -43,6 +44,8 @@ export default function AdminVendorsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  /* რომელი ვენდორი ელოდება მიზეზს: უარყოფა თუ შეჩერება */
+  const [asking, setAsking] = useState<{ vendor: Vendor; action: "reject" | "suspend" } | null>(null);
   /* ნაგულისხმევი პირობები საჭიროა, რომ ველებში მათი მნიშვნელობა ეწეროს
      და ადმინმა დაინახოს, რისგან გადაუხვია. */
   const [settings, setSettings] = useState<PlatformSettings | null>(null);
@@ -62,7 +65,8 @@ export default function AdminVendorsPage() {
 
   async function updateStatus(
     vendor: Vendor,
-    action: "approve" | "reject" | "suspend"
+    action: "approve" | "reject" | "suspend",
+    reason = ""
   ) {
     setBusyId(vendor.id);
     setNotice("");
@@ -73,15 +77,6 @@ export default function AdminVendorsPage() {
         status = "approved";
       } else {
         status = action === "reject" ? "rejected" : "suspended";
-        /* მიზეზი ვენდორს შეტყობინებაში მიდის. არჩევითია, რადგან შეჩერების
-           მიზეზი ყოველთვის სათქმელი არ არის, მაგრამ უარის შემთხვევაში მის
-           გარეშე ვენდორი იმავე განაცხადს ხელახლა გამოგზავნის. */
-        const reason = prompt(
-          action === "reject"
-            ? "რატომ ეთქვა უარი? ვენდორი ამ ტექსტს მიიღებს:"
-            : "რატომ ჩერდება? ვენდორი ამ ტექსტს მიიღებს:"
-        );
-        if (reason === null) return;
 
         /* შეჩერება პროდუქტებსაც და სერვისებსაც მალავს საიტიდან. ადმინმა უნდა
            დაინახოს, რა გაქრა: ეს არ არის მხოლოდ ერთი სტატუსის შეცვლა. */
@@ -236,7 +231,7 @@ export default function AdminVendorsPage() {
                         size="sm"
                         variant="danger"
                         disabled={busy}
-                        onClick={() => updateStatus(vendor, "reject")}
+                        onClick={() => setAsking({ vendor, action: "reject" })}
                       >
                         <X size={14} />
                         უარყოფა
@@ -249,7 +244,7 @@ export default function AdminVendorsPage() {
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      onClick={() => updateStatus(vendor, "suspend")}
+                      onClick={() => setAsking({ vendor, action: "suspend" })}
                     >
                       <Pause size={14} />
                       შეჩერება
@@ -274,6 +269,47 @@ export default function AdminVendorsPage() {
           })}
         </ul>
       )}
+
+      {/* მიზეზი ორივე ნაბიჯზე იკითხება, მაგრამ სავალდებულო მხოლოდ
+          უარყოფაზეა: მის გარეშე ვენდორი იმავე განაცხადს ხელახლა
+          გამოგზავნის. შეჩერების მიზეზი ყოველთვის სათქმელი არ არის. */}
+      <ConfirmDialog
+        open={asking !== null}
+        title={
+          asking?.action === "reject"
+            ? "განაცხადის უარყოფა"
+            : "მაღაზიის შეჩერება"
+        }
+        description={
+          asking
+            ? asking.action === "reject"
+              ? `„${asking.vendor.businessName}" პლატფორმაზე არ დაიშვება. მიზეზს ვენდორი შეტყობინებაში მიიღებს.`
+              : `„${asking.vendor.businessName}" კატალოგიდან ქრება მისი პროდუქტებითა და სერვისებით. ეს შექცევადია: აღდგენისას ყველაფერი ისევ დაბრუნდება.`
+            : undefined
+        }
+        prompt={{
+          label: asking?.action === "reject" ? "უარის მიზეზი" : "შეჩერების მიზეზი",
+          hint:
+            asking?.action === "reject"
+              ? "ამ ტექსტს ვენდორი დაინახავს"
+              : "ამ ტექსტს ვენდორი დაინახავს. არჩევითია.",
+          placeholder:
+            asking?.action === "reject"
+              ? "მაგალითად: საიდენტიფიკაციო კოდი არ დასტურდება"
+              : "მაგალითად: შეკვეთებზე არ პასუხობს",
+          required: asking?.action === "reject",
+        }}
+        confirmLabel={asking?.action === "reject" ? "უარყოფა" : "შეჩერება"}
+        cancelLabel="დახურვა"
+        tone="danger"
+        busy={busyId === asking?.vendor.id}
+        onConfirm={(reason) => {
+          if (!asking) return;
+          updateStatus(asking.vendor, asking.action, reason);
+          setAsking(null);
+        }}
+        onCancel={() => setAsking(null)}
+      />
     </>
   );
 }

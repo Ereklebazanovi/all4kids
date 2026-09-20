@@ -20,6 +20,7 @@ import {
   setBlogPostPublished,
 } from "@/services/blog";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Badge, Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
 import { formatDate } from "@/lib/format";
@@ -30,6 +31,8 @@ export default function AdminBlogPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  /* რომელი სტატია ელოდება წაშლის დადასტურებას */
+  const [deleting, setDeleting] = useState<BlogPost | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -67,14 +70,6 @@ export default function AdminBlogPage() {
   }
 
   async function remove(post: BlogPost) {
-    /* გამოქვეყნებულის წაშლა ცალკე ფრთხილდება: ის Google-ის ინდექსშია და
-       წაშლის შემდეგ ბმული 404-ზე მიდის. დამალვა თითქმის ყოველთვის სწორი
-       პასუხია, ამიტომ ტექსტი მას ცხადად ახსენებს. */
-    const message = post.published
-      ? `„${post.title}" გამოქვეყნებულია. წაშლის შემდეგ მისი ბმული აღარ იმუშავებს. ხშირად დამალვა უფრო სწორია. მაინც წაიშალოს?`
-      : `წაიშალოს „${post.title}"?`;
-    if (!confirm(message)) return;
-
     setError("");
     setBusyId(post.id);
     try {
@@ -239,7 +234,7 @@ export default function AdminBlogPage() {
 
                   <button
                     type="button"
-                    onClick={() => remove(post)}
+                    onClick={() => setDeleting(post)}
                     disabled={busyId === post.id}
                     className="rounded-md p-2 text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600 disabled:opacity-50"
                     aria-label={`${post.title} წაშლა`}
@@ -252,6 +247,27 @@ export default function AdminBlogPage() {
           </ul>
         )}
       </div>
+
+      {/* გამოქვეყნებულის წაშლა ცალკე ფრთხილდება: სტატია Google-ის
+          ინდექსშია და წაშლის შემდეგ ბმული 404-ზე მიდის. დამალვა თითქმის
+          ყოველთვის სწორი პასუხია, ამიტომ ტექსტი მას ცხადად ახსენებს. */}
+      <ConfirmDialog
+        open={deleting !== null}
+        title="სტატიის წაშლა"
+        description={
+          deleting?.published
+            ? `„${deleting.title}" გამოქვეყნებულია. წაშლის შემდეგ მისი ბმული აღარ იმუშავებს და საძიებო სისტემებში 404 დარჩება. ხშირად დამალვა უფრო სწორია: ბმული ცოცხლდება, როცა დააბრუნებთ.`
+            : deleting
+              ? `„${deleting.title}" სამუდამოდ ქრება. მონახაზს აუდიტორია არ ჰყავს, ანუ ბმული არსად არ ტყდება.`
+              : undefined
+        }
+        confirmLabel="წაშლა"
+        cancelLabel="დახურვა"
+        tone="danger"
+        busy={busyId === deleting?.id}
+        onConfirm={() => deleting && remove(deleting)}
+        onCancel={() => setDeleting(null)}
+      />
     </>
   );
 }

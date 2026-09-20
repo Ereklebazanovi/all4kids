@@ -13,6 +13,7 @@ import {
   setCategoryRequestStatus,
 } from "@/services/categories";
 import ImageUploader from "@/components/ImageUploader";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { buildCategoryTree, type CategoryNode } from "@/lib/taxonomy";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
@@ -34,6 +35,13 @@ export default function AdminCategoriesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  /* რომელი კატეგორია ელოდება წაშლის დადასტურებას, შვილებთან ერთად:
+     მშობლის წაშლა მთელ ტოტს შლის და ფანჯარამ ეს უნდა თქვას. */
+  const [deleting, setDeleting] = useState<{
+    node: Category;
+    children: Category[];
+  } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
 
@@ -134,18 +142,23 @@ export default function AdminCategoriesPage() {
       );
       return;
     }
-    if (
-      !confirm(
-        children.length > 0
-          ? `წაიშალოს „${node.name}" და მისი ${children.length} ქვე-კატეგორია?`
-          : `წაიშალოს „${node.name}"?`
-      )
-    ) {
-      return;
-    }
+    /* პროდუქტების შემოწმება ფანჯრამდე და არა მის შემდეგ: ადმინს
+       უშედეგო დადასტურება არ უნდა ვაჭერინოთ. */
     setError("");
-    for (const id of ids) await deleteCategory(id);
-    await load();
+    setDeleting({ node, children });
+  }
+
+  async function confirmDelete(node: Category, children: Category[]) {
+    setDeleteBusy(true);
+    try {
+      for (const id of [node.id, ...children.map((item) => item.id)]) {
+        await deleteCategory(id);
+      }
+      setDeleting(null);
+      await load();
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   async function resolveRequest(
@@ -342,6 +355,29 @@ export default function AdminCategoriesPage() {
           )}
         </section>
       </div>
+
+      {/* კატეგორიის წაშლა პროდუქტების შემოწმების შემდეგ ხდება, ანუ აქ
+          მიმდინარე კატალოგი უკვე დაცულია. რაც რჩება და უნდა ითქვას, ის
+          არის, რომ მშობელთან ერთად მთელი ტოტი მიდის. */}
+      <ConfirmDialog
+        open={deleting !== null}
+        title="კატეგორიის წაშლა"
+        description={
+          deleting
+            ? deleting.children.length > 0
+              ? `„${deleting.node.name}" წაიშლება მისი ${deleting.children.length} ქვე-კატეგორიით. ამ კატეგორიებში პროდუქტი არ არის, ანუ კატალოგს არაფერი აკლდება. აღდგენა შეუძლებელია.`
+              : `„${deleting.node.name}" სამუდამოდ ქრება. ამ კატეგორიაში პროდუქტი არ არის, ანუ კატალოგს არაფერი აკლდება.`
+            : undefined
+        }
+        confirmLabel="წაშლა"
+        cancelLabel="დახურვა"
+        tone="danger"
+        busy={deleteBusy}
+        onConfirm={() =>
+          deleting && confirmDelete(deleting.node, deleting.children)
+        }
+        onCancel={() => setDeleting(null)}
+      />
     </>
   );
 }

@@ -11,6 +11,7 @@ import {
 } from "@/services/admin";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Card, EmptyState, Skeleton } from "@/components/ui/Surface";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import type { Service } from "@/types";
@@ -23,6 +24,8 @@ export default function AdminServiceModerationPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /* რომელი ჩანაწერი ელოდება უარყოფის მიზეზს */
+  const [rejecting, setRejecting] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -55,16 +58,12 @@ export default function AdminServiceModerationPage() {
     }
   }
 
-  async function handleReject(id: string) {
-    const reason = prompt("უარყოფის მიზეზი. ვენდორი ამ ტექსტს დაინახავს:");
-    if (reason === null) return;
+  async function handleReject(id: string, reason: string) {
     setBusyId(id);
     try {
-      await rejectService(
-        id,
-        reason.trim() || "არ აკმაყოფილებს პლატფორმის წესებს"
-      );
+      await rejectService(id, reason);
       setRows((previous) => previous.filter((row) => row.id !== id));
+      setRejecting(null);
     } finally {
       setBusyId(null);
     }
@@ -139,7 +138,9 @@ export default function AdminServiceModerationPage() {
                     size="sm"
                     variant="danger"
                     disabled={busy}
-                    onClick={() => handleReject(service.id)}
+                    onClick={() =>
+                      setRejecting({ id: service.id, name: service.name })
+                    }
                   >
                     <X size={14} />
                     უარყოფა
@@ -150,6 +151,30 @@ export default function AdminServiceModerationPage() {
           })}
         </ul>
       )}
+
+      {/* მიზეზი სავალდებულოა: ის პირდაპირ ვენდორთან მიდის შეტყობინებაში
+          და მის გარეშე ვენდორი იმავე სერვისს ხელახლა გამოგზავნის. */}
+      <ConfirmDialog
+        open={rejecting !== null}
+        title="სერვისის უარყოფა"
+        description={
+          rejecting
+            ? `„${rejecting.name}" კატალოგში არ გამოქვეყნდება. მიზეზს ვენდორი შეტყობინებაში მიიღებს და შესწორების შემდეგ ხელახლა გამოგზავნის.`
+            : undefined
+        }
+        prompt={{
+          label: "უარყოფის მიზეზი",
+          hint: "ამ ტექსტს ვენდორი დაინახავს",
+          placeholder: "მაგალითად: აღწერა ბუნდოვანია, სერვისი არ იკითხება",
+          required: true,
+        }}
+        confirmLabel="უარყოფა"
+        cancelLabel="დახურვა"
+        tone="danger"
+        busy={busyId === rejecting?.id}
+        onConfirm={(reason) => rejecting && handleReject(rejecting.id, reason)}
+        onCancel={() => setRejecting(null)}
+      />
     </>
   );
 }

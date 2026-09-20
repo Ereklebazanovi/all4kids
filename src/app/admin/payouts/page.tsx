@@ -5,6 +5,7 @@ import { Banknote, RefreshCw } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
 import { formatIban } from "@/lib/identifiers";
 import { gel } from "@/lib/format";
@@ -32,6 +33,8 @@ export default function AdminPayoutsPage() {
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /* რომელი გადარიცხვა ელოდება დადასტურებას */
+  const [paying, setPaying] = useState<PayoutPreview | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -62,16 +65,14 @@ export default function AdminPayoutsPage() {
     load();
   }, [load]);
 
-  async function handlePayout(preview: PayoutPreview) {
+  /* ორი ბრაუზერის ფანჯრის ნაცვლად ერთი ჩვენი.
+
+     ადრე ზედიზედ იხსნებოდა `confirm()` და შემდეგ `prompt()`, ანუ ადმინი
+     ორჯერ ეხებოდა ბრაუზერის ყუთს იმისთვის, რაც ერთი ნაბიჯია: ფულის
+     გადარიცხვის დაფიქსირება. ახლა დადასტურებაც და კომენტარიც ერთ
+     ფანჯარაშია, სადაც თანხა და მაღაზიაც წერია. */
+  async function handlePayout(preview: PayoutPreview, note: string) {
     if (!firebaseUser) return;
-
-    const confirmed = confirm(
-      `დაფიქსირდეს ${gel(preview.amount)} გადარიცხვა „${preview.businessName}"-სთვის?\n\n` +
-        "დაეთანხმეთ მხოლოდ მაშინ, თუ თანხა ბანკიდან უკვე გადარიცხეთ."
-    );
-    if (!confirmed) return;
-
-    const note = prompt("კომენტარი. ვენდორი ამ ტექსტს დაინახავს:") ?? "";
 
     setBusyId(preview.vendorId);
     setError("");
@@ -97,6 +98,7 @@ export default function AdminPayoutsPage() {
       setPreviews((previous) =>
         previous.filter((item) => item.vendorId !== preview.vendorId)
       );
+      setPaying(null);
     } catch {
       setError("ქსელის შეცდომა. სცადეთ ხელახლა.");
     } finally {
@@ -206,7 +208,7 @@ export default function AdminPayoutsPage() {
                   <Button
                     size="sm"
                     disabled={busyId === preview.vendorId || !preview.iban}
-                    onClick={() => handlePayout(preview)}
+                    onClick={() => setPaying(preview)}
                   >
                     <Banknote size={14} />
                     {busyId === preview.vendorId
@@ -219,6 +221,31 @@ export default function AdminPayoutsPage() {
           </>
         )}
       </div>
+
+      {/* ფანჯარა ამბობს, რომ ეს ჩანაწერია და არა გადარიცხვა.
+
+          ღილაკი ფულს არსად არ გზავნის: ადმინი ბანკში ხელით გზავნის და
+          აქ მხოლოდ აფიქსირებს. ამ განსხვავების დაკარგვა ნიშნავს, რომ
+          ვენდორის ბალანსი ნულდება, ფული კი არსად წასულა. */}
+      <ConfirmDialog
+        open={paying !== null}
+        title="გადარიცხვის დაფიქსირება"
+        description={
+          paying
+            ? `„${paying.businessName}", ${gel(paying.payable)}. დაადასტურეთ მხოლოდ მაშინ, თუ თანხა ბანკიდან უკვე გაგზავნეთ: ეს ღილაკი ფულს არ გზავნის, ის ბალანსს ანულებს და ჟურნალში ჩანაწერს ქმნის.`
+            : undefined
+        }
+        prompt={{
+          label: "კომენტარი",
+          hint: "ამ ტექსტს ვენდორი დაინახავს. არჩევითია.",
+          placeholder: "მაგალითად: გადარიცხულია BOG-იდან",
+        }}
+        confirmLabel="დაფიქსირება"
+        cancelLabel="დახურვა"
+        busy={busyId === paying?.vendorId}
+        onConfirm={(note) => paying && handlePayout(paying, note)}
+        onCancel={() => setPaying(null)}
+      />
     </>
   );
 }

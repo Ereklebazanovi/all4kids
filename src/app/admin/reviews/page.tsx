@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { deleteReview, getRecentReviews } from "@/services/reviews";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import Stars from "@/components/reviews/Stars";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
 import { formatDate } from "@/lib/format";
 import type { Review } from "@/types";
@@ -14,6 +15,8 @@ export default function AdminReviewsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  /* რომელი შეფასება ელოდება წაშლის დადასტურებას */
+  const [deleting, setDeleting] = useState<Review | null>(null);
 
   useEffect(() => {
     getRecentReviews()
@@ -22,20 +25,12 @@ export default function AdminReviewsPage() {
   }, []);
 
   async function handleDelete(review: Review) {
-    if (
-      !confirm(
-        `წაიშალოს შეფასება „${review.targetName || "ნივთი"}"-ზე?\n\n` +
-          "ნივთის საშუალო შეფასება ავტომატურად გადაითვლება."
-      )
-    ) {
-      return;
-    }
-
     setBusyId(review.id);
     setError("");
     try {
       await deleteReview(review.id);
       setReviews((previous) => previous.filter((item) => item.id !== review.id));
+      setDeleting(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "წაშლა ვერ მოხერხდა");
     } finally {
@@ -88,7 +83,7 @@ export default function AdminReviewsPage() {
                 <div className="flex items-center gap-2">
                   <Stars value={review.rating} />
                   <button
-                    onClick={() => handleDelete(review)}
+                    onClick={() => setDeleting(review)}
                     disabled={busyId === review.id}
                     aria-label="შეფასების წაშლა"
                     className="rounded-md p-2 text-gray-500 transition-colors hover:bg-sale-50 hover:text-sale-600 disabled:text-gray-300"
@@ -107,6 +102,28 @@ export default function AdminReviewsPage() {
           ))}
         </ul>
       )}
+
+      {/* შეფასების წაშლა უკან არ იხსნება და ეს პირდაპირ წერია.
+
+          ეს მოდერაციის ინსტრუმენტია და არა დასუფთავებისა: წაშლილი
+          შეფასება მყიდველის ნაწერია და მისი უკვალოდ გაქრობა დავის
+          საგანია. ამიტომ ფანჯარა ორივეს ამბობს: საშუალო გადაითვლება
+          და აღდგენა შეუძლებელია. */}
+      <ConfirmDialog
+        open={deleting !== null}
+        title="შეფასების წაშლა"
+        description={
+          deleting
+            ? `ნივთზე „${deleting.targetName || "უსახელო"}" დატოვებული შეფასება სამუდამოდ ქრება და აღდგენა შეუძლებელია. საშუალო შეფასება მაშინვე გადაითვლება.`
+            : undefined
+        }
+        confirmLabel="წაშლა"
+        cancelLabel="დახურვა"
+        tone="danger"
+        busy={busyId === deleting?.id}
+        onConfirm={() => deleting && handleDelete(deleting)}
+        onCancel={() => setDeleting(null)}
+      />
     </>
   );
 }

@@ -34,8 +34,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "ელფოსტის ფორმატი არასწორია" }, { status: 400 });
   }
 
+  /* წყარო ჭერისთვის. `x-forwarded-for` სიაა (კლიენტი, მერე proxy-ები), ანუ
+     პირველი ელემენტია ნამდვილი გამგზავნი. ლოკალურად ის საერთოდ არ არის, ანუ
+     ყველა მოთხოვნა ერთ თაროზე ჯდება: ეს ტესტირებაში გვიშლის და არა
+     პროდაქშენში, სადაც Vercel მას ყოველთვის წერს. */
+  const ip =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    "unknown";
+
   try {
-    await sendResetEmail(email);
+    await sendResetEmail(email, ip);
   } catch (caught) {
     /* დღიური ჭერი სისტემის მდგომარეობაა და არა ამ მისამართის თვისება, ანუ
        მისი ხმამაღლა თქმა არაფერს ამხელს. მისამართობრივი ჭერი პირიქით,

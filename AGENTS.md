@@ -283,14 +283,28 @@ inside the catalog once a parent is selected.
   made an unknown address answer 502 while a real one answered 200, a perfect
   account-enumeration oracle; `getUserByEmail` is checked first because it
   says `auth/user-not-found` plainly, and matching on the message string was
-  rejected because an SDK update would silently reopen the hole. And this is
-  the **only unauthenticated route in the project that sends mail**, so it
-  carries its own ceiling in `passwordResets`: `addr:{sha256}` bounds one
-  inbox, `day:{day}` bounds the domain's reputation, since ten thousand
-  addresses asked once each pass every per-address check and still drown us in
-  bounces, and a burnt sending domain takes the order receipts with it. Both
-  are charged in one transaction before the send and closed in
-  `firestore.rules` for the same reason `contactViews` is.
+  rejected because an SDK update would silently reopen the hole. The second is
+  worse and is why a Google account never receives a reset link at all:
+  `confirmPasswordReset` **strips the federated provider**, measured, going
+  from `['google.com']` to `['password']`. A parent who signed up with Google,
+  forgot a year later and pressed "forgot password" would lose the button they
+  had always used, so asking for help would leave them worse off. Such an
+  account gets a different letter telling it to use the Google button, and the
+  HTTP response is byte-identical, so the distinction is visible only to
+  whoever actually owns the inbox.
+- **That route's three ceilings each have one job, and the split between them
+  is the part worth keeping.** It is the only unauthenticated route in the
+  project that sends mail, so `passwordResets` holds `ip:{day}:{sha256}`
+  (20/day), `addr:{sha256}` (5/day) and `sent:{day}` (200/day). Only the IP
+  counter tells an attacker apart from a user; the other two merely bound
+  damage. **`sent:` counts letters actually sent, never requests, and that is
+  a fix rather than a detail**: counting requests meant two hundred invented
+  addresses could switch password recovery off for every real user that day
+  without sending a single email, which is a free denial of service. The
+  request ceilings are charged before the account lookup, so a spray cannot
+  flood Firestore either; the send ceiling is charged after it. Everything is
+  hashed, because a list of who asked is a list of addresses and of IPs, and
+  it is closed in `firestore.rules` for the same reason `contactViews` is.
 - **SMS is the one channel that costs money, so it is the one channel with a
   subset, a ceiling, and an off switch.** A Georgian message is Unicode, which
   means one SMS is 70 UTF-16 units, not 160, and the 71st character silently
@@ -618,13 +632,20 @@ needs a build and a server on port 3100 because half of what it checks is the
 route and not the library. It proves the one assumption the whole design rests
 on: that an `oobCode` lifted out of Firebase's link still verifies, still sets
 the password, and still dies after one use when it is spent on **our** page
-instead of Firebase's. It also proves the two things a build cannot see, that
-an unknown address and a known one answer identically, and that the
-per-address ceiling stops at five rather than counting past it. It created
-real users and real counter documents and deletes both afterwards. Note that
-`sendEmail` refuses `@example.com` by design, so a test account never costs a
-real send, and the ceiling test deliberately uses an address that does not
-exist: charging happens before the lookup, so the counter still moves.
+instead of Firebase's. It also pins down four things a build cannot see: that an
+unknown address and a known one answer identically, that the per-address
+ceiling stops at five rather than counting past it, that an unknown address
+does not spend the send budget, and that issuing a second link kills the
+first, which is the measurement the disappearing form on `/forgot-password`
+rests on. Two of its assertions exist to catch a regression in Firebase
+rather than in us: that a password change revokes other sessions, and that
+`confirmPasswordReset` strips `google.com`. The day the second one stops
+being true, the special-casing above can go. It creates real users and real
+counter documents and deletes both afterwards. Note that `sendEmail` refuses
+`@example.com` by design, so a test account never costs a real send; that the
+ceiling tests deliberately use addresses that do not exist, since request
+ceilings are charged before the lookup; and that each run invents its own IP,
+because a fixed one would meet the previous run's counter.
 
 `node sms-check.mjs` guards the SMS channel and needs neither a server nor a
 build: it runs the real number normaliser, measures all five message texts in

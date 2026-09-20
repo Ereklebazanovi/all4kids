@@ -43,73 +43,109 @@ import { sendEmail } from "./email";
 const PER_EMAIL = 5;
 
 /**
- * რამდენი წერილი სულ დღეში.
+ * რამდენი მოთხოვნა ერთი წყაროდან დღეში.
  *
- * ეს სხვა თავდასხმისგან იცავს და სწორედ ის არის, რასაც მისამართობრივი ჭერი
- * **ვერ** დაიჭერს: ათი ათასი სხვადასხვა მისამართი თითო წერილს იღებს, ყველა
- * ქვემოთაა ხუთისა, ხოლო ჩვენი დომენი bounce-ებში იხრჩობა. მაღალი bounce კი
- * ზუსტად ის მაჩვენებელია, რომლის გამოც Gmail დომენს სპამში აგდებს, ანუ
- * გადახდის ქვითრებიც და ვენდორის „ახალი შეკვეთაც" იქვე მიჰყვება.
+ * ეს ერთადერთი მრიცხველია, რომელიც **თავდამსხმელს ნამდვილ ადამიანს არჩევს**,
+ * და სწორედ ამიტომ არის ის პირველი. დანარჩენი ორი მხოლოდ ზიანს ზღუდავს,
+ * ეს კი წყაროს კეტავს: ერთი მანქანიდან წამოსული ათასი მოთხოვნა აქ ჩერდება
+ * და დღის ბიუჯეტამდე საერთოდ ვერ აღწევს.
  *
- * ეს ჭერი განზრახ მკაცრია და არა ლმობიერი. მისი ამოწურვა ნიშნავს, რომ
- * აღდგენა იმ დღეს ნამდვილ ადამიანსაც აღარ მუშაობს, და ეს შეგნებული არჩევანია:
- * ერთი დღე გაჩერებული აღდგენა გამოსწორებადია, დაწვა რეპუტაცია არა.
+ * ოცი განზრახ ბევრია ერთი ოჯახისთვის: ერთი IP-ის უკან NAT-ით რამდენიმე
+ * ტელეფონი დგას და ჭერი ბინას არ უნდა კეტავდეს.
  */
-const DAILY_CAP = 200;
+const PER_IP = 20;
+
+/**
+ * რამდენი წერილი **ნამდვილად** გავიდა დღეში.
+ *
+ * ეს რეპუტაციას იცავს და არა სერვერს: ათი ათასი სხვადასხვა მისამართი თითო
+ * წერილს იღებს, ყველა ქვემოთაა ხუთისა, ხოლო ჩვენი დომენი bounce-ებში
+ * იხრჩობა. მაღალი bounce კი ზუსტად ის მაჩვენებელია, რომლის გამოც Gmail
+ * დომენს სპამში აგდებს, ანუ გადახდის ქვითრებიც და ვენდორის „ახალი შეკვეთაც"
+ * იქვე მიჰყვება.
+ *
+ * **ის მხოლოდ გაგზავნილს ითვლის და არა მოთხოვნას, და ეს შესწორებაა.**
+ * პირველი ვერსია ყველა მოთხოვნას ითვლიდა, ანუ ორასი გამოგონილი მისამართი
+ * საკმარისი იყო, რომ იმ დღეს აღდგენა **ნამდვილ ადამიანსაც** გამოთიშვოდა,
+ * თანაც არცერთი წერილის გაგზავნის გარეშე. ეს უფასო DoS იყო. ახლა
+ * არარსებულ მისამართზე მოთხოვნა ამ მრიცხველს საერთოდ არ ეხება.
+ */
+const DAILY_SENT_CAP = 200;
 
 /** ჭერს მიღწეული მოთხოვნა. ცალკე კლასი, რომ მარშრუტმა სხვა შეცდომისგან გაარჩიოს */
 export class ResetLimitError extends Error {}
 
 /**
- * მისამართი დოკუმენტის id-დ.
+ * hash დოკუმენტის id-დ.
  *
- * hash და არა თავად ელფოსტა. ორი მიზეზი: ელფოსტაში შეიძლება იყოს სიმბოლო,
- * რომელსაც Firestore id-ში არ უშვებს, და ამ კოლექციის წაკითხვა არ უნდა
- * ნიშნავდეს საიტის მომხმარებლების მისამართების სიის წაკითხვას. მრიცხველს
- * თავად მისამართი არ სჭირდება, მხოლოდ მისი იგივეობა.
+ * ორი მიზეზი: ელფოსტაში ან IP-ში შეიძლება იყოს სიმბოლო, რომელსაც Firestore
+ * id-ში არ უშვებს, და ამ კოლექციის წაკითხვა არ უნდა ნიშნავდეს საიტის
+ * მომხმარებლების მისამართების ან მათი IP-ების სიის წაკითხვას. მრიცხველს
+ * თავად მნიშვნელობა არ სჭირდება, მხოლოდ მისი იგივეობა.
  */
-function addressKey(email: string): string {
-  return `addr:${createHash("sha256").update(email.trim().toLowerCase()).digest("hex")}`;
+function hash(value: string): string {
+  return createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
+}
+
+function doc(id: string) {
+  return adminDb.collection(COLLECTIONS.passwordResets).doc(id);
 }
 
 /**
- * ორივე მრიცხველი ერთ ტრანზაქციაში, გაგზავნამდე და არა მის შემდეგ.
+ * მოთხოვნის ჭერები: წყარო და ყუთი, ერთ ტრანზაქციაში, ანგარიშის ძებნამდე.
  *
- * იგივე წესი, რაც `SMS_DAILY_CAP`-ზე: ჭერი, რომელიც ხარჯისგან იცავს, ოდნავ
- * მკაცრი უნდა იყოს და არა ოდნავ ლმობიერი. ჩავარდნილი გაგზავნაც ითვლება,
- * რადგან მარყუჟი სწორედ ჩავარდნებით იწყება.
+ * ძებნამდე იმიტომ, რომ ორივე ჭერი მოთხოვნას ზღუდავს და არა გაგზავნას. თუ
+ * ისინი ძებნის შემდეგ დაჯდებოდა, არარსებული მისამართი უფასო გამოვიდოდა და
+ * Firestore-ში ჩაწერების ნიაღვარი ვერაფერს შეეჩეხებოდა.
  *
- * ორივე დოკუმენტი ერთ კოლექციაშია, სხვადასხვა პრეფიქსით (`day:` და `addr:`):
- * hash თექვსმეტობითია, ანუ `day:`-ით დაწყებულ id-ს ვერასდროს დაემთხვევა.
+ * `false` ნიშნავს „ყუთის ჭერი ამოიწურა", რასაც ზემოთ ჩუმად ვყლაპავთ:
+ * ამ მისამართზე დღეს უკვე ხუთი წერილი წავიდა, ანუ ადამიანს ისედაც აქვს
+ * ბმული, ხოლო „ლიმიტი ამოიწურა" უცხოს იმას ეტყოდა, რომ ეს მისამართი
+ * ჩვენთან არსებობს.
  */
-async function charge(email: string): Promise<void> {
+async function chargeRequest(email: string, ip: string): Promise<boolean> {
   const today = dayKey();
-  const dayRef = adminDb.collection(COLLECTIONS.passwordResets).doc(`day:${today}`);
-  const addrRef = adminDb.collection(COLLECTIONS.passwordResets).doc(addressKey(email));
+  const ipRef = doc(`ip:${today}:${hash(ip)}`);
+  const addrRef = doc(`addr:${hash(email)}`);
 
-  await adminDb.runTransaction(async (tx) => {
-    const [daySnap, addrSnap] = await Promise.all([tx.get(dayRef), tx.get(addrRef)]);
+  return adminDb.runTransaction(async (tx) => {
+    const [ipSnap, addrSnap] = await Promise.all([tx.get(ipRef), tx.get(addrRef)]);
 
-    const dayCount = (daySnap.data()?.count as number | undefined) ?? 0;
-    if (dayCount >= DAILY_CAP) {
+    const ipCount = (ipSnap.data()?.count as number | undefined) ?? 0;
+    if (ipCount >= PER_IP) {
       throw new ResetLimitError(
-        "აღდგენის მოთხოვნები დროებით შეჩერებულია. სცადეთ ხვალ ან მოგვწერეთ."
+        "ამ მოწყობილობიდან დღეს ძალიან ბევრი მოთხოვნა შემოვიდა. სცადეთ ხვალ."
       );
     }
 
     /* სხვა დღე ნიშნავს ახალ ფურცელს. ისტორია არ გვჭირდება, მრიცხველია. */
     const addr = addrSnap.data() as { day?: string; count?: number } | undefined;
     const addrCount = addr?.day === today ? (addr.count ?? 0) : 0;
-    if (addrCount >= PER_EMAIL) {
-      /* განზრახ იგივე კლასი, მაგრამ მარშრუტი მას ჩუმად ჩაყლაპავს: ამ
-         მისამართზე დღეს უკვე ხუთი წერილი წავიდა, ანუ ადამიანს ისედაც აქვს
-         ბმული, ხოლო „ლიმიტი ამოიწურა" უცხო ადამიანს ეტყოდა, რომ ეს
-         მისამართი ჩვენთან არსებობს. */
-      throw new ResetLimitError("PER_EMAIL");
-    }
 
-    tx.set(dayRef, { count: dayCount + 1, updatedAt: Date.now() });
+    tx.set(ipRef, { count: ipCount + 1, updatedAt: Date.now() });
+    if (addrCount >= PER_EMAIL) return false;
+
     tx.set(addrRef, { day: today, count: addrCount + 1, updatedAt: Date.now() });
+    return true;
+  });
+}
+
+/**
+ * გაგზავნის ჭერი, უკვე მას შემდეგ, რაც ვიცით, რომ ანგარიში არსებობს.
+ *
+ * იგივე წესი, რაც `SMS_DAILY_CAP`-ზე: ჭერი, რომელიც ხარჯისგან იცავს, ჯერ
+ * ეწერება და მერე იხარჯება, და არა პირიქით.
+ */
+async function chargeSend(): Promise<void> {
+  const ref = doc(`sent:${dayKey()}`);
+  await adminDb.runTransaction(async (tx) => {
+    const count = ((await tx.get(ref)).data()?.count as number | undefined) ?? 0;
+    if (count >= DAILY_SENT_CAP) {
+      throw new ResetLimitError(
+        "აღდგენის მოთხოვნები დროებით შეჩერებულია. სცადეთ ხვალ ან მოგვწერეთ."
+      );
+    }
+    tx.set(ref, { count: count + 1, updatedAt: Date.now() });
   });
 }
 
@@ -124,13 +160,8 @@ async function charge(email: string): Promise<void> {
  * შემთხვევაში ეს ფორმა ანგარიშების შესამოწმებელ იარაღად იქცევა, ანუ ვიღაც
  * მისამართებს ცდის და არჩევს, რომელზეა ანგარიში. პასუხი ყოველთვის ერთია.
  */
-export async function sendResetEmail(email: string): Promise<boolean> {
-  try {
-    await charge(email);
-  } catch (caught) {
-    if (caught instanceof ResetLimitError && caught.message === "PER_EMAIL") return false;
-    throw caught;
-  }
+export async function sendResetEmail(email: string, ip: string): Promise<boolean> {
+  if (!(await chargeRequest(email, ip))) return false;
 
   /* ანგარიშის ძებნა ცალკე ნაბიჯად, ბმულის შექმნამდე.
 
@@ -144,16 +175,47 @@ export async function sendResetEmail(email: string): Promise<boolean> {
 
      შეტყობინების ტექსტზე დაყრდნობა მეორე ვარიანტი იყო და უარყოფილია:
      SDK-ის განახლება მას ჩუმად შეცვლის და ხვრელი უხმოდ დაბრუნდება. */
+  let hasPassword: boolean;
   try {
     const user = await adminAuth.getUserByEmail(email);
     /* დაბლოკილ ანგარიშს ბმული არ ეგზავნება, მაგრამ პასუხი მაინც იგივეა:
        „ეს ანგარიში დაბლოკილია" უცხო ადამიანს იმასაც ეტყოდა, რომ ის
        არსებობს. */
     if (user.disabled) return false;
+    hasPassword = user.providerData.some((p) => p.providerId === "password");
   } catch (caught) {
     const code = (caught as { code?: string })?.code ?? "";
     if (code === "auth/user-not-found") return false;
     throw caught;
+  }
+
+  await chargeSend();
+
+  /* Google-ით შექმნილ ანგარიშს აღდგენის ბმული **არ** ეგზავნება, და ეს
+     გაზომილი გადაწყვეტილებაა და არა სიფრთხილე.
+
+     `confirmPasswordReset` ასეთ ანგარიშს Google-ს **ჰპარავს**: გაზომილია,
+     `['google.com']` ხდება `['password']`. ანუ მშობელი, რომელიც Google-ით
+     დარეგისტრირდა, ამას ერთ წელიწადში ივიწყებს, „პაროლის აღდგენას"
+     აჭერს და შედეგად იმ ღილაკს კარგავს, რომლითაც ყოველთვის შედიოდა.
+     ეს დახმარების თხოვნაზე გაუარესებაა.
+
+     ამის ნაცვლად მას მიდის წერილი, რომელიც ეუბნება, როგორ შედის. უცხო
+     ადამიანისთვის არაფერი იცვლება: HTTP-პასუხი ზუსტად იგივეა, და ვინც
+     ყუთს ვერ ხედავს, ამ განსხვავებას ვერ დაინახავს. */
+  if (!hasPassword) {
+    const told = await sendEmail({
+      to: email,
+      subject: "შესვლა all4kids.ge-ზე",
+      body:
+        "ამ მისამართით ანგარიში Google-ით შეიქმნა, ანუ პაროლი მას არ აქვს " +
+        "და აღსადგენი არაფერია. შესასვლელად გამოიყენეთ ღილაკი " +
+        "„Google-ით შესვლა“.",
+      href: "/login",
+      linkLabel: "შესვლის გვერდზე გადასვლა",
+    });
+    if (!told) throw new Error("წერილის გაგზავნა ვერ მოხერხდა");
+    return true;
   }
 
   const link = await adminAuth.generatePasswordResetLink(email);

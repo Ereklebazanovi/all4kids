@@ -120,7 +120,10 @@ function escape(value: string): string {
  */
 function html({ subject, body, href, lines, linkLabel }: EmailMessage): string {
   const link = href
-    ? `<p style="margin:24px 0 0"><a href="${absoluteUrl(href)}" style="color:#5c24bc;font-weight:600">${escape(linkLabel ?? "გახსენით საიტზე")}</a></p>`
+    /* მისამართიც `escape`-ში გადის, თუმცა დღეს ყველა გზა ჩვენია. ერთადერთი
+       ატრიბუტი იყო, რომელიც უფილტრავად იწერებოდა, და ატრიბუტში მოხვედრილი
+       ბრჭყალი ზუსტად ისე ტეხს თეგს, როგორც ტექსტში მოხვედრილი `<`. */
+    ? `<p style="margin:24px 0 0"><a href="${escape(absoluteUrl(href))}" style="color:#5c24bc;font-weight:600">${escape(linkLabel ?? "გახსენით საიტზე")}</a></p>`
     : "";
 
   /* ჩამონათვალი ჩარჩოში: წერილში სწორედ ეს არის ის ნაწილი, რომელსაც ადამიანი

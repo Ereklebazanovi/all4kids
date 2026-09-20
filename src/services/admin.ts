@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
@@ -45,6 +46,38 @@ export async function getAllVendors(): Promise<Vendor[]> {
   return snap.docs
     .map((d) => ({ ...d.data(), id: d.id }) as Vendor)
     .sort((a, b) => order[a.status] - order[b.status] || b.createdAt - a.createdAt);
+}
+
+/**
+ * ვენდორების მფლობელების ელფოსტები, `uid` → `email`.
+ *
+ * ცალკე წაკითხვა და არა ველი `vendors/{id}`-ზე. დენორმალიზაცია აქ
+ * უფრო იაფი იქნებოდა, მაგრამ არასწორი: ამ სვეტის აზრი ისაა, რომ ადმინმა
+ * დამტკიცებამდე **ის** მისამართი დაინახოს, რომელზეც წერილი ნამდვილად
+ * წავა. `notify()` მას გაგზავნის წამს `users/{uid}`-იდან კითხულობს, ანუ
+ * ვენდორის დოკუმენტზე გაყინული ასლი დროთა განმავლობაში სხვას აჩვენებდა,
+ * ვიდრე სისტემა იყენებს. სვეტი, რომელიც ამ კითხვაზე არასწორ პასუხს
+ * გასცემს, იმაზე უარესია, ვიდრე მისი არარსებობა.
+ *
+ * `documentId() in` ერთ მოთხოვნაში ოცდაათ id-ს იღებს, ამიტომ სია
+ * ნაწილდება. გვერდი ადმინისაა და იშვიათად იხსნება, ანუ ეს ხარჯი
+ * შემოსაზღვრულია `PANEL_LIMIT`-ით.
+ */
+export async function getVendorEmails(uids: string[]): Promise<Map<string, string>> {
+  const emails = new Map<string, string>();
+  const unique = [...new Set(uids)].filter(Boolean);
+
+  for (let from = 0; from < unique.length; from += 30) {
+    const chunk = unique.slice(from, from + 30);
+    const snap = await getDocs(
+      query(collection(db, COLLECTIONS.users), where(documentId(), "in", chunk))
+    );
+    for (const d of snap.docs) {
+      const email = (d.data() as { email?: string }).email?.trim();
+      if (email) emails.set(d.id, email);
+    }
+  }
+  return emails;
 }
 
 /* --- ვენდორის სტატუსი და მისი პროდუქტების ხილვადობა ---

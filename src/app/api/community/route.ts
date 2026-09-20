@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getUidFromRequest } from "@/lib/server/auth";
+import { getUidFromRequest, hasAccount } from "@/lib/server/auth";
 import {
   CommunityError,
   createCommunityPost,
@@ -107,6 +107,30 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const uid = await getUidFromRequest(request);
   if (!uid) return unauthorized();
+
+  /* ნამდვილი ანგარიში და არა სტუმარი.
+
+     `/community/new` ამას უკვე ამოწმებდა, მაგრამ მხოლოდ ინტერფეისში, ხოლო
+     ინტერფეისის შემოწმება ამ პროექტში განზრახ არ ითვლება ბარიერად. ორი რამ
+     ეკიდებოდა ამას.
+
+     ავტორის სახელი: სტუმარს `users/{uid}` არ აქვს, ანუ `authorNameFor`
+     „მშობელს" წერდა და დაფაზე ჩნდებოდა უსახელო განცხადება, რომელსაც უკან
+     ცოცხალი ადამიანი არ ედგა.
+
+     და, რაც უფრო მნიშვნელოვანია, სამი აქტიური განცხადების ლიმიტი uid-ზე
+     ითვლება. ანონიმური სესია უფასოა და შეუზღუდავი, ანუ ეს ლიმიტი ახალი
+     სტუმრის სესიით იშლებოდა ისე, როგორც არ არსებობდა. სწორედ ეს ლიმიტია
+     ერთადერთი, რაც დაფის მოცულობას ზღუდავს.
+
+     ცვლილება და წაშლა განზრახ არ იკეტება: იქ მფლობელობა ისედაც მოწმდება,
+     ხოლო აქ დახურვა ძველ ჩანაწერს პატრონს მოაშორებდა. */
+  if (!(await hasAccount(uid))) {
+    return NextResponse.json(
+      { error: "განცხადების დასადებად შექმენით ანგარიში" },
+      { status: 403 }
+    );
+  }
 
   const input = readInput(await request.json().catch(() => null));
   if (!input) {

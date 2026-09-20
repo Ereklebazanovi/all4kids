@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminDb } from "@/lib/firebase/adminApp";
-import { COLLECTIONS } from "@/lib/firebase/collections";
-import { getUidFromRequest } from "@/lib/server/auth";
+import { getUidFromRequest, hasAccount } from "@/lib/server/auth";
 import { ContactLimitError, getContactPhone } from "@/lib/server/community";
 
 /* ==========================================================================
@@ -27,11 +25,13 @@ export async function GET(request: Request) {
     );
   }
 
-  /* ნამდვილი ანგარიში და არა სტუმარი. სტუმრად ყიდვისას `users/{uid}`
-     დოკუმენტი არ იქმნება, ანონიმური ტოკენი კი ბოტისთვის ისეთივე იაფია,
-     როგორც არაფერი: მისი დაშვება ბარიერს მთლიანად აზრს დაუკარგავდა. */
-  const profile = await adminDb.collection(COLLECTIONS.users).doc(uid).get();
-  if (!profile.exists) {
+  /* ნამდვილი ანგარიში და არა სტუმარი. ანონიმური ტოკენი ბოტისთვის ისეთივე
+     იაფია, როგორც არაფერი: მისი დაშვება ბარიერს აზრს დაუკარგავდა.
+
+     შემოწმება `hasAccount`-ში გადავიდა: ეს კოდი აქ პირველად დაიწერა და
+     შემდეგ აღმოჩნდა, რომ ვენდორის განაცხადსა და დაფაზე ჩაწერას ზუსტად
+     იგივე სჭირდებოდა, მაგრამ არ ჰქონდა. */
+  if (!(await hasAccount(uid))) {
     return NextResponse.json(
       { error: "ნომრის სანახავად შექმენით ანგარიში" },
       { status: 403 }

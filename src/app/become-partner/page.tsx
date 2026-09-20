@@ -9,7 +9,7 @@ import { useAuth } from "@/context/AuthContext";
 import KidArt from "@/components/KidArt";
 import ImageUploader from "@/components/ImageUploader";
 import { checkTaxId } from "@/lib/identifiers";
-import { PHONE_ERROR, isValidPhone } from "@/lib/phone";
+import { PHONE_ERROR, formatPhone, isValidPhone, phoneDigits } from "@/lib/phone";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/Field";
 import PhoneInput from "@/components/ui/PhoneInput";
@@ -25,7 +25,7 @@ import type { LegalType, Vendor, VendorStatus } from "@/types";
 const statusMessages: Record<VendorStatus, { title: string; text: string }> = {
   pending: {
     title: "განაცხადი მიღებულია",
-    text: "თქვენს განაცხადს ადმინისტრატორი განიხილავს. დადასტურებისთანავე ვენდორის პანელი ავტომატურად გაიხსნება.",
+    text: "განაცხადი წარმატებით გაიგზავნა განსახილველად.",
   },
   approved: {
     title: "თქვენ უკვე პარტნიორი ხართ",
@@ -42,9 +42,23 @@ const statusMessages: Record<VendorStatus, { title: string; text: string }> = {
 };
 
 export default function BecomePartnerPage() {
-  const { firebaseUser, loading } = useAuth();
+  /* `isSignedIn` და არა `firebaseUser`.
+
+     სტუმარსაც აქვს `firebaseUser`: `startGuestSession` checkout-ზე ირთვება,
+     ანუ ვინც სტუმრად იყიდა, ამ გვერდზე „შესულად" ითვლებოდა და სრულ ფორმას
+     ხედავდა. ნამდვილი ბარიერი სერვერზეა (`/api/vendor/apply`), ეს კი იმას
+     აკეთებს, რომ ადამიანმა ოცი ველი ტყუილად არ შეავსოს და უარი ბოლოს არ
+     მიიღოს. იგივე შემოწმება `/community/new`-ს უკვე აქვს. */
+  const { firebaseUser, profile, isSignedIn, loading } = useAuth();
 
   const [existingStatus, setExistingStatus] = useState<VendorStatus | null>(null);
+  /* დაფიქსირებული ნომერი შეჯამებისთვის.
+
+     ცალკე მდგომარეობა და არა `phone` ველი: ეს ეკრანი მაშინაც ჩანს, როცა
+     ადამიანი განაცხადის გაგზავნიდან დღეების შემდეგ ბრუნდება, ფორმა კი
+     მაშინ საერთოდ არ შევსებულა. ანუ წყარო ვენდორის დოკუმენტია და
+     გაგზავნის წამს ეს-ესაა ჩაწერილი ნომერი. */
+  const [savedPhone, setSavedPhone] = useState("");
   const [checking, setChecking] = useState(true);
 
   const [businessName, setBusinessName] = useState("");
@@ -69,16 +83,22 @@ export default function BecomePartnerPage() {
 
   useEffect(() => {
     if (loading) return;
-    if (!firebaseUser) {
+    /* სტუმარსაც `firebaseUser` აქვს, მაგრამ მაღაზია მას ვერ ექნება: ქვემოთ
+       ისედაც ანგარიშის შექმნის ეკრანს დაინახავს, ანუ ეს წაკითხვა უშედეგოდ
+       გადაიხდებოდა. */
+    if (!isSignedIn || !firebaseUser) {
       setChecking(false);
       return;
     }
     getDoc(doc(db, COLLECTIONS.vendors, firebaseUser.uid))
       .then((snap) => {
-        if (snap.exists()) setExistingStatus((snap.data() as Vendor).status);
+        if (!snap.exists()) return;
+        const found = snap.data() as Vendor;
+        setExistingStatus(found.status);
+        setSavedPhone(found.contacts?.phone ?? "");
       })
       .finally(() => setChecking(false));
-  }, [firebaseUser, loading]);
+  }, [firebaseUser, isSignedIn, loading]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -149,6 +169,7 @@ export default function BecomePartnerPage() {
         return;
       }
       setExistingStatus("pending");
+      setSavedPhone(phoneDigits(phone));
     } catch {
       setError("განაცხადის გაგზავნა ვერ მოხერხდა. სცადეთ ხელახლა.");
     } finally {
@@ -164,7 +185,7 @@ export default function BecomePartnerPage() {
     );
   }
 
-  if (!firebaseUser) {
+  if (!isSignedIn) {
     return (
       <Container size="form" className="py-16">
         {/* `next` აუცილებელია: ამის გარეშე რეგისტრაციის შემდეგ ადამიანი
@@ -219,6 +240,36 @@ export default function BecomePartnerPage() {
               {message.text}
             </p>
           </div>
+
+          {/* შეყვანილი მონაცემების შეჯამება.
+
+              ორივე ველი აქ იმიტომ ბრუნდება, რომ შეცდომით აკრეფილი ციფრი
+              ან სიმბოლო მხოლოდ მათ შეუძლია შეამჩნიოს: სწორი მნიშვნელობა
+              მხოლოდ მათ იციან და სწორედ ამ წამს უყურებენ ეკრანს.
+
+              ელფოსტა განაცხადის ველი არ არის, ის ანგარიშიდან მოდის, ანუ
+              აქ პირველად ჩანს ამ კონტექსტში: სწორედ მასზე მივა პასუხი.
+              ნომერი კი მაღაზიის საჯარო ნომერია და პროდუქტის გვერდზე
+              დგება დასარეკი ბმულით. */}
+          {existingStatus === "pending" && (
+            <dl className="flex w-full flex-col gap-2 rounded-lg border border-gray-200 bg-white p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                <dt className="text-sm text-gray-500">ელფოსტა</dt>
+                <dd className="min-w-0 break-all text-sm font-medium text-gray-900">
+                  {profile?.email || firebaseUser?.email || "არ არის მითითებული"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                <dt className="text-sm text-gray-500">საკონტაქტო ტელეფონი</dt>
+                <dd className="tnum text-sm font-medium text-gray-900">
+                  {savedPhone ? formatPhone(savedPhone) : "არ არის მითითებული"}
+                </dd>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-gray-500">
+                მონაცემების შეცვლა შესაძლებელია პროფილის პარამეტრებიდან.
+              </p>
+            </dl>
+          )}
 
           {existingStatus === "pending" && (
             <div className="w-full rounded-lg border border-gray-200 bg-gray-50 p-4">

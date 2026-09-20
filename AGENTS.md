@@ -261,6 +261,29 @@ inside the catalog once a parent is selected.
   emailed on purpose: choosing a subset means a second table that drifts behind
   the event list, and today's volume makes the extra mail harmless. If that
   changes, filter it there and nowhere else.
+- **"Has a uid" and "has an account" are different questions, and `hasAccount`
+  is where the difference lives.** Anonymous sign-in is deliberately on
+  (`startGuestSession`), so a guest token is as real as any other and
+  `getUidFromRequest` returns a uid for it. That is correct for buying: an
+  order and a booking belong to a guest by design, and gating those would
+  break guest checkout, which is the reason anonymous auth exists here. It is
+  wrong wherever **identity** is the point rather than ownership, and the
+  measured proof was the vendor application: an anonymous session got a 200
+  and `vendors/{uid}` was written with no `users/{uid}` beside it. Three
+  things followed. The shop lived in one browser's storage, so clearing data
+  or switching phone destroyed it permanently, with no email, no password, no
+  way back to an anonymous uid, and password reset powerless by construction.
+  The owner could never be told they were approved, because `notify()` filters
+  recipients by whether `users/{uid}` exists, no address existed for mail, and
+  `vendor.approved` carries no SMS. And `acceptedTerms` is the only evidence
+  of a contract with a vendor, so binding it to an unrecoverable anonymous
+  session erases the very party we agreed with. The same check now guards
+  posting to the community board, where the three-active-post ceiling counts
+  per uid and a fresh guest session reset it for free, and the board's author
+  name fell back to "მშობელი" with nobody behind it. `/community/contact` had
+  this right first; the other two simply never got it. Remember that a UI gate
+  is not this check: `/become-partner` reads `isSignedIn` so twenty fields are
+  not filled in vain, but the barrier is the server, as always here.
 - **The password reset is the one email that does not go through `notify()`,
   and the reason is the rule, not an exception to it.** `notify()` exists so
   that one event tells one story across every channel a *recipient* has. A
@@ -626,6 +649,16 @@ assert a fourth, that the page tone darkened no grey against the old
 `#f8fafc`. That check was retired on purpose: it passed the invisible
 background, because measuring only contrast always scores the palest option
 highest.
+
+`node --env-file=.env.local e2e-guest-gate.mjs` guards the guest barrier, and
+it needs a build and a server on port 3100. Half of it asserts that an
+anonymous session is refused where identity matters (vendor application,
+board post, contact number) and that no `vendors/{uid}` is written on the way
+out. **The other half matters just as much and is easy to forget: it asserts
+that a guest is still allowed to order and to book.** A barrier tightened one
+route too far would silently kill guest checkout, and a test that only checks
+the locked doors would call that a pass. It ends by proving a real account
+still gets through, because "everything is refused" is not the goal.
 
 `node --env-file=.env.local e2e-reset.mjs` guards the password reset, and it
 needs a build and a server on port 3100 because half of what it checks is the

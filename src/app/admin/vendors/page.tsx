@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, MapPin, Pause, Phone, RotateCcw, X } from "lucide-react";
+import { Check, Mail, MapPin, Pause, Phone, RotateCcw, X } from "lucide-react";
 import {
   approveVendor,
   getAllVendors,
+  getVendorEmails,
   setVendorStatus,
   setVendorTerms,
 } from "@/services/admin";
@@ -36,6 +37,9 @@ const statusMeta: Record<
 
 export default function AdminVendorsPage() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  /* მფლობელის ელფოსტა `uid` → `email`. ცალკე და არა `Vendor`-ზე ველად:
+     იხ. `getVendorEmails`-ის კომენტარი. */
+  const [emails, setEmails] = useState<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -45,7 +49,13 @@ export default function AdminVendorsPage() {
 
   useEffect(() => {
     getAllVendors()
-      .then(setVendors)
+      .then(async (list) => {
+        setVendors(list);
+        /* ელფოსტები სიის მიღების შემდეგ და ცალკე: მათი ჩავარდნა სიას არ
+           უნდა შლიდეს, რადგან დანარჩენი ინფორმაცია მის გარეშეც სრულია. */
+        setEmails(await getVendorEmails(list.map((v) => v.ownerUid || v.id)));
+      })
+      .catch(() => {})
       .finally(() => setLoading(false));
     getSettings().then(setSettings).catch(() => {});
   }, []);
@@ -136,10 +146,25 @@ export default function AdminVendorsPage() {
               >
                 <div className="min-w-0 flex-1">
                   <p className="font-medium text-gray-900">{vendor.businessName}</p>
-                  <p className="tnum flex items-center gap-1.5 text-sm text-gray-500">
-                    <Phone size={13} className="text-gray-400" />
-                    {vendor.contacts.phone || "ნომერი არ არის"}
-                  </p>
+                  {/* ნომერი და ელფოსტა ერთ რიგში.
+
+                      ელფოსტა აქ იმიტომ დგას, რომ დამტკიცების შეტყობინება
+                      სწორედ მასზე მიდის: მის გარეშე ადმინი ვენდორს
+                      ამტკიცებდა ისე, რომ ვერ ხედავდა, სად წავიდოდა
+                      წერილი. ნომერი კი მაღაზიის საჯარო ნომერია და
+                      პროდუქტის გვერდზე დგას დასარეკი ბმულით. */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
+                    <span className="tnum flex items-center gap-1.5">
+                      <Phone size={13} className="text-gray-400" />
+                      {vendor.contacts.phone || "ნომერი არ არის"}
+                    </span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Mail size={13} className="shrink-0 text-gray-400" />
+                      <span className="truncate">
+                        {emails.get(vendor.ownerUid || vendor.id) || "ელფოსტა არ არის"}
+                      </span>
+                    </span>
+                  </div>
 
                   {/* განაცხადის განხილვისას ადმინს სწორედ ეს სჭირდება:
                       ვისთან აქვს საქმე და რა ნომრით. */}

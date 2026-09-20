@@ -48,11 +48,45 @@ const stepLabel: Record<ProgressStatus, string> = {
   delivered: "მიწოდებულად მონიშვნა",
 };
 
+/**
+ * ფილტრები სტატუსის და არა მდგომარეობის მიხედვით.
+ *
+ * სტატუსი ხუთია, ჩანართი ოთხი, და ეს განზრახ არ ემთხვევა. ვენდორი
+ * პანელში კითხვით შემოდის „რა მაქვს გასაკეთებელი" და არა „რომელ
+ * მდგომარეობაშია ეს ჩანაწერი": `new` და `confirmed` მისთვის ერთი და
+ * იგივე საქმეა, ორივე მის ნაბიჯს ელოდება. `delivered` და `cancelled`
+ * პირიქით, ორივე დამთავრებულია, ერთი კარგად და მეორე ცუდად, მაგრამ
+ * არცერთი აღარ ითხოვს მოქმედებას. სხვაობა ბარათზე ბეჯად ისედაც წერია.
+ *
+ * ხუთი ცალკე ჩანართი ტელეფონზე ორ რიგად ჩამოჯდებოდა და ვენდორს
+ * ყოველ ჯერზე აარჩევინებდა იქ, სადაც არჩევანი არ სჭირდება.
+ */
+type TabId = "todo" | "shipped" | "done" | "all";
+
+/* `match: null` ნიშნავს „ყველა" და არა „არცერთი". ცხადი ტიპი აქ
+   აუცილებელია: `as const`-ით თითოეული სია საკუთარ ლიტერალურ ტიპად
+   იქცევა და მათი გაერთიანება `includes`-ს `never`-ად ავიწროებს. */
+const TABS: { id: TabId; label: string; match: FulfillmentStatus[] | null }[] = [
+  { id: "todo", label: "გასაკეთებელი", match: ["new", "confirmed"] },
+  { id: "shipped", label: "გზაშია", match: ["shipped"] },
+  { id: "done", label: "დასრულებული", match: ["delivered", "cancelled"] },
+  { id: "all", label: "ყველა", match: null },
+];
+
 export default function VendorOrdersPage() {
   const { firebaseUser } = useAuth();
   const [orders, setOrders] = useState<VendorOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /* `null` ნიშნავს „ჯერ არ აურჩევია" და არა „ყველა".
+
+     განსხვავება არსებითია: სანამ ვენდორს ხელი არ უხლია, ჩანართი
+     გასაკეთებელზე იხსნება, თუ იქ რამე დგას. სწორედ ამისთვის მოდის ის
+     პანელში. მაგრამ ამის ეფექტში დაყენება ორ რამეს გააფუჭებდა: ერთი
+     ზედმეტი გადახატვა და, რაც უფრო ცუდია, არჩეული ჩანართი შეკვეთების
+     ჩატვირთვისას უკან გადაბრუნდებოდა. ამიტომ ის აქ გამოითვლება და
+     არსად არ ინახება. */
+  const [tab, setTab] = useState<TabId | null>(null);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -104,12 +138,54 @@ export default function VendorOrdersPage() {
     }
   }
 
+  const countFor = (match: FulfillmentStatus[] | null) =>
+    match === null
+      ? orders.length
+      : orders.filter((item) => match.includes(item.status)).length;
+
+  /* ნაგულისხმევი ჩანართი: გასაკეთებელი, თუ იქ რამე დგას. თუ არა, ყველა,
+     რადგან ცარიელი ეკრანი პასუხად არ ვარგა. */
+  const activeTab: TabId = tab ?? (countFor(TABS[0].match) > 0 ? "todo" : "all");
+  const activeMatch = TABS.find((item) => item.id === activeTab)?.match ?? null;
+  const visible =
+    activeMatch === null
+      ? orders
+      : orders.filter((item) => activeMatch.includes(item.status));
+
   return (
     <>
       <PanelHeading
         title="შეკვეთები"
         description="აქ მხოლოდ თქვენი პროდუქტების შეკვეთები ჩანს. მყიდველს თავად დაუკავშირდით მიტანის დასაზუსტებლად."
       />
+
+      {/* ჩანართები მხოლოდ მაშინ, როცა შეკვეთა არსებობს: ცარიელ პანელში
+          ოთხი ნული ვენდორს არაფერს ეუბნება. */}
+      {!loading && orders.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-1.5">
+          {TABS.map((item) => {
+            const count = countFor(item.match);
+            const current = item.id === activeTab;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setTab(item.id)}
+                className={cn(
+                  "tnum rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
+                  current
+                    ? "bg-secondary-600 text-white"
+                    : "bg-white text-gray-600 hover:bg-gray-100"
+                )}
+              >
+                {item.label}
+                <span className={cn("ml-1.5", current ? "text-white/70" : "text-gray-400")}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {loading ? (
         <Skeleton className="h-48" />
@@ -118,9 +194,16 @@ export default function VendorOrdersPage() {
           title="შეკვეთები ჯერ არ არის"
           description="როგორც კი ვინმე შეიძენს თქვენს პროდუქტს, შეკვეთა აქ გამოჩნდება."
         />
+      ) : visible.length === 0 ? (
+        /* ცარიელი ჩანართი ცარიელ პანელს არ უდრის: აქ შეკვეთები გაქვს,
+           უბრალოდ ამ მდგომარეობაში არცერთი არ არის. */
+        <EmptyState
+          title="ამ ჩანართში შეკვეთა არ არის"
+          description="სხვა ჩანართში შეიძლება იდგეს. ყველა ჩანართი ყველაფერს აჩვენებს."
+        />
       ) : (
         <ul className="flex flex-col gap-4">
-          {orders.map((order) => {
+          {visible.map((order) => {
             const step = nextFulfillmentStatus(order.status);
             const busy = busyId === order.orderId;
 
@@ -187,19 +270,37 @@ export default function VendorOrdersPage() {
                   </div>
                 </div>
 
+                {/* ნიშნები ციფრების წინ.
+
+                    ციფრები ადრეც სწორი იყო, ეკრანი კი ტყუოდა: „მიტანა
+                    10.00" საკომისიოს გვერდით იდგა, საკომისიოს მინუსი
+                    ეწერა, მიტანას არაფერი, და ვენდორი ბუნებრივად
+                    კითხულობდა მასაც ხარჯად. ეს ცოცხალ ტესტზე გამოჩნდა:
+                    ფაუნდერმა იკითხა, 35 ლარიან ნივთზე მიტანა რატომ
+                    აკლდება.
+
+                    სინამდვილეში მიტანას მყიდველი იხდის და ის ვენდორს
+                    **ემატება**, რადგან კურიერსაც ვენდორი უხდის. საკომისიო
+                    კი მხოლოდ ნივთს ეხება და არა მიტანას. ორივე ახლა
+                    ცხადად წერია, სიტყვითაც და ნიშნითაც. */}
                 <div className="tnum flex flex-col gap-1 border-t border-gray-200 bg-gray-50 p-4 text-sm">
                   <div className="flex justify-between text-gray-600">
-                    <span>პროდუქტები</span>
+                    <span>პროდუქტის გაყიდვა</span>
                     <span>{gel(order.itemsTotal)}</span>
                   </div>
                   <div className="flex justify-between text-gray-600">
-                    <span>მიტანა</span>
-                    <span>{gel(order.deliveryFee)}</span>
-                  </div>
-                  <div className="flex justify-between text-gray-600">
-                    <span>პლატფორმის საკომისიო ({order.commissionPercent}%)</span>
+                    <span>საკომისიო ({order.commissionPercent}%)</span>
                     <span className="text-primary-600">
                       −{gel(order.commissionAmount)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-gray-600">
+                    <span>
+                      მიტანა
+                      <span className="text-gray-400"> · კურიერისთვის</span>
+                    </span>
+                    <span className="text-mint-700">
+                      +{gel(order.deliveryFee)}
                     </span>
                   </div>
                   <div className="mt-1 flex justify-between border-t border-gray-200 pt-2 font-semibold text-mint-700">
@@ -298,15 +399,35 @@ export default function VendorOrdersPage() {
                           {busy ? "მუშავდება" : stepLabel[step]}
                         </Button>
                       )}
-                      {order.status !== "cancelled" && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
+                      {/* ჩაბარებულზე გაუქმება ღილაკად აღარ დგას.
+
+                          ის არ იკრძალება: ნივთი შეიძლება ჩაბარების შემდეგ
+                          დაბრუნდეს და მაშინ თანხაც უკან მიდის. მაგრამ
+                          დასრულებულ შეკვეთაზე ეს იშვიათი გამონაკლისია და
+                          არა ჩვეულებრივი ნაბიჯი, ანუ სხვა ღილაკების
+                          გვერდით დგომა მას იმაზე ახლოს აყენებდა, ვიდრე
+                          იმსახურებს. ტექსტურ ბმულად ის იპოვება მაშინ,
+                          როცა მართლა სჭირდება. */}
+                      {order.status === "delivered" ? (
+                        <button
+                          type="button"
                           disabled={busy}
                           onClick={() => askCancel(order)}
+                          className="text-xs text-gray-500 underline-offset-2 hover:text-sale-700 hover:underline disabled:opacity-55"
                         >
-                          გაუქმების მოთხოვნა
-                        </Button>
+                          გაუქმება და თანხის დაბრუნება
+                        </button>
+                      ) : (
+                        order.status !== "cancelled" && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => askCancel(order)}
+                          >
+                            გაუქმების მოთხოვნა
+                          </Button>
+                        )
                       )}
                       </div>
                     </div>

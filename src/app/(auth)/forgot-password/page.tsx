@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { authErrorMessage, resetPassword } from "@/services/auth";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Card, Container, Notice } from "@/components/ui/Surface";
@@ -13,15 +12,27 @@ export default function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  /* გაგზავნა ჩვენს მარშრუტზე და არა Firebase-ის SDK-ზე: წერილს Resend
+     აგზავნის ქართულად და ბმული ჩვენს დომენზე რჩება. იხ.
+     `src/lib/server/password-reset.ts`. */
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
     setSubmitting(true);
     try {
-      await resetPassword(email.trim());
+      const response = await fetch("/api/auth/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        setError(data.error ?? "წერილის გაგზავნა ვერ მოხერხდა. სცადეთ ცოტა ხანში.");
+        return;
+      }
       setSent(true);
-    } catch (caught) {
-      setError(authErrorMessage(caught));
+    } catch {
+      setError("ქსელის შეცდომა, შეამოწმეთ ინტერნეტ-კავშირი");
     } finally {
       setSubmitting(false);
     }

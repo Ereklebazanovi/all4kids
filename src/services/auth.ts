@@ -3,7 +3,8 @@ import {
   signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
-  sendPasswordResetEmail,
+  verifyPasswordResetCode,
+  confirmPasswordReset,
   linkWithCredential,
   EmailAuthProvider,
   GoogleAuthProvider,
@@ -59,31 +60,40 @@ export async function loginWithGoogle(): Promise<void> {
   await ensureUserDoc(cred.user);
 }
 
+/* ==========================================================================
+   პაროლის აღდგენა, მეორე ნახევარი.
+
+   წერილს **ჩვენი** სერვერი აგზავნის (`/api/auth/reset`), რადგან Firebase-ის
+   საკუთარი წერილი უცხო დომენზე მიჰყავს ადამიანი ზუსტად იმ წამს, როცა ის
+   ფიშინგზე ფიქრობს. სანაცვლოდ კოდის შემოწმება და პაროლის ჩაწერა ისევ
+   Firebase-ის ორი ფუნქციაა: საკუთარი ტოკენი, საკუთარი ვადა და საკუთარი
+   შენახვა აქ მხოლოდ წააგებდა.
+   ========================================================================== */
+
 /**
- * პაროლის აღდგენის ბმულის გაგზავნა.
+ * ბმულის კოდი ვარგისია?
  *
- * `auth/user-not-found` განზრახ ჩუმად გადის და შეცდომად არ ითვლება.
- * წინააღმდეგ შემთხვევაში ეს ფორმა ანგარიშების სიის შესამოწმებელ
- * იარაღად იქცევა: ვინმე ცდის მისამართებს და ერთმანეთისგან არჩევს,
- * რომელზეა ანგარიში და რომელზე არა. ამიტომ პასუხი ყოველთვის ერთია,
- * არსებულ და არარსებულ ელფოსტაზე ერთნაირად.
- *
- * ფორმატის შეცდომა (`auth/invalid-email`) და მცდელობების ჭარბი რაოდენობა
- * კი ისევ ზევით მიდის: პირველი ბეჭდვითი შეცდომაა, რომელსაც ადამიანი
- * თავად ასწორებს, მეორე კი ეუბნება, რატომ არაფერი ხდება.
- *
- * `actionCodeSettings` არ გადაეცემა: მასში ჩაწერილი მისამართი Firebase-ის
- * ნებადართული დომენების სიაშიც უნდა იდგეს, ანუ იქ დაშვებული შეცდომა
- * აღდგენას მთლიანად ტეხავს. ნაგულისხმევი გზა Firebase-ის გვერდზე
- * მიჰყავს ადამიანი, სადაც პაროლს აყენებს და უკან ბრუნდება.
+ * აბრუნებს იმ ელფოსტას, რომელსაც ეს კოდი ეკუთვნის. შემოწმება ფორმის
+ * **ჩვენებამდე** ხდება და არა გაგზავნის შემდეგ: ვადაგასული ბმულის შემთხვევაში
+ * ადამიანმა ახალი პაროლი ორჯერ რომ აკრიფოს და მერე გაიგოს, რომ ამაოდ, ეს
+ * ზედმეტი ნაბიჯია იქ, სადაც ის ისედაც გაღიზიანებულია.
  */
-export async function resetPassword(email: string): Promise<void> {
-  try {
-    await sendPasswordResetEmail(auth, email);
-  } catch (caught) {
-    if (caught instanceof FirebaseError && caught.code === "auth/user-not-found") return;
-    throw caught;
-  }
+export async function verifyResetCode(code: string): Promise<string> {
+  return verifyPasswordResetCode(auth, code);
+}
+
+/**
+ * ახალი პაროლის ჩაწერა და მაშინვე შესვლა.
+ *
+ * შესვლა იმიტომ, რომ ამ წამში ორივე ნაწილი ხელთ გვაქვს: ელფოსტა კოდიდან
+ * ამოვიკითხეთ, პაროლი ადამიანმა ეს-ესაა აკრიფა. მისი შესვლის გვერდზე გაშვება
+ * იმავე ორი ველის მეორედ შევსებას ნიშნავდა.
+ */
+export async function applyNewPassword(code: string, password: string): Promise<void> {
+  const email = await verifyPasswordResetCode(auth, code);
+  await confirmPasswordReset(auth, code, password);
+  const cred = await signInWithEmailAndPassword(auth, email, password);
+  await ensureUserDoc(cred.user);
 }
 
 /**
@@ -181,6 +191,16 @@ export function authErrorMessage(error: unknown): string {
       return "უსაფრთხოებისთვის შედით ხელახლა და სცადეთ თავიდან";
     case "auth/network-request-failed":
       return "ქსელის შეცდომა, შეამოწმეთ ინტერნეტ-კავშირი";
+    /* აღდგენის ბმულის სამი მდგომარეობა. ისინი ახლა **ჩვენს** გვერდზე
+       ჩნდება და არა Firebase-ისაზე, ანუ ქართული ტექსტი მათზე ისევე
+       სავალდებულოა, როგორც პაროლის შეცდომაზე. ორივე პირველი ერთ რამეს
+       ნიშნავს ადამიანისთვის: ეს ბმული აღარ ვარგა, ახალი სთხოვე. */
+    case "auth/expired-action-code":
+      return "ბმულს ვადა გაუვიდა. მოითხოვეთ ახალი ბმული.";
+    case "auth/invalid-action-code":
+      return "ბმული არასწორია ან უკვე გამოყენებულია. მოითხოვეთ ახალი ბმული.";
+    case "auth/user-disabled":
+      return "ანგარიში დაბლოკილია. დაგვიკავშირდით.";
     default:
       return "დაფიქსირდა შეცდომა, სცადეთ თავიდან";
   }

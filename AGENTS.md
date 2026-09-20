@@ -261,6 +261,36 @@ inside the catalog once a parent is selected.
   emailed on purpose: choosing a subset means a second table that drifts behind
   the event list, and today's volume makes the extra mail harmless. If that
   changes, filter it there and nowhere else.
+- **The password reset is the one email that does not go through `notify()`,
+  and the reason is the rule, not an exception to it.** `notify()` exists so
+  that one event tells one story across every channel a *recipient* has. A
+  password reset goes by definition to somebody who cannot sign in: an in-app
+  notification they can never open and a push to a device they cannot
+  authenticate are not the same story told twice, they are noise written to a
+  document the person will never reach. So `sendResetEmail`
+  (`src/lib/server/password-reset.ts`) calls `sendEmail` directly, and it is
+  the only thing in the project allowed to. **Firebase's own
+  `sendPasswordResetEmail` is deliberately not used**: its link lands on
+  `all4kids-7dee8.firebaseapp.com`, and a stranger domain is exactly the
+  signal people are taught to distrust at the precise moment they are checking
+  whether a reset mail is genuine. Firebase still *makes* the link
+  (`generatePasswordResetLink`); we take only the `oobCode` out of it and hang
+  it on `/reset-password`, so the token, its lifetime and its storage stay
+  Firebase's problem, which is the one part a hand-rolled version could only
+  lose at. Two traps are already paid for. `generatePasswordResetLink` does
+  **not** report an unknown address cleanly: it throws `auth/internal-error`
+  with `INTERNAL ASSERT FAILED`, indistinguishable from a real fault, which
+  made an unknown address answer 502 while a real one answered 200, a perfect
+  account-enumeration oracle; `getUserByEmail` is checked first because it
+  says `auth/user-not-found` plainly, and matching on the message string was
+  rejected because an SDK update would silently reopen the hole. And this is
+  the **only unauthenticated route in the project that sends mail**, so it
+  carries its own ceiling in `passwordResets`: `addr:{sha256}` bounds one
+  inbox, `day:{day}` bounds the domain's reputation, since ten thousand
+  addresses asked once each pass every per-address check and still drown us in
+  bounces, and a burnt sending domain takes the order receipts with it. Both
+  are charged in one transaction before the send and closed in
+  `firestore.rules` for the same reason `contactViews` is.
 - **SMS is the one channel that costs money, so it is the one channel with a
   subset, a ceiling, and an off switch.** A Georgian message is Unicode, which
   means one SMS is 70 UTF-16 units, not 160, and the 71st character silently
@@ -582,6 +612,19 @@ assert a fourth, that the page tone darkened no grey against the old
 `#f8fafc`. That check was retired on purpose: it passed the invisible
 background, because measuring only contrast always scores the palest option
 highest.
+
+`node --env-file=.env.local e2e-reset.mjs` guards the password reset, and it
+needs a build and a server on port 3100 because half of what it checks is the
+route and not the library. It proves the one assumption the whole design rests
+on: that an `oobCode` lifted out of Firebase's link still verifies, still sets
+the password, and still dies after one use when it is spent on **our** page
+instead of Firebase's. It also proves the two things a build cannot see, that
+an unknown address and a known one answer identically, and that the
+per-address ceiling stops at five rather than counting past it. It created
+real users and real counter documents and deletes both afterwards. Note that
+`sendEmail` refuses `@example.com` by design, so a test account never costs a
+real send, and the ceiling test deliberately uses an address that does not
+exist: charging happens before the lookup, so the counter still moves.
 
 `node sms-check.mjs` guards the SMS channel and needs neither a server nor a
 build: it runs the real number normaliser, measures all five message texts in

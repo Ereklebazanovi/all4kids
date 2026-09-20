@@ -90,6 +90,14 @@ export interface EmailMessage {
   body: string;
   /** ფარდობითი გზა საიტზე. წერილში ის აბსოლუტური ხდება */
   href?: string;
+  /**
+   * ბმულის წარწერა.
+   *
+   * ნაგულისხმევი „გახსენით საიტზე" შეტყობინებებს ეხება, სადაც ბმული
+   * დამატებითი ნაბიჯია. პაროლის აღდგენაში ის თავად საქმეა და ზოგადი
+   * წარწერა ადამიანს არ ეუბნება, რას აკეთებს დაჭერით.
+   */
+  linkLabel?: string;
   /** ჩამონათვალი ტექსტის ქვემოთ: შეკვეთის ნივთები და ჯამი */
   lines?: string[];
 }
@@ -110,9 +118,9 @@ function escape(value: string): string {
  * აბზაცი და ერთი ბმული ყველა კლიენტში ერთნაირად იხატება, მათ შორის ტელეფონზე
  * და ბნელ თემაზე. ფერი მხოლოდ ბმულზეა, დანარჩენი ტექსტია.
  */
-function html({ subject, body, href, lines }: EmailMessage): string {
+function html({ subject, body, href, lines, linkLabel }: EmailMessage): string {
   const link = href
-    ? `<p style="margin:24px 0 0"><a href="${absoluteUrl(href)}" style="color:#5c24bc;font-weight:600">გახსენით საიტზე</a></p>`
+    ? `<p style="margin:24px 0 0"><a href="${absoluteUrl(href)}" style="color:#5c24bc;font-weight:600">${escape(linkLabel ?? "გახსენით საიტზე")}</a></p>`
     : "";
 
   /* ჩამონათვალი ჩარჩოში: წერილში სწორედ ეს არის ის ნაწილი, რომელსაც ადამიანი

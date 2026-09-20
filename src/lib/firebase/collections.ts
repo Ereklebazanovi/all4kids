@@ -15,6 +15,7 @@ export const COLLECTIONS = {
   bookingRequests: "bookingRequests",
   communityPosts: "communityPosts",
   contactViews: "contactViews", // ვინ რამდენი ნომერი ნახა დღეს
+  passwordResets: "passwordResets", // პაროლის აღდგენის ჭერი, იხ. server/password-reset.ts
   searchMisses: "searchMisses", // რა ეძებეს კატალოგში და ვერ იპოვეს
   blogPosts: "blogPosts",
   settings: "settings",

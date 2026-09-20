@@ -9,8 +9,10 @@ import {
   getAllCategories,
   getCategoryRequests,
   renameCategory,
+  setCategoryImage,
   setCategoryRequestStatus,
 } from "@/services/categories";
+import ImageUploader from "@/components/ImageUploader";
 import { buildCategoryTree, type CategoryNode } from "@/lib/taxonomy";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
@@ -101,6 +103,25 @@ export default function AdminCategoriesPage() {
     await renameCategory(category.id, name);
     setEditingId(null);
     await load();
+  }
+
+  /**
+   * განყოფილების გარეკანი.
+   *
+   * ჩაწერა `/api/admin/categories/cover`-ზე გადის და არა პირდაპირ
+   * Firestore-ში: მთავარი გვერდი ქეშირებულია, ანუ ჩაწერას
+   * `refreshCatalog()` უნდა მოჰყვეს, ის კი მხოლოდ სერვერზე მუშაობს.
+   * ამის გარეშე ადმინი ფოტოს ატვირთავდა, გვერდზე ძველს დაინახავდა და
+   * იფიქრებდა, რომ ატვირთვა არ მუშაობს.
+   */
+  async function handleCover(category: Category, publicId: string) {
+    setError("");
+    try {
+      await setCategoryImage(category.id, publicId);
+      await load();
+    } catch {
+      setError("გარეკანი ვერ შეინახა. სცადეთ ხელახლა.");
+    }
   }
 
   async function handleDelete(node: Category, children: Category[]) {
@@ -310,6 +331,7 @@ export default function AdminCategoriesPage() {
                           onEditCancel={() => setEditingId(null)}
                           onEditSave={handleRename}
                           onDelete={handleDelete}
+                          onCoverChange={handleCover}
                         />
                       ))}
                     </ul>
@@ -335,6 +357,7 @@ function CategoryRow({
   onEditCancel,
   onEditSave,
   onDelete,
+  onCoverChange,
 }: {
   node: CategoryNode;
   open: boolean;
@@ -346,6 +369,7 @@ function CategoryRow({
   onEditCancel: () => void;
   onEditSave: (category: Category) => void;
   onDelete: (category: Category, children: Category[]) => void;
+  onCoverChange: (category: Category, publicId: string) => void;
 }) {
   const { category, children } = node;
 
@@ -411,6 +435,32 @@ function CategoryRow({
 
         {renderActions(category, children)}
       </div>
+
+      {open && (
+        <div className="border-t border-gray-100 bg-gray-50 px-4 py-3">
+          <p className="label-caps mb-1 text-gray-500">გარეკანი მთავარ გვერდზე</p>
+          {/* რატომ არის ეს აქ.
+
+              ადრე განყოფილების სახეს **ბოლოს ატვირთული პროდუქტის ფოტო**
+              იღებდა. ეს ლატარია იყო: სახეს ის ფლობდა, ვინც ბოლოს ატვირთა,
+              მთავარი გვერდი ყოველ დღე თავისით იცვლებოდა და ვენდორებს
+              შორისაც უსამართლო იყო. ახლა არჩევანი აქ კეთდება.
+
+              ცარიელი ველი შეცდომა არ არის: მაშინ ისევ ბოლო პროდუქტის ფოტო
+              ჩადგება, ანუ ახალი განყოფილება ცარიელ ბარათად არ დარჩება. */}
+          <p className="mb-3 text-xs leading-relaxed text-gray-500">
+            {category.imageUrl
+              ? "ეს ფოტო ჩანს მთავარ გვერდზე. წაშლისას ისევ ბოლოს დამატებული პროდუქტის ფოტო ჩადგება."
+              : "ფოტო არ არის, ამიტომ ბოლოს დამატებული პროდუქტის ფოტო ჩანს. ატვირთეთ, რომ არჩევანი თქვენი იყოს."}
+          </p>
+          <ImageUploader
+            images={category.imageUrl ? [category.imageUrl] : []}
+            max={1}
+            onAdd={(publicId) => onCoverChange(category, publicId)}
+            onRemove={() => onCoverChange(category, "")}
+          />
+        </div>
+      )}
 
       {open && (
         <ul className="border-t border-gray-100 bg-gray-50">

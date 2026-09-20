@@ -73,6 +73,36 @@ export async function renameCategory(
   await updateDoc(doc(db, COLLECTIONS.categories, categoryId), { name });
 }
 
+/**
+ * განყოფილების გარეკანი.
+ *
+ * სერვერზე გადის და არა პირდაპირ Firestore-ში, თუმცა წესები ადმინს
+ * ჩაწერას უშვებდა: მთავარი გვერდი ქეშირებულია და ჩაწერას
+ * `refreshCatalog()` უნდა მოჰყვეს, რომელიც მხოლოდ სერვერზე მუშაობს.
+ * ამის გარეშე ადმინი ფოტოს ატვირთავდა და გვერდზე ძველს დაინახავდა.
+ *
+ * ცარიელი მნიშვნელობა ველს შლის, ანუ გარეკანი ისევ ბოლოს დამატებული
+ * პროდუქტის ფოტოზე გადადის (იხ. `getCategoryCovers`).
+ */
+export async function setCategoryImage(
+  categoryId: string,
+  imageUrl: string
+): Promise<void> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/admin/categories/cover", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ categoryId, imageUrl }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "გარეკანი ვერ შეინახა");
+  }
+}
+
 export async function deleteCategory(categoryId: string): Promise<void> {
   await deleteDoc(doc(db, COLLECTIONS.categories, categoryId));
 }

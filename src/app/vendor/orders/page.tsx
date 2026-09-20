@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MapPin, Phone } from "lucide-react";
+import { ChevronRight, MapPin, Phone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
   getVendorOrders,
@@ -19,8 +19,10 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { formatDateTime, gel } from "@/lib/format";
+import { cn } from "@/lib/cn";
 import {
   FULFILLMENT_LABEL,
+  FULFILLMENT_ORDER,
   nextFulfillmentStatus,
   type ProgressStatus,
 } from "@/lib/order-status";
@@ -237,7 +239,55 @@ export default function VendorOrdersPage() {
                   </div>
                 ) : (
                   (step || order.status !== "cancelled") && (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-gray-200 p-4">
+                    <div className="flex flex-col gap-3 border-t border-gray-200 p-4">
+                      {/* ეტაპების ზოლი ღილაკის თავზე.
+
+                          ადრე აქ მხოლოდ ერთი ცვალებადი ღილაკი იდგა და ის
+                          მხოლოდ შემდეგ ნაბიჯს ამბობდა. ვენდორი ვერ ხედავდა
+                          სად დგას და რამდენი დარჩა: სამი დაჭერა სამივეჯერ
+                          ახალ უსახელო ღილაკს ხსნიდა.
+
+                          dropdown განზრახ არ არის: სტატუსი უკან არ იხსნება,
+                          dropdown კი პირიქით გპირდება, თანაც შემთხვევით
+                          არჩევა SMS-ს გააგზავნინებდა. */}
+                      {order.status !== "cancelled" && (
+                        <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                          {FULFILLMENT_ORDER.map((stage, stageIndex) => {
+                            const currentIndex = FULFILLMENT_ORDER.indexOf(
+                              order.status as ProgressStatus
+                            );
+                            const done = stageIndex <= currentIndex;
+                            const isCurrent = stageIndex === currentIndex;
+                            return (
+                              <li
+                                key={stage}
+                                className="flex items-center gap-1.5"
+                              >
+                                <span
+                                  className={cn(
+                                    "rounded-full px-2 py-0.5 text-xs font-medium",
+                                    isCurrent
+                                      ? "bg-secondary-600 text-white"
+                                      : done
+                                        ? "bg-mint-100 text-mint-800"
+                                        : "bg-gray-100 text-gray-400"
+                                  )}
+                                >
+                                  {stageIndex + 1}. {FULFILLMENT_LABEL[stage]}
+                                </span>
+                                {stageIndex < FULFILLMENT_ORDER.length - 1 && (
+                                  <ChevronRight
+                                    size={12}
+                                    className="text-gray-300"
+                                  />
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
                       {step && (
                         <Button
                           variant="secondary"
@@ -258,6 +308,7 @@ export default function VendorOrdersPage() {
                           გაუქმების მოთხოვნა
                         </Button>
                       )}
+                      </div>
                     </div>
                   )
                 )}

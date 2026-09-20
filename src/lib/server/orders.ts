@@ -565,10 +565,14 @@ export async function applyPaymentResult(
     phone: string;
     lines: string[];
   }[] = [];
+  /* ჯამი ადმინის შეტყობინებისთვის. ტრანზაქციის გარეთ, იმავე მიზეზით რაც
+     ზემოთ ორი: `order` მხოლოდ მის შიგნით არსებობს. */
+  let paidTotal = 0;
 
   await adminDb.runTransaction(async (tx) => {
     paidVendors = [];
     receipts = [];
+    paidTotal = 0;
 
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists) throw new CheckoutError("შეკვეთა ვერ მოიძებნა");
@@ -643,6 +647,7 @@ export async function applyPaymentResult(
          მაღაზიის ჯამი იყოს. */
       if (delivery > 0) lines.push(`მიტანა: ${gel(delivery)}`);
       lines.push(`სულ გადახდილი: ${gel(order.totalAmount)}`);
+      paidTotal = order.totalAmount;
 
       receipts = [
         {
@@ -705,6 +710,33 @@ export async function applyPaymentResult(
       sms: { event: "order_created" as const, orderId },
     }))
   );
+
+  /* ადმინის ასლი.
+
+     აქამდე ადმინს ახალ შეკვეთაზე არაფერი მისდიოდა: შეტყობინება მხოლოდ
+     გამონაკლისებზე მიდიოდა (დაბრუნების და გაუქმების მოთხოვნა, მოდერაცია),
+     წარმატებულ გაყიდვაზე კი არა. ფაუნდერის გადაწყვეტილება, 21 სექტემბერი:
+     პლატფორმის დირექტორს გაყიდვების სრული სურათი უნდა ჰქონდეს და არა
+     მხოლოდ პრობლემების.
+
+     `paidVendors.length` და არა `subOrders.length`: გაუქმებული ქვე-შეკვეთა
+     ზემოთ გამოტოვებულია, ანუ ადმინმა უნდა დაინახოს, რამდენ მაღაზიას
+     ერგო ფული და არა რამდენი იყო კალათაში.
+
+     SMS-ს ეს მოვლენა განზრახ არ ატარებს: ფასიანი არხის ქვესიმრავლე
+     ხუთია და ადმინის ინფორმირება მასში არ შედის. მეილი და in-app
+     `notify()`-ს ისედაც ავტომატურად მიაქვს. */
+  if (paidVendors.length > 0) {
+    await notify(
+      (await adminUids()).map((uid) => ({
+        uid,
+        type: "order.paid" as const,
+        title: `ახალი შეკვეთა #${orderId.slice(0, 8)}`,
+        body: `${gel(paidTotal)}, ${paidVendors.length} მაღაზია.`,
+        href: "/admin/orders",
+      }))
+    );
+  }
 }
 
 /**

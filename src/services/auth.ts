@@ -3,6 +3,7 @@ import {
   signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
+  sendPasswordResetEmail,
   linkWithCredential,
   EmailAuthProvider,
   GoogleAuthProvider,
@@ -59,6 +60,33 @@ export async function loginWithGoogle(): Promise<void> {
 }
 
 /**
+ * პაროლის აღდგენის ბმულის გაგზავნა.
+ *
+ * `auth/user-not-found` განზრახ ჩუმად გადის და შეცდომად არ ითვლება.
+ * წინააღმდეგ შემთხვევაში ეს ფორმა ანგარიშების სიის შესამოწმებელ
+ * იარაღად იქცევა: ვინმე ცდის მისამართებს და ერთმანეთისგან არჩევს,
+ * რომელზეა ანგარიში და რომელზე არა. ამიტომ პასუხი ყოველთვის ერთია,
+ * არსებულ და არარსებულ ელფოსტაზე ერთნაირად.
+ *
+ * ფორმატის შეცდომა (`auth/invalid-email`) და მცდელობების ჭარბი რაოდენობა
+ * კი ისევ ზევით მიდის: პირველი ბეჭდვითი შეცდომაა, რომელსაც ადამიანი
+ * თავად ასწორებს, მეორე კი ეუბნება, რატომ არაფერი ხდება.
+ *
+ * `actionCodeSettings` არ გადაეცემა: მასში ჩაწერილი მისამართი Firebase-ის
+ * ნებადართული დომენების სიაშიც უნდა იდგეს, ანუ იქ დაშვებული შეცდომა
+ * აღდგენას მთლიანად ტეხავს. ნაგულისხმევი გზა Firebase-ის გვერდზე
+ * მიჰყავს ადამიანი, სადაც პაროლს აყენებს და უკან ბრუნდება.
+ */
+export async function resetPassword(email: string): Promise<void> {
+  try {
+    await sendPasswordResetEmail(auth, email);
+  } catch (caught) {
+    if (caught instanceof FirebaseError && caught.code === "auth/user-not-found") return;
+    throw caught;
+  }
+}
+
+/**
  * სტუმრის სესია.
  *
  * რეგისტრაციის იძულება პირველ ყიდვამდე კონვერსიის დაკარგვის ყველაზე
@@ -105,7 +133,16 @@ export async function logout(): Promise<void> {
   await signOut(auth);
 }
 
-/** Firebase-ის შეცდომის კოდი → ქართული შეტყობინება */
+/**
+ * Firebase-ის შეცდომის კოდი → ქართული შეტყობინება.
+ *
+ * ახალი კოდის დამატება აქ სავალდებულოა და არა სასურველი. `default`-ის
+ * ზოგადი ტექსტი კონფიგურაციის შეცდომას ზუსტად ისევე გამოიყურება, როგორც
+ * არასწორად აკრეფილ პაროლს, და სწორედ ამან დამალა `auth/unauthorized-domain`
+ * იმ დღიდან, როცა საიტი საკუთარ დომენზე გადავიდა: Google-ით შესვლა
+ * ცოცხალ საიტზე არ მუშაობდა, ეკრანზე კი ეწერა „სცადეთ თავიდან", ანუ
+ * ხარვეზი მომხმარებლის შეცდომად ითვლებოდა.
+ */
 export function authErrorMessage(error: unknown): string {
   const code = error instanceof FirebaseError ? error.code : "";
   switch (code) {
@@ -123,6 +160,21 @@ export function authErrorMessage(error: unknown): string {
       return "ძალიან ბევრი მცდელობა, სცადეთ მოგვიანებით";
     case "auth/popup-closed-by-user":
       return "ავტორიზაციის ფანჯარა დაიხურა, სცადეთ თავიდან";
+    /* ეს ორი კონფიგურაციის ხარვეზია და არა მომხმარებლისა, ამიტომ ტექსტი
+       მას ბრალს არ სდებს და გამოსავალს აძლევს: ელფოსტა და პაროლი მაშინაც
+       მუშაობს, როცა Google გამორთულია ან დომენი ნებადართული არ არის. */
+    case "auth/unauthorized-domain":
+      return "Google-ით შესვლა ამ მისამართიდან დაბლოკილია. შედით ელფოსტითა და პაროლით, ხარვეზს მოვაგვარებთ.";
+    case "auth/operation-not-allowed":
+      return "ავტორიზაციის ეს გზა ამჟამად გამორთულია. შედით ელფოსტითა და პაროლით.";
+    case "auth/popup-blocked":
+      return "ბრაუზერმა ავტორიზაციის ფანჯარა დაბლოკა. დაუშვით ამომხტარი ფანჯრები ამ საიტისთვის და სცადეთ თავიდან.";
+    /* ორი ფანჯარა ერთდროულად: ჩვეულებრივ ორჯერ დაჭერის შედეგია, ანუ
+       შეცდომა კი არა, გასაგებად სათქმელი ამბავია. */
+    case "auth/cancelled-popup-request":
+      return "წინა მცდელობა შეწყდა. დააჭირეთ ღილაკს კიდევ ერთხელ.";
+    case "auth/account-exists-with-different-credential":
+      return "ამ ელფოსტით ანგარიში სხვა ხერხით შეიქმნა. შედით ელფოსტითა და პაროლით.";
     case "auth/credential-already-in-use":
       return "ამ ელფოსტით ანგარიში უკვე არსებობს. გაიარეთ შესვლა.";
     case "auth/requires-recent-login":

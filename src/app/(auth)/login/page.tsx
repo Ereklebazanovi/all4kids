@@ -67,6 +67,15 @@ export default function LoginPage() {
             />
           </Field>
 
+          {/* ბმული ველის ქვეშ და არა ბარათის ბოლოში: ადამიანი მას მაშინ
+              ეძებს, როცა პაროლის ველს უყურებს და ვერ ახსენდება. */}
+          <Link
+            href="/forgot-password"
+            className="-mt-2 self-end text-sm text-secondary-700 hover:underline"
+          >
+            დაგავიწყდათ პაროლი?
+          </Link>
+
           {error && <Notice>{error}</Notice>}
 
           <Button type="submit" size="lg" full disabled={submitting}>

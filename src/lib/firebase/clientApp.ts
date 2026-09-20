@@ -15,6 +15,21 @@ const firebaseConfig = {
 const app: FirebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 export const auth: Auth = getAuth(app);
+
+/* ენა აქ ეწერება და არა ცალკეულ ნაკადში: `languageCode` თან სდევს
+   `X-Firebase-Locale` სათაურს ყველა მოთხოვნაში, ანუ პაროლის აღდგენის
+   სისტემური წერილიც და Google-ის ამომხტარი ფანჯარაც ერთსა და იმავე ენას
+   ხედავენ. ერთ ადგილას დაყენებული სჯობს, თორემ ერთი ახალი ნაკადი ჩუმად
+   ინგლისურად ილაპარაკებდა.
+
+   `useDeviceLanguage()` განზრახ არ გამოიყენება: საიტი ქართულია და
+   ინგლისურენოვან ტელეფონზე მყოფი ქართველი მომხმარებელი ქართულ წერილს
+   უნდა იღებდეს, მოწყობილობის პარამეტრი აქ არჩევანი არ არის.
+
+   წერილის ნამდვილი ტექსტი Firebase Console-ის შაბლონშია და არა კოდში:
+   ეს ველი მხოლოდ ირჩევს, რომელი შაბლონი წავა. */
+auth.languageCode = "ka";
+
 export const db: Firestore = getFirestore(app);
 export const storage: FirebaseStorage = getStorage(app);
 

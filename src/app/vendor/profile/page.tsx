@@ -136,7 +136,18 @@ export default function VendorProfilePage() {
 
     setBusy(true);
     try {
-      await updateDoc(doc(db, COLLECTIONS.vendors, firebaseUser.uid), {
+      /* ცვლილება ცალკე ცვლადში და არა პირდაპირ `updateDoc`-ში.
+
+         მიზეზი ბაგი იყო: გვერდი `vendor`-ს მხოლოდ ჩატვირთვისას კითხულობს,
+         ანუ შენახვის შემდეგ ის მოძველებული რჩებოდა. ვენდორი ანგარიშის
+         ნომერს წერდა, ხედავდა „შენახულია"-ს და **იქვე, იმავე ეკრანზე**
+         კითხულობდა „საბანკო ანგარიში შევსებული არ არის". ბაზაში ყველაფერი
+         სწორად იწერებოდა, მხოლოდ ეკრანი ტყუოდა, რაც უარესია: ადამიანი
+         ასკვნის, რომ შენახვა არ მუშაობს, და თავიდან წერს.
+
+         იგივე ობიექტი მიდის ბაზაშიც და ეკრანზეც, ანუ ორი წყარო ვეღარ
+         დაშორდება. */
+      const patch = {
         businessName: businessName.trim(),
         description: description.trim(),
         contacts: {
@@ -163,7 +174,10 @@ export default function VendorProfilePage() {
         },
         ...(payout ? { payout } : {}),
         updatedAt: Date.now(),
-      });
+      };
+
+      await updateDoc(doc(db, COLLECTIONS.vendors, firebaseUser.uid), patch);
+      setVendor((current) => (current ? { ...current, ...patch } : current));
       setSaved("შენახულია");
       if (payout) setIban(formatIban(payout.iban));
     } catch {

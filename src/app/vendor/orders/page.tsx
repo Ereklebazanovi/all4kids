@@ -11,6 +11,7 @@ import {
 } from "@/services/orders";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import {
   Badge,
   Card,
@@ -87,6 +88,8 @@ export default function VendorOrdersPage() {
      ჩატვირთვისას უკან გადაბრუნდებოდა. ამიტომ ის აქ გამოითვლება და
      არსად არ ინახება. */
   const [tab, setTab] = useState<TabId | null>(null);
+  /* რომელ შეკვეთაზეა გაუქმების ფანჯარა გახსნილი. `null` ნიშნავს დახურულს. */
+  const [cancelling, setCancelling] = useState<VendorOrder | null>(null);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -114,18 +117,10 @@ export default function VendorOrdersPage() {
 
   /* გაუქმებას ვენდორი ითხოვს, ატარებს კი ადმინი: შეკვეთა უკვე გადახდილია
      და თანხის დაბრუნება ხელით ხდება. */
-  async function askCancel(order: VendorOrder) {
-    const reason = prompt(
-      "რატომ უნდა გაუქმდეს ეს შეკვეთა? ადმინისტრატორი ამ ტექსტს დაინახავს:"
-    );
-    if (reason === null) return;
+  async function askCancel(order: VendorOrder, reason: string) {
     setBusyId(order.orderId);
     try {
-      await requestCancel(
-        order.orderId,
-        order.vendorId,
-        reason.trim() || "მიზეზი მითითებული არ არის"
-      );
+      await requestCancel(order.orderId, order.vendorId, reason);
       setOrders((previous) =>
         previous.map((item) =>
           item.orderId === order.orderId
@@ -133,6 +128,7 @@ export default function VendorOrdersPage() {
             : item
         )
       );
+      setCancelling(null);
     } finally {
       setBusyId(null);
     }
@@ -207,8 +203,24 @@ export default function VendorOrdersPage() {
             const step = nextFulfillmentStatus(order.status);
             const busy = busyId === order.orderId;
 
+            const cancelled = order.status === "cancelled";
+
             return (
-              <Card as="li" key={order.orderId} className="flex flex-col">
+              /* გაუქმებული ბარათი ჩამქრალია და არა წითელი.
+
+                 ის ვენდორს აღარაფერს სთხოვს, ანუ ყურადღების მიპყრობა
+                 ზიანია და არა სარგებელი: სიაში ცოცხალ შეკვეთებს შორის
+                 წითელი ბლოკი ყოველ ჯერზე თვალს იტაცებდა იმაზე, რაც უკვე
+                 დამთავრებულია. ბეჯი სათაურში კი აგრძელებს თქმას, რომ ეს
+                 გაუქმებულია. */
+              <Card
+                as="li"
+                key={order.orderId}
+                className={cn(
+                  "flex flex-col",
+                  cancelled && "border-gray-200 bg-gray-50/60 opacity-75"
+                )}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-4">
                   <div>
                     <p className="font-mono text-xs text-gray-400">
@@ -303,11 +315,22 @@ export default function VendorOrdersPage() {
                       +{gel(order.deliveryFee)}
                     </span>
                   </div>
-                  <div className="mt-1 flex justify-between border-t border-gray-200 pt-2 font-semibold text-mint-700">
+                  {/* გაუქმებულზე ჯამი გადახაზულია და ნულს ამბობს.
+
+                      აქამდე ის ისევ „დაგრჩებათ 41.50"-ს წერდა, რაც
+                      გაუქმების შემდეგ უბრალოდ ტყუილია: ბალანსიდან ეს
+                      თანხა უკვე ჩამოიჭრა (გაზომილია, `pendingBalance`
+                      ნულზე ჩამოვიდა). ფულის ეკრანი ვერაფერს დაპირდება
+                      ისეთს, რაც აღარ მოვა. */}
+                  <div className="mt-1 flex justify-between border-t border-gray-200 pt-2 font-semibold">
                     {/* იგივე სიტყვა, რაც ფინანსების ცხრილში: ერთი და იმავე
                         რიცხვს ორ ეკრანზე ორი სახელი არ უნდა ჰქონდეს. */}
-                    <span>დაგრჩებათ</span>
-                    <span>{gel(order.vendorEarnings)}</span>
+                    <span className={cancelled ? "text-gray-500" : "text-mint-700"}>
+                      {cancelled ? "გაუქმდა, თანხა არ ირიცხება" : "დაგრჩებათ"}
+                    </span>
+                    <span className={cancelled ? "text-gray-400 line-through" : "text-mint-700"}>
+                      {gel(order.vendorEarnings)}
+                    </span>
                   </div>
                 </div>
 
@@ -412,7 +435,7 @@ export default function VendorOrdersPage() {
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => askCancel(order)}
+                          onClick={() => setCancelling(order)}
                           className="text-xs text-gray-500 underline-offset-2 hover:text-sale-700 hover:underline disabled:opacity-55"
                         >
                           გაუქმება და თანხის დაბრუნება
@@ -423,7 +446,7 @@ export default function VendorOrdersPage() {
                             variant="ghost"
                             size="sm"
                             disabled={busy}
-                            onClick={() => askCancel(order)}
+                            onClick={() => setCancelling(order)}
                           >
                             გაუქმების მოთხოვნა
                           </Button>
@@ -438,6 +461,31 @@ export default function VendorOrdersPage() {
           })}
         </ul>
       )}
+
+      {/* ერთი ფანჯარა მთელ სიაზე და არა თითო ბარათზე: ღია ერთდროულად
+          მხოლოდ ერთი შეიძლება იყოს, ასლები კი ოცდაორ შეკვეთაზე ოცდაორ
+          გამოუყენებელ `<dialog>`-ს ნიშნავდა. */}
+      <ConfirmDialog
+        open={cancelling !== null}
+        title="შეკვეთის გაუქმების მოთხოვნა"
+        description={
+          cancelling
+            ? `#${cancelling.orderId.slice(0, 8)}. მოთხოვნას ადმინისტრატორი განიხილავს: გაუქმებისას მარაგი დაბრუნდება, მყიდველს თანხა უკან მიუვა და თქვენს ბალანსს ${gel(cancelling.vendorEarnings)} დააკლდება.`
+            : undefined
+        }
+        prompt={{
+          label: "გაუქმების მიზეზი",
+          hint: "ამ ტექსტს ადმინისტრატორი დაინახავს",
+          placeholder: "მაგალითად: ნივთი საწყობში აღარ არის",
+          required: true,
+        }}
+        confirmLabel="მოთხოვნის გაგზავნა"
+        cancelLabel="დახურვა"
+        tone="danger"
+        busy={busyId === cancelling?.orderId}
+        onConfirm={(reason) => cancelling && askCancel(cancelling, reason)}
+        onCancel={() => setCancelling(null)}
+      />
     </>
   );
 }

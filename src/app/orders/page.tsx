@@ -15,6 +15,7 @@ import { getCustomerBookings } from "@/services/bookings";
 import ReviewForm from "@/components/reviews/ReviewForm";
 import { useCart } from "@/lib/cartStore";
 import { Button, ButtonLink } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import {
   Badge,
   Card,
@@ -83,6 +84,8 @@ export default function CustomerOrdersPage() {
   } | null>(null);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  /* რომელ ამანათზეა დაბრუნების ფანჯარა გახსნილი */
+  const [returning, setReturning] = useState<{ orderId: string; vendorId: string } | null>(null);
   const addToCart = useCart((state) => state.add);
   const [notice, setNotice] = useState("");
 
@@ -153,16 +156,7 @@ export default function CustomerOrdersPage() {
 
   /* მიზეზი სავალდებულოა: ადმინი მას რიგში კითხულობს და ვენდორსაც ის
      გადაეცემა. მიზეზის გარეშე მოთხოვნა ტელეფონის ზარად იქცევა. */
-  async function askReturn(orderId: string, vendorId: string) {
-    const reason = prompt(
-      "რატომ აბრუნებთ? დაწერეთ მოკლედ, ეს ტექსტი ჩვენთან მოვა:"
-    );
-    if (reason === null) return;
-    if (!reason.trim()) {
-      alert("მიზეზის გარეშე მოთხოვნა ვერ გაიგზავნება.");
-      return;
-    }
-
+  async function askReturn(orderId: string, vendorId: string, reason: string) {
     const key = partKey(orderId, vendorId);
     setBusyKey(key);
     setNotice("");
@@ -190,8 +184,13 @@ export default function CustomerOrdersPage() {
               ),
             }
       );
+      setReturning(null);
     } catch (error) {
-      alert(error instanceof Error ? error.message : "მოთხოვნა ვერ გაიგზავნა");
+      /* შეცდომა გვერდზე და არა `alert()`-ში: ტექსტი იმავე ადგილას რჩება,
+         სადაც დანარჩენი შეტყობინებები, და კოპირებადიცაა. */
+      setNotice(
+        error instanceof Error ? error.message : "მოთხოვნა ვერ გაიგზავნა"
+      );
     } finally {
       setBusyKey(null);
     }
@@ -403,7 +402,7 @@ export default function CustomerOrdersPage() {
                             size="sm"
                             className="w-fit"
                             disabled={busyKey === partKey(order.id, part.sub.vendorId)}
-                            onClick={() => askReturn(order.id, part.sub.vendorId)}
+                            onClick={() => setReturning({ orderId: order.id, vendorId: part.sub.vendorId })}
                           >
                             {busyKey === partKey(order.id, part.sub.vendorId)
                               ? "იგზავნება"
@@ -512,6 +511,28 @@ export default function CustomerOrdersPage() {
           შოპინგის გაგრძელება
         </Link>
       </p>
+
+      <ConfirmDialog
+        open={returning !== null}
+        title="ნივთის დაბრუნება"
+        description="მოთხოვნას განვიხილავთ და დაგიკავშირდებით. ნივთი თავდაპირველ მდგომარეობაში უნდა იყოს."
+        prompt={{
+          label: "დაბრუნების მიზეზი",
+          hint: "ამ ტექსტს ჩვენ და მაღაზია წავიკითხავთ",
+          placeholder: "მაგალითად: ზომა არ შემეფერა",
+          required: true,
+        }}
+        confirmLabel="მოთხოვნის გაგზავნა"
+        cancelLabel="დახურვა"
+        busy={
+          returning !== null &&
+          busyKey === partKey(returning.orderId, returning.vendorId)
+        }
+        onConfirm={(reason) =>
+          returning && askReturn(returning.orderId, returning.vendorId, reason)
+        }
+        onCancel={() => setReturning(null)}
+      />
     </Container>
   );
 }

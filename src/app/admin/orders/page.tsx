@@ -24,6 +24,7 @@ import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import {
   Badge,
   Card,
@@ -607,6 +608,10 @@ function CancellationQueue() {
   const [rows, setRows] = useState<CancellationRow[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState("");
+  /* რომელი ჩანაწერი ელოდება დადასტურებას. ეს ნაბიჯი ფულს ამოძრავებს
+     (მარაგი ბრუნდება, ბალანსი იკლებს, მყიდველს თანხა უბრუნდება), ანუ
+     შემთხვევითი დაჭერა ძვირი ჯდება. */
+  const [pending, setPending] = useState<CancellationRow | null>(null);
 
   /* ჩატვირთვის მდგომარეობა აქ განზრახ არ არის: ცარიელი რიგი ისედაც არაფერს
      ხატავს, ანუ სქელეტონს არაფრისგან უნდა დაეცვა თვალი. */
@@ -648,6 +653,7 @@ function CancellationQueue() {
             item.orderId !== row.orderId || item.vendorId !== row.vendorId
         )
       );
+      setPending(null);
     } finally {
       setBusyKey(null);
     }
@@ -735,7 +741,7 @@ function CancellationQueue() {
                   variant="danger"
                   size="sm"
                   disabled={busyKey === key}
-                  onClick={() => confirm(row)}
+                  onClick={() => setPending(row)}
                 >
                   {busyKey === key
                     ? "მუშავდება"
@@ -754,6 +760,43 @@ function CancellationQueue() {
           );
         })}
       </ul>
+
+      {/* დადასტურების ფანჯარა.
+
+          აქამდე ღილაკი პირდაპირ ატარებდა: ერთი დაჭერა მარაგს აბრუნებდა,
+          ვენდორის ბალანსს აკლებდა და მყიდველთან თანხის დაბრუნებას
+          იწყებდა, ყოველგვარი კითხვის გარეშე. ამ პანელში ეს ერთადერთი
+          ნაბიჯია, რომელიც უკან აღარ იხსნება, ანუ სწორედ მას სჭირდება
+          შეჩერება ყველაზე მეტად. */}
+      <ConfirmDialog
+        open={pending !== null}
+        title={
+          pending?.kind === "return"
+            ? "დაბრუნების გატარება"
+            : "გაუქმების დადასტურება"
+        }
+        description={
+          pending
+            ? [
+                `#${pending.orderId.slice(0, 8)}, ${pending.vendorName}.`,
+                "მარაგი დაბრუნდება.",
+                pending.paymentStatus === "paid"
+                  ? `ვენდორის ბალანსს დააკლდება ${gel(pending.vendorEarnings)}, მყიდველს კი ბანკიდან ხელით უნდა დაუბრუნდეს ${gel(pending.refundAmount)}.`
+                  : "შეკვეთა გადახდილი არ არის, ანუ თანხა არსად მოძრაობს.",
+                "ეს ნაბიჯი უკან აღარ იხსნება.",
+              ].join(" ")
+            : undefined
+        }
+        confirmLabel={pending?.kind === "return" ? "გატარება" : "დადასტურება"}
+        cancelLabel="დახურვა"
+        tone="danger"
+        busy={
+          pending !== null &&
+          busyKey === `${pending.orderId}:${pending.vendorId}`
+        }
+        onConfirm={() => pending && confirm(pending)}
+        onCancel={() => setPending(null)}
+      />
     </section>
   );
 }

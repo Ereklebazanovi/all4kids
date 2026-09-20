@@ -6,6 +6,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ScrollToTop from "@/components/ScrollToTop";
+import NumberWheelGuard from "@/components/NumberWheelGuard";
 import CookieNotice from "@/components/CookieNotice";
 import InstallPrompt from "@/components/pwa/InstallPrompt";
 import ServiceWorker from "@/components/pwa/ServiceWorker";
@@ -120,6 +121,9 @@ export default function RootLayout({
         <Suspense fallback={null}>
           <ScrollToTop />
         </Suspense>
+        {/* რიცხვის ველზე ბორბალი მნიშვნელობას აღარ ცვლის. გლობალურად,
+            რადგან ასეთი ველი სერვერულ კომპონენტებშიც არის. */}
+        <NumberWheelGuard />
         <AuthProvider>
           <Header />
           <main className="min-w-0 flex-1">{children}</main>

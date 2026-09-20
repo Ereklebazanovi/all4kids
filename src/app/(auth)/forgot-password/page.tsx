@@ -31,6 +31,9 @@ export default function ForgotPasswordPage() {
         return;
       }
       setSent(true);
+      /* იგივე მიზეზი, რაც `/become-partner`-ზე: მარშრუტი არ იცვლება, ანუ
+         `ScrollToTop` ამ შემთხვევას ვერ ხედავს. */
+      window.scrollTo({ top: 0, behavior: "instant" });
     } catch {
       setError("ქსელის შეცდომა, შეამოწმეთ ინტერნეტ-კავშირი");
     } finally {

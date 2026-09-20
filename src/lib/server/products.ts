@@ -16,6 +16,7 @@ import {
   listingDescription,
   listingImages,
   listingName,
+  listingSafetyWarning,
   listingTags,
   notifyModerationQueue,
   sellingVendor,
@@ -223,6 +224,7 @@ function productInput(body: unknown): ProductInput {
     ageGroups: listingAgeGroups(data.ageGroups),
     gender: gender as Gender,
     warrantyMonths,
+    safetyWarning: listingSafetyWarning(data.safetyWarning),
     brand: typeof data.brand === "string" ? data.brand : undefined,
     tags: listingTags(data.tags),
   };
@@ -243,6 +245,7 @@ async function productFields(input: ProductInput, category: Category) {
     brand,
     tags,
     warrantyMonths: input.warrantyMonths ?? null,
+    safetyWarning: input.safetyWarning ?? "",
     parentCategoryId: category.parentId,
     effectivePrice: input.salePrice ?? input.price,
     inStock: input.stock > 0,
@@ -307,6 +310,14 @@ function contentChanged(before: Product, after: ProductInput): boolean {
   return (
     before.name !== after.name ||
     before.description !== after.description ||
+    /* უსაფრთხოების გაფრთხილება სწორედ ის ველია, რომელსაც ეს ფუნქცია
+       იცავს. დამტკიცების შემდეგ მისი თავისუფლად შეცვლა ნიშნავდა, რომ
+       ვენდორს სუფთა ნივთი გაჰქონდა მოდერაციაში და შემდეგ ჩაწერდა
+       „სრულიად უსაფრთხოა, სერტიფიცირებულია", რასაც ადმინი ვერასდროს
+       ნახავდა. ორივე მხარე `?? ""`-ით სწორდება, თორემ ძველი პროდუქტი,
+       რომელსაც ეს ველი საერთოდ არ აქვს, პირველივე რედაქტირებაზე უმიზეზოდ
+       დადგებოდა რიგში. */
+    (before.safetyWarning ?? "") !== (after.safetyWarning ?? "") ||
     before.images.length !== after.images.length ||
     before.images.some((image, index) => image !== after.images[index])
   );

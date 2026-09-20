@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { type ProductInput } from "@/services/products";
 import { getCategories } from "@/services/categories";
 import { getKnownBrands } from "@/services/catalog-facets";
+import { SAFETY_LIMIT } from "@/lib/listing-input";
 import { AGE_GROUPS, GENDERS } from "@/lib/taxonomy";
 import ImageUploader from "@/components/ImageUploader";
 import CategoryPicker from "@/components/vendor/CategoryPicker";
@@ -46,6 +47,7 @@ export default function ProductForm({
   const [warranty, setWarranty] = useState(
     initial?.warrantyMonths != null ? String(initial.warrantyMonths) : ""
   );
+  const [safety, setSafety] = useState(initial?.safetyWarning ?? "");
   const [tagsText, setTagsText] = useState((initial?.tags ?? []).join(", "));
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -136,6 +138,7 @@ export default function ProductForm({
         ),
         gender,
         warrantyMonths: warrantyNumber,
+        safetyWarning: safety.trim(),
         brand: brand.trim() || undefined,
         tags: tagsText
           .split(",")
@@ -251,6 +254,36 @@ export default function ProductForm({
             })}
           </div>
         </div>
+
+        {/* უსაფრთხოების გაფრთხილება ასაკისა და „ვისთვისაას" შემდეგ დგას და
+            არა ბრენდის გვერდით: ის იმავე კითხვის ნაწილია, რომელსაც ვენდორი
+            ახლა პასუხობს, ანუ ვისთვის ვარგა ეს ნივთი.
+
+            ველი არჩევითია და `hint` სწორედ ამას ამბობს მაგალითით. მაგალითი
+            კონკრეტულია და არა „დაწერეთ უსაფრთხოების შესახებ": ვენდორმა
+            ზუსტად უნდა ნახოს, რა სიგრძის და რა ტონის წინადადება ელოდება,
+            თორემ ველი ან ცარიელი რჩება, ან რეკლამით ივსება.
+
+            `maxLength` ველს ღრმულში არ ტოვებს, მთვლელი კი აჩვენებს, სად
+            მთავრდება ადგილი. იგივე ზღვარს სერვერიც იცავს
+            (`listingSafetyWarning`), რადგან ფორმის ატრიბუტი მხოლოდ
+            ბრაუზერში არსებობს. */}
+        <Field
+          label="უსაფრთხოების გაფრთხილება (არასავალდებულო)"
+          hint="მაგ: შეიცავს წვრილ დეტალებს, არ არის რეკომენდებული 3 წლამდე ბავშვებისთვის."
+        >
+          <Input
+            type="text"
+            maxLength={SAFETY_LIMIT}
+            value={safety}
+            onChange={(event) => setSafety(event.target.value)}
+          />
+          {safety.length > 0 && (
+            <p className="tnum mt-1 text-xs text-gray-500">
+              {safety.length} / {SAFETY_LIMIT}
+            </p>
+          )}
+        </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
           {/* შემოთავაზებები უკვე არსებული ბრენდებიდან.

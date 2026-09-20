@@ -2,6 +2,7 @@ import "server-only";
 
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
+import { SAFETY_LIMIT } from "@/lib/listing-input";
 import { AGE_GROUPS } from "@/lib/taxonomy";
 import { readinessGaps, type ReadinessPurpose } from "@/lib/vendor-readiness";
 import { adminUids, notify } from "@/lib/server/notify";
@@ -118,6 +119,23 @@ export function listingName(value: unknown): string {
   const clean = typeof value === "string" ? value.trim() : "";
   if (clean.length < 2) throw new ListingError("შეიყვანეთ დასახელება");
   return clean.slice(0, MAX_NAME);
+}
+
+/**
+ * უსაფრთხოების გაფრთხილება.
+ *
+ * არასდროს აგდებს შეცდომას: ველი არჩევითია, ანუ ცარიელი სწორი პასუხია.
+ * გრძელი ტექსტი იჭრება და არა უარყოფილი, რადგან შენახვის შეჩერება იმ
+ * ველის გამო, რომელიც ვენდორს არც კი სთხოვეს, ნივთს კატალოგიდან ტოვებს.
+ *
+ * სტრიქონი ბრუნდება და არა `undefined`, იმავე მიზეზით, რის გამოც
+ * `canonicalBrand` ცარიელ სტრიქონს აბრუნებს: Firestore-ს
+ * `ignoreUndefinedProperties` ჩართული არ აქვს, ანუ `undefined` ჩაწერისას
+ * გაფრენს.
+ */
+export function listingSafetyWarning(value: unknown): string {
+  const clean = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  return clean.slice(0, SAFETY_LIMIT);
 }
 
 export function listingDescription(value: unknown): string {

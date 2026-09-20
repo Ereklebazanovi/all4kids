@@ -12,7 +12,8 @@
  *   2. მზაობა: მიტანის, ანგარიშისა და ნომრის გარეშე შენახვა არ გადის
  *   3. ველების შემოწმება: ფოტო, ფასი, ფასდაკლება, ასაკი, კატეგორიის ხე
  *   4. სტატუსსა და მაღაზიას სერვერი წერს, მოთხოვნის სხეული ვერ ცვლის
- *   5. რედაქტირება: ფასი არ აბრუნებს მოდერაციაზე, სახელი აბრუნებს
+ *   5. რედაქტირება: ფასი არ აბრუნებს მოდერაციაზე, სახელი და უსაფრთხოების
+ *      გაფრთხილება აბრუნებს, ძველი პროდუქტი კი უმიზეზოდ არ ბრუნდება
  *   6. სხვისი პროდუქტის რედაქტირება არ გადის, ტოკენის გარეშე არც ერთი
  *   7. სერვისი: შენახვა გადის ნომრით, ადმინს შეტყობინება მიდის
  *   8. კატეგორიის მოთხოვნას მხოლოდ ადმინი ხურავს და ვენდორი პასუხს იგებს
@@ -452,6 +453,10 @@ async function createScenario(ctx) {
   check("მარაგშია", product?.inStock, true);
   check("საძიებო სიტყვები აიწყო", (product?.searchTokens ?? []).length > 0, true);
   check("გარანტია null-ია და არა undefined", product?.warrantyMonths, null);
+  /* ველი არჩევითია, ანუ სხეულში საერთოდ არ მოსულა. მაინც სტრიქონი უნდა
+     ჩაიწეროს: `undefined` Firestore-ში ჩაწერისას გაფრენს, ხოლო ველის
+     არარსებობა შემდეგ რედაქტირებაზე ცრუ ცვლილებად წაიკითხებოდა. */
+  check("უსაფრთხოების ველი ცარიელი სტრიქონია", product?.safetyWarning, "");
 
   const note = await lastNotification(ctx.adminUid);
   check("ადმინს შეტყობინება მივიდა", note?.type, "product.submitted");
@@ -591,6 +596,84 @@ async function updateScenario(ctx, productId) {
   check("მოდერაციაზე დაბრუნდა", renamed.data.backToModeration, true);
   check("სტატუსი pending", (await readProduct(productId)).status, "pending");
   check("ადმინს შეატყობინეს", await unreadCount(ctx.adminUid), beforePrice + 1);
+
+  /* --- უსაფრთხოების გაფრთხილება ---
+
+     სამი ცალკე კითხვაა და სამივე ცალკე ვარდება.
+
+     პირველი: ეს ველი შიგთავსია და არა ფასი, ანუ დამტკიცებულ ნივთზე მისი
+     შეცვლა მოდერაციაზე უნდა აბრუნებდეს. მის გარეშე ვენდორს სუფთა ნივთის
+     დამტკიცების შემდეგ ნებისმიერი დაპირების ჩაწერა შეეძლებოდა.
+
+     მეორე: ზღვარს სერვერი იცავს და არა ფორმა. 200 სიმბოლო შენახვას არ
+     აჩერებს (ველი ხომ არჩევითია), უბრალოდ იჭრება.
+
+     მესამე და ყველაზე მზაკვრული: ძველ პროდუქტს ეს ველი საერთოდ არ აქვს.
+     `undefined` და `""` თუ პირდაპირ შევადარეთ, ყოველი ძველი ნივთი
+     პირველივე რედაქტირებაზე უმიზეზოდ დადგებოდა მოდერაციის რიგში.
+
+     სახელი ყველგან მიმდინარეა (ზემოთ უკვე გადარქმეულია), თორემ
+     ცვლილებას ორი მიზეზი ექნებოდა და შემოწმება ვერაფერს დაამტკიცებდა. */
+  const currentName = `${TAG} სხვა სახელი`;
+  const withWarning = (extra = {}) =>
+    productBody(ctx, { price: 80, name: currentName, ...extra });
+
+  await db.collection("products").doc(productId).update({ status: "approved" });
+  const beforeSafety = await unreadCount(ctx.adminUid);
+  const warned = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: withWarning({ safetyWarning: "შეიცავს წვრილ დეტალებს" }),
+  });
+  check("გაფრთხილების დამატება გადის", warned.status, 200);
+  check("გაფრთხილებამ მოდერაციაზე დააბრუნა", warned.data.backToModeration, true);
+  check(
+    "ტექსტი ჩაიწერა",
+    (await readProduct(productId)).safetyWarning,
+    "შეიცავს წვრილ დეტალებს"
+  );
+  check("ადმინს შეატყობინეს", await unreadCount(ctx.adminUid), beforeSafety + 1);
+
+  await db.collection("products").doc(productId).update({ status: "approved" });
+  const long = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: withWarning({ safetyWarning: "ა".repeat(200) }),
+  });
+  check("გრძელი გაფრთხილება შენახვას არ აჩერებს", long.status, 200);
+  check(
+    "გაფრთხილება 120 სიმბოლოზე იჭრება",
+    (await readProduct(productId)).safetyWarning.length,
+    120
+  );
+
+  await db.collection("products").doc(productId).update({ status: "approved" });
+  const unchanged = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: withWarning({ safetyWarning: "ა".repeat(200) }),
+  });
+  check(
+    "იმავე ტექსტით მოდერაციაზე არ ბრუნდება",
+    unchanged.data.backToModeration,
+    false
+  );
+
+  /* ველის გარეშე დარჩენილი ძველი პროდუქტი */
+  await db
+    .collection("products")
+    .doc(productId)
+    .update({ status: "approved", safetyWarning: FieldValue.delete() });
+  const legacy = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: withWarning(),
+  });
+  check(
+    "ძველი პროდუქტი უმიზეზოდ არ ბრუნდება მოდერაციაზე",
+    legacy.data.backToModeration,
+    false
+  );
 
   const stranger = await api(`/api/vendor/products/${productId}`, {
     token: ctx.otherVendorToken,

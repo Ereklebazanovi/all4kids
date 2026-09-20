@@ -32,9 +32,11 @@ import type { NotificationType, User, Vendor } from "@/types";
  */
 export type SmsPayload =
   | { event: "order_created" | "vendor_new_order"; orderId: string }
-  /* `shop` არჩევითია განზრახ: წაშლილ ვენდორზე ტექსტი ძველ ფორმას უბრუნდება
+  /* ორივეს მაღაზიის სახელი სჭირდება ერთი და იმავე მიზეზით: ერთი შეკვეთა
+     მაღაზიებზე იყოფა და ორივე მოვლენა თითო მაღაზიაზე ცალკე ხდება.
+     `shop` არჩევითია განზრახ: წაშლილ ვენდორზე ტექსტი ძველ ფორმას უბრუნდება
      და შეტყობინება არ იკარგება. */
-  | { event: "order_shipped"; orderId: string; shop?: string }
+  | { event: "order_shipped" | "order_cancelled"; orderId: string; shop?: string }
   /* `contact` მშობლის ნომერია, ანუ ტექსტის შიგთავსი, და არა მიმღების
      ნომერი: მიმღები `entry.phone`-შია. ორი სხვადასხვა ნომერია ერთ
      შეტყობინებაში და სწორედ ამიტომ ჰქვიათ სხვადასხვა სახელი. */

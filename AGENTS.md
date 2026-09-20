@@ -264,11 +264,15 @@ inside the catalog once a parent is selected.
 - **SMS is the one channel that costs money, so it is the one channel with a
   subset, a ceiling, and an off switch.** A Georgian message is Unicode, which
   means one SMS is 70 UTF-16 units, not 160, and the 71st character silently
-  buys a second message. So four events carry it and nothing else: the buyer's
-  order receipt, the vendor's new order, the buyer's shipment, and the service
-  vendor's new booking. The texts live in `src/lib/sms/events.mjs`; an entry
-  without an `sms` field sends nothing, which is the default every other event
-  gets. `SMS_MODE` is `off`
+  buys a second message. So five events carry it and nothing else: the buyer's
+  order receipt, the vendor's new order, the buyer's shipment, the buyer's
+  cancellation, and the service vendor's new booking. The texts live in
+  `src/lib/sms/events.mjs`; an entry without an `sms` field sends nothing,
+  which is the default every other event gets. **No figure ever appears in an
+  SMS.** The vendor's cut and the refund amount are both in the in-app
+  notification and the email, where there is room and context; the text
+  carries the event and the identifier. That is a rule, not a budget
+  accident: a number is the first thing a longer shop name pushes past 70. `SMS_MODE` is `off`
   unless it spells `dry` or `live`, because on a paid channel the default state
   is silence, and `SMS_ALLOWLIST` is what keeps e2e runs (which create real
   orders with a real-looking `555000000`) from texting a stranger: a number
@@ -298,6 +302,13 @@ inside the catalog once a parent is selected.
   written once, exactly like `deliveredAt` beside it, and gates **only** the
   SMS. The in-app notification, the email and the push still fire on every
   status change, because they are free and they are the status history.
+  Cancellation carries the shop name for the same reason and needs it more
+  often: a buyer cancelling a whole order makes the admin close each shop's
+  sub-order in turn, so a three-shop order is three messages by design. It
+  needs no `shippedAt` twin, because the transaction already refuses a
+  sub-order that is `cancelled`. It also drops the word `შეკვეთა` after the
+  shop name, and that is what buys the headroom: `#` plus the tag already
+  reads as an order once a shop name precedes it.
 - **A booking is the one paid message with no payment in front of it, so its
   ceiling sits on the vendor's phone, not on the requester.** Every other SMS
   is gated by a card: a bot would have to pay 150 GEL to make one fire. A
@@ -573,7 +584,7 @@ background, because measuring only contrast always scores the palest option
 highest.
 
 `node sms-check.mjs` guards the SMS channel and needs neither a server nor a
-build: it runs the real number normaliser, measures all four message texts in
+build: it runs the real number normaliser, measures all five message texts in
 UTF-16 units against the 70 unit ceiling, and drives the real `plan()` through
 every mode, the allowlist, the sender rule and the daily cap parser. Run it
 after touching a text or a gate, since a build type-checks a template literal

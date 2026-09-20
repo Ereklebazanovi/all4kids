@@ -1099,7 +1099,16 @@ export async function cancelSubOrder(
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
 
-  let cancelled: { customerUid: string; refund: number } | null = null;
+  let cancelled: {
+    customerUid: string;
+    refund: number;
+    /* ფოსტა და ნომერი შეკვეთიდან და არა ანგარიშიდან, სტუმრის გამო: მას
+       `users/{uid}` დოკუმენტი არ აქვს. ეს ველები აქ თავიდან არ იყო და
+       სტუმარი გაუქმებას საერთოდ ვერ იგებდა: არც წერილი და არც ზარი.
+       სწორედ ის ადამიანი რჩებოდა უცნობში, ვინც ფული უკვე გადაიხადა. */
+    email: string;
+    phone: string;
+  } | null = null;
 
   await adminDb.runTransaction(async (tx) => {
     cancelled = null;
@@ -1172,21 +1181,49 @@ export async function cancelSubOrder(
     cancelled = {
       customerUid: order.customerUid,
       refund: sub.itemsTotal + sub.deliveryFee,
+      email: order.customerEmail ?? "",
+      phone: order.customerPhone ?? "",
     };
   });
 
+  /* მაღაზიის სახელი მხოლოდ მაშინ იკითხება, როცა SMS ნამდვილად გადის.
+     ტრანზაქციის გარეთ, ზუსტად იმავე მიზეზით, რაც გაგზავნაზე: ეს წაკითხვა
+     შეტყობინებას ეხება და არა ფულს. */
+  let shop = "";
+  if (cancelled) {
+    const vendorSnap = await adminDb
+      .collection(COLLECTIONS.vendors)
+      .doc(vendorId)
+      .get()
+      .catch(() => null);
+    shop = vendorSnap?.exists
+      ? ((vendorSnap.data() as Vendor).businessName ?? "").trim()
+      : "";
+  }
+
   /* ორივე მხარეს ეუბნება, რაც მოხდა. მყიდველისთვის ეს ფულის ამბავია, ანუ
      თანხაც წერია: „გაუქმდა" და „დაგიბრუნდებათ 105 ლარი" ერთი და იგივე
-     წინადადება არ არის. */
+     წინადადება არ არის.
+
+     SMS-ში კი ციფრი არ დგას და ეს განზრახაა: მყიდველი ამანათს ელოდება,
+     რომელიც აღარ მოვა, და ერთადერთი, რაც წუთებში უნდა იცოდეს, არის რომ
+     ფული ბრუნდება. ზუსტი თანხა ზარშიც წერია და წერილშიც, სადაც ადგილიც
+     არის და კონტექსტიც.
+
+     გამეორება არ ემუქრება: ტრანზაქცია უკვე გაუქმებულ ქვე-შეკვეთაზე
+     შეცდომას აგდებს, ანუ მეორე დაწკაპუნება აქამდე ვერ აღწევს. */
   if (cancelled) {
-    const { customerUid, refund } = cancelled;
+    const { customerUid, refund, email, phone } = cancelled;
     await notify([
       {
         uid: customerUid,
+        email,
+        phone,
         type: "order.cancelled",
         title: "შეკვეთის ნაწილი გაუქმდა",
         body: `${refund} ლარი უკან დაგიბრუნდებათ იმ ბარათზე, საიდანაც გადაიხადეთ.`,
         href: "/orders",
+        sms: { event: "order_cancelled" as const, orderId, shop },
       },
       {
         uid: vendorId,

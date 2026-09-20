@@ -241,6 +241,26 @@ for (const missing of [undefined, "", "   "]) {
    სახელს ამტვრევს და ლათინურზე საერთოდ უცხოა. */
 check(`ბრუნვის დაბოლოებას არ იყენებს`, !shipB.includes("-მა "));
 
+/* იგივე წესი გაუქმებაზე და იქ უფრო ხშირიც: მთელი შეკვეთის გაუქმებისას
+   ადმინი თითოეულ მაღაზიას ცალ-ცალკე ხურავს. */
+const cancelA = smsText({ event: "order_cancelled", orderId: "rQ6O7Crp", shop: "Baby Shop" });
+const cancelB = smsText({ event: "order_cancelled", orderId: "rQ6O7Crp", shop: "პატარა სამყარო" });
+check(`გაუქმებაზეც ორი მაღაზია ორ ტექსტს იძლევა`, cancelA !== cancelB);
+check(
+  `გაუქმება გაგზავნას არ ჰგავს`,
+  cancelA !== smsText({ event: "order_shipped", orderId: "rQ6O7Crp", shop: "Baby Shop" })
+);
+for (const missing of [undefined, ""]) {
+  const text = smsText({ event: "order_cancelled", orderId: "rQ6O7Crp", shop: missing });
+  check(
+    `გაუქმება სახელის გარეშე სრულ ფორმას ინარჩუნებს (${JSON.stringify(missing)})`,
+    text === "შეკვეთა #rQ6O7Crp გაუქმდა, თანხა ბრუნდება. all4kids.ge"
+  );
+}
+/* ციფრი ტექსტში განზრახ არ არის: იგივე წესი, რაც `vendor_new_order`-ზე,
+   სადაც ვენდორის წილიც მხოლოდ უფასო არხებშია. */
+check(`გაუქმებაში თანხის ციფრი არ წერია`, !/\d+ ლარ/.test(cancelA));
+
 /* ==========================================================================
    2c. ჯავშანი
 

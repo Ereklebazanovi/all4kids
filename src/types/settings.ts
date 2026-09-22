@@ -81,3 +81,31 @@ export interface MarqueeItem {
   /** შიდა მისამართი. მხოლოდ საიტის შიგნით, იხილეთ `marquee-input.ts` */
   href?: string;
 }
+
+/** FAQ მეგზურის ერთი კითხვა და პასუხი */
+export interface FaqItem {
+  /** სტაბილური გასაღები, რომ ტექსტის რედაქტირებამ დიალოგის მდგომარეობა არ შეცვალოს */
+  id: string;
+  question: string;
+  answer: string;
+}
+
+/** FAQ მეგზურის მთავარი თემა */
+export interface FaqTopic {
+  /** სტაბილური გასაღები, რომელიც Firestore-ის ტექსტისგან დამოუკიდებელია */
+  id: string;
+  title: string;
+  items: FaqItem[];
+}
+
+/**
+ * Firestore: settings/faq (ერთი დოკუმენტი)
+ *
+ * თემებისა და კითხვების გასაღებები კოდშია განსაზღვრული, ხოლო ყველა
+ * მომხმარებლისთვის ხილული ტექსტი ადმინისტრატორს შეუძლია შეცვალოს.
+ */
+export interface FaqSettings {
+  greeting: string;
+  topics: FaqTopic[];
+  updatedAt: number;
+}

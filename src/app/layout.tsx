@@ -5,11 +5,13 @@ import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import FaqWidget from "@/components/FaqWidget";
 import ScrollToTop from "@/components/ScrollToTop";
 import NumberWheelGuard from "@/components/NumberWheelGuard";
 import CookieNotice from "@/components/CookieNotice";
 import InstallPrompt from "@/components/pwa/InstallPrompt";
 import ServiceWorker from "@/components/pwa/ServiceWorker";
+import { getFaq } from "@/lib/server/faq";
 import { IS_INDEXABLE, SITE_URL } from "@/lib/site";
 
 const notoSansGe = Noto_Sans_Georgian({
@@ -97,11 +99,13 @@ export const viewport: Viewport = {
   themeColor: "#ffffff",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const faq = await getFaq();
+
   return (
     <html
       lang="ka"
@@ -128,6 +132,7 @@ export default function RootLayout({
           <Header />
           <main className="min-w-0 flex-1">{children}</main>
           <Footer />
+          <FaqWidget faq={faq} />
           {/* სამივე ინტერფეისს არაფერს უმატებს, სანამ საჭირო არ გახდება:
               worker რეგისტრაციაა ხატვის გარეშე, ინსტალაციის ბანერი მხოლოდ
               მაშინ ჩნდება, როცა ბრაუზერმა შემოგვთავაზა, cookie-ს ზოლი კი

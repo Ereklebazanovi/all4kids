@@ -175,6 +175,7 @@
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
   --radius-2xl: 1.25rem;
+  --radius-3xl: 1.5rem;
 
   /* --- ჩრდილები ---
      ნეიტრალური და რბილი. თბილი შეფერილობა ამოღებულია, ისიც ხუნებდა
@@ -183,6 +184,7 @@
   --shadow-sm: 0 1px 3px rgb(15 23 42 / 0.06), 0 1px 2px rgb(15 23 42 / 0.04);
   --shadow-md: 0 6px 16px rgb(15 23 42 / 0.07), 0 2px 6px rgb(15 23 42 / 0.04);
   --shadow-lg: 0 16px 40px rgb(15 23 42 / 0.10), 0 6px 12px rgb(15 23 42 / 0.05);
+  --shadow-xl: 0 24px 56px rgb(15 23 42 / 0.14), 0 8px 18px rgb(15 23 42 / 0.06);
 }
 
 /* --- გვერდის ფონი ---
@@ -452,6 +454,30 @@
 
 @utility rise-in {
   animation: rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* FAQ მეგზურის პასუხის მოკლე მოლოდინი. სამი წერტილი რიგრიგობით იწევა. */
+@keyframes faq-typing {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-0.2rem);
+  }
+}
+
+@utility faq-typing-dot {
+  animation: faq-typing 0.7s ease-in-out infinite;
+
+  &:nth-child(2) {
+    animation-delay: 0.12s;
+  }
+
+  &:nth-child(3) {
+    animation-delay: 0.24s;
+  }
 }
 
 

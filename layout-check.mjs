@@ -367,6 +367,73 @@ async function sweepPath(path) {
   }
 }
 
+/**
+ * FAQ მეგზური დახურულ მდგომარეობაში მხოლოდ პატარა ღილაკია. განივი
+ * შემოწმება მის ნამდვილ სიგანეს მხოლოდ გახსნის შემდეგ ხედავს, ამიტომ
+ * მობილურის საკვანძო ზომაზე თემასა და პასუხსაც ვხსნით.
+ */
+async function checkFaqWidget() {
+  await setWidth(390);
+  await goto("/");
+
+  const launcherFound = await evaluate(`
+    const launcher = document.querySelector('[aria-controls="faq-guide"]');
+    launcher?.click();
+    return Boolean(launcher);
+  `);
+  await wait(350);
+
+  const topicFound = await evaluate(`
+    const dialog = document.querySelector('#faq-guide');
+    const topic = [...(dialog?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent.includes('მაღაზიის გახსნა')
+    );
+    topic?.click();
+    return Boolean(topic);
+  `);
+  await wait(100);
+
+  const questionFound = await evaluate(`
+    const dialog = document.querySelector('#faq-guide');
+    const question = [...(dialog?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent.includes('პლატფორმის საკომისიო')
+    );
+    question?.click();
+    return Boolean(question);
+  `);
+  await wait(500);
+
+  const result = await evaluate(`
+    const doc = document.documentElement;
+    const dialog = document.querySelector('#faq-guide');
+    const flow = dialog?.querySelector('.overflow-y-auto');
+    if (!dialog || !flow) return null;
+    const rect = dialog.getBoundingClientRect();
+    return {
+      pageOver: doc.scrollWidth - doc.clientWidth,
+      flowOver: flow.scrollWidth - flow.clientWidth,
+      left: Math.round(rect.left),
+      right: Math.round(rect.right),
+      clientWidth: doc.clientWidth,
+    };
+  `);
+
+  const fits =
+    launcherFound &&
+    topicFound &&
+    questionFound &&
+    result &&
+    result.pageOver === 0 &&
+    result.flowOver === 0 &&
+    result.left >= 0 &&
+    result.right <= result.clientWidth;
+
+  const detail = result
+    ? "გვერდი:" + result.pageOver + ", დიალოგი:" + result.flowOver
+    : "ვერ გაიხსნა";
+  check("FAQ მეგზური ღია პასუხით, 390px  (" + detail + ")", Boolean(fits));
+}
+
 /* ---------- შესვლა ---------- */
 
 /**
@@ -474,6 +541,7 @@ try {
 
   console.log(`\nარაავტორიზებული (${WIDTHS.length} სიგანე: ${WIDTHS.join(", ")})`);
   for (const path of paths) await sweepPath(path);
+  await checkFaqWidget();
 
   if (!PUBLIC_ONLY) {
     const stamp = Date.now();

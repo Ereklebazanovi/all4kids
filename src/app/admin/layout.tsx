@@ -6,6 +6,7 @@ import {
   ConciergeBell,
   FolderTree,
   LayoutDashboard,
+  MessageCircleQuestion,
   Newspaper,
   PackageCheck,
   SearchX,
@@ -47,6 +48,7 @@ const navItems: PanelNavItem[] = [
      ცვლის, ეს კი მთავარი გვერდის ტექსტებს. ერთ ფორმაში ეს ორი ერეოდა
      ერთმანეთს. */
   { href: "/admin/copy", label: "ტექსტები", icon: Type },
+  { href: "/admin/faq", label: "FAQ მეგზური", icon: MessageCircleQuestion },
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {

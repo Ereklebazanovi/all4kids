@@ -77,6 +77,9 @@ export const COMMUNITY_TAG = "community";
  */
 export const COPY_TAG = "copy";
 
+/** FAQ-ს საკუთარი ჭდე აქვს, რომ ტექსტების სხვა დოკუმენტის ცვლილებამ არ ჩამოაგდოს */
+export const FAQ_TAG = "faq";
+
 /**
  * სლოგანების ხარაჩო, `FACET_SECONDS`-ის ანალოგიური მიზეზით: ადმინი მათ
  * იშვიათად ცვლის, ცვლილება კი `refreshCopy()`-ით ისედაც მაშინვე ჩანს.
@@ -171,6 +174,15 @@ export function refreshCopy(): void {
     revalidateTag(COPY_TAG, { expire: 0 });
   } catch (error) {
     console.error("refreshCopy failed", error);
+  }
+}
+
+/** FAQ მეგზურის ქეშის დაუყოვნებლივ განახლება ადმინისტრატორის შენახვის შემდეგ */
+export function refreshFaq(): void {
+  try {
+    revalidateTag(FAQ_TAG, { expire: 0 });
+  } catch (error) {
+    console.error("refreshFaq failed", error);
   }
 }
 

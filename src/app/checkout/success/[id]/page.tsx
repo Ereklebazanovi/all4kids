@@ -12,7 +12,8 @@ import { getOrderParts, type CustomerOrderPart } from "@/services/orders";
 import KidArt from "@/components/KidArt";
 import PushAsk from "@/components/pwa/PushAsk";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Field";
+import { Field } from "@/components/ui/Field";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Card, Container, Notice, Skeleton } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
 import type { Order } from "@/types";
@@ -244,8 +245,7 @@ function SaveAccountCard({ email, name }: { email: string; name: string }) {
 
       <form onSubmit={save} className="mt-4 flex flex-col gap-3">
         <Field label="პაროლი" required hint={`ანგარიში: ${email}`}>
-          <Input
-            type="password"
+          <PasswordInput
             required
             minLength={6}
             autoComplete="new-password"

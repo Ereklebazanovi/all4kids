@@ -13,6 +13,7 @@ import { safeNext } from "@/lib/next-path";
 import GoogleMark from "@/components/GoogleMark";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Card, Container, Notice } from "@/components/ui/Surface";
 
 export default function RegisterPage() {
@@ -108,8 +109,7 @@ export default function RegisterPage() {
             </Field>
 
             <Field label="პაროლი" required hint="მინიმუმ 6 სიმბოლო">
-              <Input
-                type="password"
+              <PasswordInput
                 required
                 minLength={6}
                 autoComplete="new-password"

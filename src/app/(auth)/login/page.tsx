@@ -8,6 +8,7 @@ import { safeNext } from "@/lib/next-path";
 import GoogleMark from "@/components/GoogleMark";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Card, Container, Notice } from "@/components/ui/Surface";
 
 export default function LoginPage() {
@@ -58,8 +59,7 @@ export default function LoginPage() {
           </Field>
 
           <Field label="პაროლი" required>
-            <Input
-              type="password"
+            <PasswordInput
               required
               autoComplete="current-password"
               value={password}

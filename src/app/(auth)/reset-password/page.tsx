@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { applyNewPassword, authErrorMessage, verifyResetCode } from "@/services/auth";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Field";
+import { Field } from "@/components/ui/Field";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Card, Container, Notice, Skeleton } from "@/components/ui/Surface";
 
 /* ==========================================================================
@@ -134,8 +135,7 @@ function ResetForm() {
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <Field label="ახალი პაროლი" required hint="მინიმუმ 6 სიმბოლო">
-            <Input
-              type="password"
+            <PasswordInput
               required
               minLength={6}
               autoComplete="new-password"
@@ -145,8 +145,7 @@ function ResetForm() {
           </Field>
 
           <Field label="გაიმეორეთ პაროლი" required>
-            <Input
-              type="password"
+            <PasswordInput
               required
               minLength={6}
               autoComplete="new-password"

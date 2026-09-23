@@ -17,8 +17,10 @@ import { join } from "node:path";
    ხედავდა. ანუ გვერდი, რომელიც ბანდლს ეყრდნობა, უსარგებლოა ზუსტად იმ
    მომენტში, როცა ბანდლი ვერ ჩამოიტვირთება.
 
-   ამიტომ ის თვითკმარი დოკუმენტია: არც სკრიპტი, არც გარე სტილი, არც
+   ამიტომ ის თვითკმარი დოკუმენტია: არც გარე სკრიპტი, არც გარე სტილი, არც
    შრიფტი. ერთადერთი, რაც სჭირდება, ქეშში მდებარე თავისივე HTML-ია.
+   ინლაინ JS დასაშვებია, რადგან თავად HTML-თან ერთად ჩამოდის და
+   დამატებით ქსელს არ ითხოვს.
 
    ფერები მაინც `globals.css`-იდან იკითხება და არა ხელით: იგივე ხერხი,
    რაც გაზიარების სურათზე. ტოკენის სახელის შეცვლისას ბილდი ხმამაღლა
@@ -111,9 +113,36 @@ export async function GET() {
   <div class="mark">4</div>
   <h1>ინტერნეტთან კავშირი არ არის</h1>
   <p>გვერდის ჩვენებას ქსელი სჭირდება. შეამოწმეთ Wi-Fi ან მობილური ინტერნეტი და სცადეთ ხელახლა.</p>
-  <button type="button" onclick="location.reload()">ხელახლა ცდა</button>
+  <button type="button" id="retry">ხელახლა ცდა</button>
   <p class="brand">all4kids.ge</p>
 </main>
+<script>
+  /* location.reload() მარტო /offline-ს თავად ითხოვდა და არა იმ გვერდს,
+     საიდანაც მომხმარებელი მოხვდა აქ: მისამართის ველში უკვე /offline
+     წერია, და გადატვირთვა იმავე მისამართს იმეორებს. Service worker-მა
+     თავდაპირველი მისამართი „from" querystring-ში ჩაატანა გადამისამართების
+     დროს, აქ კი უკან, სწორედ იმ მისამართზე ვაბრუნებთ.
+
+     new URL()-ით ვამოწმებთ, რომ დანიშნულება ჩვენივე დომენს ეკუთვნის:
+     „from"-ს service worker წერს, მაგრამ /offline?from=... პირდაპირაც
+     შეიძლება გაიხსნას, ისე რომ ეს პარამეტრი მომხმარებლის მიერ იყოს
+     ჩასმული. */
+  (function () {
+    var from = new URLSearchParams(location.search).get("from");
+    var destination = "/";
+    if (from) {
+      try {
+        var resolved = new URL(from, location.origin);
+        if (resolved.origin === location.origin) {
+          destination = resolved.pathname + resolved.search + resolved.hash;
+        }
+      } catch (e) {}
+    }
+    document.getElementById("retry").addEventListener("click", function () {
+      location.href = destination;
+    });
+  })();
+</script>
 </body>
 </html>`;
 

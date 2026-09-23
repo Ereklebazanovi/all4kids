@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ChevronRight,
@@ -11,9 +12,59 @@ import {
 } from "lucide-react";
 import type { FaqItem, FaqSettings } from "@/types";
 
-const MESSENGER_URL =
-  process.env.NEXT_PUBLIC_MESSENGER_URL?.trim() || "https://m.me/all4kids.ge";
+const MESSENGER_URL = process.env.NEXT_PUBLIC_MESSENGER_URL?.trim() ?? "";
 const HIDDEN_PATHS = ["/admin", "/vendor"];
+
+interface FaqAction {
+  label: string;
+  href: string;
+}
+
+/**
+ * პასუხიდან მომდევნო რეალურ ნაბიჯამდე მისასვლელი შიდა ბმულები.
+ *
+ * კითხვა ადმინისტრატორმა შეიძლება გადაარქვას, id კი სტაბილურია, ამიტომ
+ * მიმართულება ტექსტზე არ არის დამოკიდებული. აქ მხოლოდ არსებული გვერდები
+ * იწერება, რომ მეგზურმა მომხმარებელი ცარიელ პროცესში არ გადაიყვანოს.
+ */
+const FAQ_ACTIONS: Partial<Record<string, FaqAction>> = {
+  "delivery-time": {
+    label: "მიტანის წესების ნახვა",
+    href: "/terms#muxli-8",
+  },
+  "delivery-fee": {
+    label: "კალათის ნახვა",
+    href: "/cart",
+  },
+  "guest-checkout": {
+    label: "კალათაზე გადასვლა",
+    href: "/cart",
+  },
+  "return-item": {
+    label: "დაბრუნების წესების ნახვა",
+    href: "/terms#muxli-10",
+  },
+  "cancel-order": {
+    label: "ჩემი შეკვეთების ნახვა",
+    href: "/orders",
+  },
+  "start-selling": {
+    label: "განაცხადის შევსება",
+    href: "/become-partner",
+  },
+  commission: {
+    label: "საკომისიოს პირობების ნახვა",
+    href: "/vendor-terms#muxli-9",
+  },
+  "community-purpose": {
+    label: "გაზიარების სივრცის ნახვა",
+    href: "/community",
+  },
+  "community-price": {
+    label: "განცხადების განთავსება",
+    href: "/community/new",
+  },
+};
 
 export default function FaqWidget({ faq }: { faq: FaqSettings }) {
   const pathname = usePathname();
@@ -27,6 +78,8 @@ export default function FaqWidget({ faq }: { faq: FaqSettings }) {
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const topic = faq.topics.find((item) => item.id === topicId) ?? null;
+  const answerAction = selectedItem ? FAQ_ACTIONS[selectedItem.id] : undefined;
+  const hasMessenger = MESSENGER_URL.length > 0;
   const hidden = HIDDEN_PATHS.some(
     (path) => pathname === path || pathname.startsWith(path + "/")
   );
@@ -197,6 +250,16 @@ export default function FaqWidget({ faq }: { faq: FaqSettings }) {
                     <div className="max-w-[92%] self-start rounded-2xl border border-leaf-200 bg-leaf-50/50 p-3 text-xs leading-relaxed text-gray-800">
                       {selectedItem.answer}
                     </div>
+                    {answerAction && (
+                      <Link
+                        href={answerAction.href}
+                        onClick={() => setOpen(false)}
+                        className="inline-flex w-fit items-center justify-center gap-1.5 rounded-full bg-primary-600 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+                      >
+                        {answerAction.label}
+                        <ChevronRight size={14} aria-hidden="true" />
+                      </Link>
+                    )}
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <button
                         type="button"
@@ -206,15 +269,17 @@ export default function FaqWidget({ faq }: { faq: FaqSettings }) {
                         <RotateCcw size={14} aria-hidden="true" />
                         სხვა კითხვა
                       </button>
-                      <a
-                        href={MESSENGER_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-primary-600 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
-                      >
-                        <MessageCircleQuestion size={14} aria-hidden="true" />
-                        მოგვწერეთ Messenger-ში
-                      </a>
+                      {hasMessenger && (
+                        <a
+                          href={MESSENGER_URL}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-full bg-primary-600 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+                        >
+                          <MessageCircleQuestion size={14} aria-hidden="true" />
+                          მოგვწერეთ Messenger-ში
+                        </a>
+                      )}
                     </div>
                   </>
                 )}
@@ -222,27 +287,22 @@ export default function FaqWidget({ faq }: { faq: FaqSettings }) {
             )}
           </div>
 
-          <footer className="border-t border-leaf-200 bg-white px-4 py-3">
-            <p className="text-xs font-semibold text-gray-800">გჭირდებათ ოპერატორი?</p>
-            <p className="mt-1 text-xs leading-relaxed text-gray-500">
-              თუ პასუხი ვერ იპოვეთ, მოგვწერეთ{" "}
-              <a
-                href={MESSENGER_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium text-primary-700 underline underline-offset-2 hover:text-primary-900"
-              >
-                Messenger-ში
-              </a>{" "}
-              ან{" "}
-              <a
-                href="mailto:info@all4kids.ge"
-                className="font-medium text-primary-700 underline underline-offset-2 hover:text-primary-900"
-              >
-                info@all4kids.ge
-              </a>
-            </p>
-          </footer>
+          {hasMessenger && (
+            <footer className="border-t border-leaf-200 bg-white px-4 py-3">
+              <p className="text-xs font-semibold text-gray-800">გჭირდებათ ოპერატორი?</p>
+              <p className="mt-1 text-xs leading-relaxed text-gray-500">
+                თუ პასუხი ვერ იპოვეთ, მოგვწერეთ{" "}
+                <a
+                  href={MESSENGER_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-primary-700 underline underline-offset-2 hover:text-primary-900"
+                >
+                  Messenger-ში
+                </a>
+              </p>
+            </footer>
+          )}
         </section>
       )}
 

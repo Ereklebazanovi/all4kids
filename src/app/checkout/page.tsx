@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Store } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import { itemsSubtotal, useCart } from "@/lib/cartStore";
+import { useHydrated } from "@/lib/useHydrated";
 import PaymentMethods from "@/components/PaymentMethods";
 import { getDeliveryQuote, type DeliveryQuote } from "@/services/delivery";
 import { startGuestSession } from "@/services/auth";
@@ -31,7 +32,9 @@ export default function CheckoutPage() {
   const { firebaseUser, profile, loading } = useAuth();
   const { items, city, setCity } = useCart();
 
-  const [mounted, setMounted] = useState(false);
+  /* კალათა `localStorage`-შია: სერვერის HTML მას ვერ აღწერს, ამიტომ მიტანის
+     დათვლა hydration-ის შემდეგ იწყება. */
+  const mounted = useHydrated();
   const [quote, setQuote] = useState<DeliveryQuote | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -41,10 +44,6 @@ export default function CheckoutPage() {
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   /* მიტანა იმავე წესით ითვლება, რითიც სერვერზე: ერთი საერთო ფუნქცია
      `@/lib/delivery`-ში. ქალაქის შეცვლა ჯამს მაშინვე ასწორებს. */
@@ -57,12 +56,21 @@ export default function CheckoutPage() {
 
   /* დარეგისტრირებულს ველები წინასწარ ევსება, სტუმარს ცარიელი დახვდება.
      ნომერი ციფრებამდე ჩამოდის: პროფილში ის შეიძლება ძველი ფორმატით იდოს
-     („+995 555 12 34 56"), ველი კი მხოლოდ ციფრებს იცნობს. */
-  useEffect(() => {
-    if (profile?.displayName) setName(profile.displayName);
-    if (profile?.phone) setPhone(phoneDigits(profile.phone));
-    if (profile?.email) setEmail(profile.email);
-  }, [profile]);
+     („+995 555 12 34 56"), ველი კი მხოლოდ ციფრებს იცნობს.
+
+     შევსება რენდერისას ხდება და არა ეფექტში. ეფექტი აქ ერთი რიგით გვიან
+     მუშაობდა: ფორმა ჯერ ცარიელი იხატებოდა და მხოლოდ შემდეგ ივსებოდა, ანუ
+     ადამიანი ცარიელ ველებს ხედავდა და ხანდახან წერას იწყებდა კიდეც, რასაც
+     შევსება მაშინვე გადააწერდა. `filledFor` იმას ინახავს, რომელი ანგარიშით
+     შეივსო ფორმა, ანუ შევსება ერთხელ ხდება და შეყვანილ ტექსტს აღარ ეხება,
+     ხოლო ანგარიშის შეცვლა ველებს ახალი პატრონისას ავსებს. */
+  const [filledFor, setFilledFor] = useState<string | null>(null);
+  if (profile && profile.uid !== filledFor) {
+    setFilledFor(profile.uid);
+    if (profile.displayName) setName(profile.displayName);
+    if (profile.phone) setPhone(phoneDigits(profile.phone));
+    if (profile.email) setEmail(profile.email);
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();

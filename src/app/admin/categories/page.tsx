@@ -29,6 +29,17 @@ import {
 import { formatDate } from "@/lib/format";
 import type { Category, CategoryRequest } from "@/types";
 
+/**
+ * კატეგორიებისა და მოთხოვნების წამოღება, მდგომარეობის შეხების გარეშე.
+ *
+ * კომპონენტს გარეთ დგას სწორედ იმიტომ, რომ `setState` არ შეიცავს: ეფექტს
+ * მხოლოდ მონაცემის მოტანა სჭირდება, ხოლო ჩაწერა უკვე პასუხის callback-ში
+ * ხდება.
+ */
+async function fetchCategoryData(): Promise<[Category[], CategoryRequest[]]> {
+  return Promise.all([getAllCategories(), getCategoryRequests()]);
+}
+
 export default function AdminCategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [requests, setRequests] = useState<CategoryRequest[]>([]);
@@ -51,19 +62,35 @@ export default function AdminCategoriesPage() {
   const [newKind, setNewKind] = useState<"product" | "service">("product");
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    const [all, list] = await Promise.all([
-      getAllCategories(),
-      getCategoryRequests(),
-    ]);
-    setCategories(all);
-    setRequests(list);
-    setLoading(false);
-  }, []);
+  /** პასუხის ჩაწერა. ჩატვირთვაც და ყოველი ცვლილების შემდგომი განახლებაც აქ მოდის. */
+  const apply = useCallback(
+    ([all, list]: [Category[], CategoryRequest[]]) => {
+      setCategories(all);
+      setRequests(list);
+      setLoading(false);
+    },
+    []
+  );
 
+  /* ცვლილების შემდეგ სიის თავიდან წაკითხვა: შექმნა, გადარქმევა, წაშლა და
+     მოთხოვნაზე პასუხი ყველა ამას იძახებს. */
+  const reload = useCallback(async () => {
+    apply(await fetchCategoryData());
+  }, [apply]);
+
+  /* პირველი ჩატვირთვა. `reload`-ის ნაცვლად აქ თავად მოთხოვნა დგას და
+     ჩაწერა callback-ში ხდება: ეფექტიდან ისეთი ფუნქციის გამოძახება,
+     რომელიც `setState`-ს შეიცავს, ზედმეტი რენდერის რისკია და
+     `react-hooks/set-state-in-effect` სწორედ მას აჩერებს. */
   useEffect(() => {
-    load();
-  }, [load]);
+    let alive = true;
+    fetchCategoryData().then((data) => {
+      if (alive) apply(data);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [apply]);
 
   const tree = buildCategoryTree(categories);
   const roots = categories.filter((item) => item.parentId === null);
@@ -97,7 +124,7 @@ export default function AdminCategoriesPage() {
         kind: parent ? parent.kind : newKind,
       });
       setNewName("");
-      await load();
+      await reload();
     } catch {
       setError("კატეგორიის შექმნა ვერ მოხერხდა.");
     } finally {
@@ -110,7 +137,7 @@ export default function AdminCategoriesPage() {
     if (name.length < 2) return;
     await renameCategory(category.id, name);
     setEditingId(null);
-    await load();
+    await reload();
   }
 
   /**
@@ -126,7 +153,7 @@ export default function AdminCategoriesPage() {
     setError("");
     try {
       await setCategoryImage(category.id, publicId);
-      await load();
+      await reload();
     } catch {
       setError("გარეკანი ვერ შეინახა. სცადეთ ხელახლა.");
     }
@@ -155,7 +182,7 @@ export default function AdminCategoriesPage() {
         await deleteCategory(id);
       }
       setDeleting(null);
-      await load();
+      await reload();
     } finally {
       setDeleteBusy(false);
     }
@@ -176,7 +203,7 @@ export default function AdminCategoriesPage() {
       });
     }
     await setCategoryRequestStatus(request.id, status);
-    await load();
+    await reload();
   }
 
   if (loading) {

@@ -1,20 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, Minus, Plus, ShoppingCart } from "lucide-react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { useCart } from "@/lib/cartStore";
+import { useHydrated } from "@/lib/useHydrated";
 import type { Product } from "@/types";
 
 export default function AddToCartButton({ product }: { product: Product }) {
   const add = useCart((state) => state.add);
   const items = useCart((state) => state.items);
-  const [mounted, setMounted] = useState(false);
   const [added, setAdded] = useState(false);
   const [wanted, setWanted] = useState(1);
 
   // კალათა localStorage-იდან იტვირთება, ამიტომ hydration-მდე ლიმიტს არ ვითვლით
-  useEffect(() => setMounted(true), []);
+  const mounted = useHydrated();
 
   const inCart = mounted
     ? (items.find((item) => item.productId === product.id)?.quantity ?? 0)

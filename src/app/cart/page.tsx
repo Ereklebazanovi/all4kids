@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Minus, Plus, Store, Trash2 } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import { countVendors, itemsSubtotal, useCart } from "@/lib/cartStore";
+import { useHydrated } from "@/lib/useHydrated";
 import { useAuth } from "@/context/AuthContext";
 import CityPicker from "@/components/CityPicker";
 import ReturnNote from "@/components/ReturnNote";
@@ -60,7 +61,9 @@ function daysLabel(line: DeliveryLine | null): string | null {
 export default function CartPage() {
   const { items, setQuantity, remove, removeVendor, city, setCity } = useCart();
   const { firebaseUser } = useAuth();
-  const [mounted, setMounted] = useState(false);
+  /* კალათა `localStorage`-შია, ანუ სერვერის HTML მას ვერ აღწერს და
+     ჩატვირთვები hydration-ის შემდეგ იწყება. */
+  const mounted = useHydrated();
   /* პირობებს თან ახლავს გასაღები, რომლისთვისაც ისინი წაიკითხა. ვენდორის
      დამატების შემდეგ ძველი პირობებით დათვლილი ფასი ერთი წამით ეკრანზე
      დარჩებოდა და მყიდველი მას მოასწრებდა წაკითხვას. */
@@ -77,10 +80,6 @@ export default function CartPage() {
   const vendorKey = [...new Set(items.map((item) => item.vendorId))]
     .sort()
     .join(",");
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     if (!mounted) return;

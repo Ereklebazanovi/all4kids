@@ -53,28 +53,43 @@ export function useVendor(): Vendor {
 
 export default function VendorLayout({ children }: { children: ReactNode }) {
   const { firebaseUser, loading } = useAuth();
-  const [vendor, setVendor] = useState<Vendor | null>(null);
-  const [checking, setChecking] = useState(true);
+  const uid = firebaseUser?.uid ?? null;
+
+  /* პასუხი იმ uid-თან ერთად ინახება, რომელსაც ის ეკუთვნის.
+     ადრე `vendor` და `checking` ცალ-ცალკე იდგა და „ვამოწმებთ" ეფექტიდან
+     ითიშებოდა, ანუ იქ, სადაც სინქრონული `setState` ზედმეტ რენდერს იწვევდა.
+     ახლა ლოდინიც და მაღაზიაც რენდერისას გამოითვლება. ერთი ხარვეზიც ამით
+     დაიხურა: ანგარიშის შეცვლისას წინა მფლობელის მაღაზია ერთი რენდერით
+     კიდევ ჩანდა, რადგან `vendor` ძველ მნიშვნელობას ინახავდა. */
+  const [answer, setAnswer] = useState<{
+    uid: string;
+    vendor: Vendor | null;
+  } | null>(null);
 
   useEffect(() => {
-    if (loading) return;
-    if (!firebaseUser) {
-      setChecking(false);
-      return;
-    }
+    if (loading || !firebaseUser) return;
+    const current = firebaseUser.uid;
     // live: ადმინის მიერ დამტკიცება პანელს მაშინვე ხსნის
     const unsubscribe = onSnapshot(
-      doc(db, COLLECTIONS.vendors, firebaseUser.uid),
+      doc(db, COLLECTIONS.vendors, current),
       (snap) => {
-        setVendor(
-          snap.exists() ? ({ ...snap.data(), id: snap.id } as Vendor) : null
-        );
-        setChecking(false);
+        setAnswer({
+          uid: current,
+          vendor: snap.exists()
+            ? ({ ...snap.data(), id: snap.id } as Vendor)
+            : null,
+        });
       },
-      () => setChecking(false)
+      () => setAnswer({ uid: current, vendor: null })
     );
     return unsubscribe;
   }, [firebaseUser, loading]);
+
+  /* პასუხი მხოლოდ მაშინ ითვლება, როცა ის მიმდინარე ანგარიშისაა.
+     უავტორიზაციოდ საკითხავი არაფერია, ანუ ლოდინიც არ არსებობს. */
+  const vendor = answer && answer.uid === uid ? answer.vendor : null;
+  const checking =
+    uid !== null && (answer === null || answer.uid !== uid);
 
   if (loading || checking) {
     return (

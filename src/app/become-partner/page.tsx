@@ -51,15 +51,20 @@ export default function BecomePartnerPage() {
      მიიღოს. იგივე შემოწმება `/community/new`-ს უკვე აქვს. */
   const { firebaseUser, profile, isSignedIn, loading } = useAuth();
 
-  const [existingStatus, setExistingStatus] = useState<VendorStatus | null>(null);
-  /* დაფიქსირებული ნომერი შეჯამებისთვის.
+  /* ვენდორის დოკუმენტის პასუხი, იმ uid-თან ერთად, რომელსაც ის ეკუთვნის.
+     სტატუსი და ნომერი ერთად ჩაიწერება და არა ცალ-ცალკე: ორივე ერთი
+     წაკითხვიდან მოდის, ანუ ცალკე მდგომარეობებად დაშლა მათ ერთმანეთისგან
+     დამოუკიდებლად ცვლის საშუალებას მხოლოდ ხარვეზისთვის იძლეოდა.
 
-     ცალკე მდგომარეობა და არა `phone` ველი: ეს ეკრანი მაშინაც ჩანს, როცა
+     ნომერი ცალკე ინახება და არა `phone` ველში: ეს ეკრანი მაშინაც ჩანს, როცა
      ადამიანი განაცხადის გაგზავნიდან დღეების შემდეგ ბრუნდება, ფორმა კი
      მაშინ საერთოდ არ შევსებულა. ანუ წყარო ვენდორის დოკუმენტია და
      გაგზავნის წამს ეს-ესაა ჩაწერილი ნომერი. */
-  const [savedPhone, setSavedPhone] = useState("");
-  const [checking, setChecking] = useState(true);
+  const [answer, setAnswer] = useState<{
+    uid: string;
+    status: VendorStatus | null;
+    phone: string;
+  } | null>(null);
 
   const [businessName, setBusinessName] = useState("");
   const [description, setDescription] = useState("");
@@ -81,24 +86,41 @@ export default function BecomePartnerPage() {
   const [logo, setLogo] = useState<string[]>([]);
   const [agreed, setAgreed] = useState(false);
 
+  /* სტუმარსაც `firebaseUser` აქვს, მაგრამ მაღაზია მას ვერ ექნება: ქვემოთ
+     ისედაც ანგარიშის შექმნის ეკრანს დაინახავს, ანუ ეს წაკითხვა უშედეგოდ
+     გადაიხდებოდა. `uid` სწორედ ამიტომ ითვლის `isSignedIn`-საც. */
+  const uid = isSignedIn ? (firebaseUser?.uid ?? null) : null;
+
   useEffect(() => {
-    if (loading) return;
-    /* სტუმარსაც `firebaseUser` აქვს, მაგრამ მაღაზია მას ვერ ექნება: ქვემოთ
-       ისედაც ანგარიშის შექმნის ეკრანს დაინახავს, ანუ ეს წაკითხვა უშედეგოდ
-       გადაიხდებოდა. */
-    if (!isSignedIn || !firebaseUser) {
-      setChecking(false);
-      return;
-    }
-    getDoc(doc(db, COLLECTIONS.vendors, firebaseUser.uid))
+    if (loading || uid === null) return;
+    let alive = true;
+    getDoc(doc(db, COLLECTIONS.vendors, uid))
       .then((snap) => {
-        if (!snap.exists()) return;
-        const found = snap.data() as Vendor;
-        setExistingStatus(found.status);
-        setSavedPhone(found.contacts?.phone ?? "");
+        if (!alive) return;
+        const found = snap.exists() ? (snap.data() as Vendor) : null;
+        setAnswer({
+          uid,
+          status: found?.status ?? null,
+          phone: found?.contacts?.phone ?? "",
+        });
       })
-      .finally(() => setChecking(false));
-  }, [firebaseUser, isSignedIn, loading]);
+      .catch(() => {
+        /* წაკითხვის უარი ისეთივე პასუხია, როგორც ცარიელი დოკუმენტი: ფორმა
+           უნდა გაიხსნას და არა სამუდამოდ დარჩეს ჩატვირთვაზე. */
+        if (alive) setAnswer({ uid, status: null, phone: "" });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [loading, uid]);
+
+  /* ლოდინი რენდერისას ითვლება და არა ეფექტში: სწორედ ეფექტიდან გამოძახებული
+     `setChecking(false)` იწვევდა ზედმეტ რენდერს. ვისაც ანგარიში არ აქვს,
+     მისთვის საკითხავიც არაფერია, ანუ ლოდინიც არ არსებობს. */
+  const resolved = answer && answer.uid === uid ? answer : null;
+  const checking = uid !== null && resolved === null;
+  const existingStatus = resolved?.status ?? null;
+  const savedPhone = resolved?.phone ?? "";
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -168,8 +190,9 @@ export default function BecomePartnerPage() {
         setError(data.error ?? "განაცხადის გაგზავნა ვერ მოხერხდა. სცადეთ ხელახლა.");
         return;
       }
-      setExistingStatus("pending");
-      setSavedPhone(phoneDigits(phone));
+      /* პასუხს ადგილზევე ვწერთ და დოკუმენტს თავიდან აღარ ვკითხულობთ:
+         სტატუსი და ნომერი ორივე ახლა გაიგზავნა, ანუ უკვე ვიცით. */
+      if (uid) setAnswer({ uid, status: "pending", phone: phoneDigits(phone) });
       /* ზემოთ აქაჩვა ხელით.
 
          `ScrollToTop` ამას ვერ დაიჭერს და ეს მისი ნაკლი არ არის: მარშრუტი

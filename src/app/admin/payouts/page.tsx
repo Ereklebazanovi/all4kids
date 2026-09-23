@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Banknote, RefreshCw } from "lucide-react";
+import type { User as FirebaseUser } from "firebase/auth";
 import { useAuth } from "@/context/AuthContext";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
@@ -26,6 +27,40 @@ interface PayoutPreview {
   accountHolder: string;
 }
 
+/** სიის პასუხი: ან მონაცემი, ან ეკრანზე დასაწერი მიზეზი. */
+type PayoutsResult =
+  | { ok: true; previews: PayoutPreview[]; truncated: boolean }
+  | { ok: false; error: string };
+
+/**
+ * სიის წამოღება, მდგომარეობის შეხების გარეშე.
+ *
+ * კომპონენტს გარეთ დგას და `setState`-ს არ იძახის, რადგან ორი გამომძახებელი
+ * აქვს და ორივეს სხვა საწყისი მდგომარეობა სჭირდება: პირველი ჩატვირთვისას
+ * `loading` ისედაც `true`-ია, ხელით განახლებისას კი ის თავიდან უნდა აინთოს.
+ * ადრე ორივე ერთ ფუნქციაში იყო და ეფექტიდან გამოძახებული `setLoading(true)`
+ * პირველსავე რენდერზე ზედმეტ ციკლს იწვევდა.
+ */
+async function fetchPayouts(user: FirebaseUser): Promise<PayoutsResult> {
+  try {
+    const token = await user.getIdToken();
+    const response = await fetch("/api/admin/payouts", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      return { ok: false, error: data.error ?? "სია ვერ ჩაიტვირთა" };
+    }
+    return {
+      ok: true,
+      previews: data.previews,
+      truncated: Boolean(data.truncated),
+    };
+  } catch {
+    return { ok: false, error: "ქსელის შეცდომა. სცადეთ ხელახლა." };
+  }
+}
+
 export default function AdminPayoutsPage() {
   const { firebaseUser } = useAuth();
   const [previews, setPreviews] = useState<PayoutPreview[]>([]);
@@ -38,32 +73,37 @@ export default function AdminPayoutsPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const load = useCallback(async () => {
+  /** პასუხის ჩაწერა. ორივე გზა (პირველი ჩატვირთვა და განახლება) ერთსა და იმავეს აკეთებს. */
+  const apply = useCallback((result: PayoutsResult) => {
+    if (result.ok) {
+      setPreviews(result.previews);
+      setTruncated(result.truncated);
+    } else {
+      setError(result.error);
+    }
+    setLoading(false);
+  }, []);
+
+  /* პირველი ჩატვირთვა. `loading` საწყისადვე `true`-ია, ანუ ეფექტს რენდერის
+     წინ არაფრის ჩაწერა არ სჭირდება და პასუხი მხოლოდ callback-ში იწერება. */
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let alive = true;
+    fetchPayouts(firebaseUser).then((result) => {
+      if (alive) apply(result);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [firebaseUser, apply]);
+
+  /** ხელით განახლება. აქ, ეფექტისგან განსხვავებით, ლოდინი თავიდან ინთება. */
+  const refresh = useCallback(async () => {
     if (!firebaseUser) return;
     setLoading(true);
     setError("");
-    try {
-      const token = await firebaseUser.getIdToken();
-      const response = await fetch("/api/admin/payouts", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error ?? "სია ვერ ჩაიტვირთა");
-        return;
-      }
-      setPreviews(data.previews);
-      setTruncated(Boolean(data.truncated));
-    } catch {
-      setError("ქსელის შეცდომა. სცადეთ ხელახლა.");
-    } finally {
-      setLoading(false);
-    }
-  }, [firebaseUser]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+    apply(await fetchPayouts(firebaseUser));
+  }, [firebaseUser, apply]);
 
   /* ორი ბრაუზერის ფანჯრის ნაცვლად ერთი ჩვენი.
 
@@ -115,7 +155,7 @@ export default function AdminPayoutsPage() {
         title="ანგარიშსწორება"
         description="სია ავტომატურად ითვლის, თითოეულ ვენდორს რა თანხა ეკუთვნის საკომისიოს გამოკლებით. გადარიცხეთ ბანკიდან და შემდეგ დააფიქსირეთ აქ."
         action={
-          <Button variant="outline" size="sm" disabled={loading} onClick={load}>
+          <Button variant="outline" size="sm" disabled={loading} onClick={refresh}>
             <RefreshCw size={14} />
             განახლება
           </Button>

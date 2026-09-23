@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ShoppingBag } from "lucide-react";
 import { useCart } from "@/lib/cartStore";
+import { useHydrated } from "@/lib/useHydrated";
 
 /** კალათის ღილაკი რაოდენობის ბეჯით.
  *
@@ -24,9 +24,7 @@ import { useCart } from "@/lib/cartStore";
  *  აქცევს. */
 export default function CartIndicator() {
   const items = useCart((state) => state.items);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const mounted = useHydrated();
 
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
 

@@ -187,7 +187,13 @@ self.addEventListener("fetch", (event) => {
               })
             );
           }
-          return Response.redirect(OFFLINE_URL, 302);
+          /* თავდაპირველი მისამართი querystring-ში მიჰყვება: თორემ
+             კავშირის დაბრუნების შემდეგაც „ხელახლა ცდა" /offline-ზევე
+             დარჩება სამუდამოდ, რადგან reload მხოლოდ /offline-ს თავად
+             ითხოვს და არასდროს იმ გვერდს, საიდანაც მომხმარებელი მოხვდა
+             აქ. */
+          const from = encodeURIComponent(url.pathname + url.search);
+          return Response.redirect(`${OFFLINE_URL}?from=${from}`, 302);
         }
       })()
     );

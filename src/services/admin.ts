@@ -14,9 +14,11 @@ import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
 import type { ListingCounts } from "@/lib/listing-count";
+import type { AdminGrantInput } from "@/lib/admin-input";
 import type {
   Product,
   Service,
+  User,
   Vendor,
   VendorStatus,
 } from "@/types";
@@ -260,6 +262,57 @@ export async function setVendorTerms(
     ...terms,
     updatedAt: Date.now(),
   });
+}
+
+/**
+ * ადმინისტრატორების სია.
+ *
+ * `orderBy` განზრახ არ არის: ის კომპოზიციურ ინდექსს მოითხოვდა სიისთვის,
+ * რომელშიც რამდენიმე ადამიანია. დალაგება კოდში ხდება.
+ */
+export async function getAdmins(): Promise<User[]> {
+  const snap = await getDocs(
+    query(
+      collection(db, COLLECTIONS.users),
+      where("role", "==", "superadmin" satisfies User["role"]),
+      limit(50)
+    )
+  );
+  return snap.docs
+    .map((d) => ({ ...d.data(), uid: d.id }) as User)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** აბრუნებს, შეიქმნა თუ არა ახალი ანგარიში (თუ არა, როლი არსებულს მიენიჭა) */
+export async function addAdmin(input: AdminGrantInput): Promise<{ created: boolean }> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/admin/admins", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(input),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
+  return { created: Boolean(data.created) };
+}
+
+export async function removeAdmin(uid: string): Promise<void> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/admin/admins", {
+    method: "DELETE",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ uid }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
+  }
 }
 
 export async function getVendor(vendorId: string): Promise<Vendor | null> {

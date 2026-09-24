@@ -93,7 +93,10 @@ export default function ConfirmDialog({
         if (!busy) onCancel();
       }}
       onClose={onCancel}
-      className="w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-0 text-gray-900 shadow-lg backdrop:bg-gray-900/40"
+      /* `m-auto` აუცილებელია: ბრაუზერი მოდალს `margin: auto`-თი აცენტრებს,
+         Tailwind-ის reset კი ყველა ელემენტს `margin: 0`-ს უწერს, და ფანჯარა
+         ზედა მარცხენა კუთხეში ჯდებოდა. */
+      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-0 text-gray-900 shadow-lg backdrop:bg-gray-900/40"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-6">
         <div className="flex flex-col gap-1.5">

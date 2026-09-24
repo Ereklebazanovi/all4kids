@@ -11,6 +11,7 @@ import {
   PackageCheck,
   SearchX,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   Star,
   Store,
@@ -44,6 +45,7 @@ const navItems: PanelNavItem[] = [
   { href: "/admin/orders", label: "შეკვეთები", icon: ShoppingBag },
   { href: "/admin/payouts", label: "ანგარიშსწორება", icon: Banknote },
   { href: "/admin/settings", label: "პარამეტრები", icon: Settings },
+  { href: "/admin/admins", label: "ადმინისტრატორები", icon: ShieldCheck },
   /* ფინანსური პარამეტრებისგან ცალკე დგას: ის ახალი შეკვეთის გაანგარიშებას
      ცვლის, ეს კი მთავარი გვერდის ტექსტებს. ერთ ფორმაში ეს ორი ერეოდა
      ერთმანეთს. */

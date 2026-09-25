@@ -60,7 +60,7 @@ export default function VendorServicesPage() {
     <>
       <PanelHeading
         title="სერვისები"
-        description="სერვისზე გადახდა საიტზე არ ხდება. მშობელი ჯავშნის მოთხოვნას ტოვებს, თქვენ უკავშირდებით და თანხას ადგილზე იღებთ."
+        description="სერვისზე გადახდა საიტზე არ ხდება. მომხმარებელი ჯავშნის მოთხოვნას ტოვებს, თქვენ უკავშირდებით და თანხას ადგილზე იღებთ."
         action={
           <ButtonLink href="/vendor/services/new">
             <Plus size={16} />

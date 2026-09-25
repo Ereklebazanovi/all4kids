@@ -163,7 +163,7 @@ export default function AdminModerationPage() {
         prompt={{
           label: "უარყოფის მიზეზი",
           hint: "ამ ტექსტს ვენდორი დაინახავს",
-          placeholder: "მაგალითად: ფოტო ბუნდოვანია, ნივთი არ იკითხება",
+          placeholder: "მაგალითად: ფოტო ბუნდოვანია, ნივთი კარგად არ ჩანს",
           required: true,
         }}
         confirmLabel="უარყოფა"

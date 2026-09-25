@@ -202,7 +202,7 @@ export default function CommunityForm({
           <span className="text-sm font-medium text-gray-800">
             ფოტო
             <span className="ml-2 text-xs font-normal text-gray-500">
-              მაქსიმუმ {MAX_IMAGES}. პირველი ბარათზე ჩანს.
+              მაქსიმუმ {MAX_IMAGES}. პირველი ფოტო ბარათზე ჩანს.
             </span>
           </span>
           <ImageUploader
@@ -218,7 +218,7 @@ export default function CommunityForm({
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium text-gray-800">
-          {looking ? "რა ასაკისთვის" : "რა ასაკს შეეფერება"}{" "}
+          {looking ? "რა ასაკისთვის" : "რა ასაკისთვისაა"}{" "}
           <span className="text-primary-500">*</span>
         </legend>
         <div className="flex flex-wrap gap-2">
@@ -270,7 +270,7 @@ export default function CommunityForm({
       <Field
         label="საკონტაქტო ნომერი"
         required
-        hint="ნომერი მხოლოდ ავტორიზებულ მომხმარებელს ჩანს და დაწკაპუნების შემდეგ."
+        hint="ნომერს ხედავს მხოლოდ ანგარიშით შესული მომხმარებელი და მხოლოდ დაწკაპუნების შემდეგ."
       >
         <PhoneInput value={contactPhone} onChange={setContactPhone} required />
       </Field>

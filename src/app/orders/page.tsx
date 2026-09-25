@@ -383,7 +383,7 @@ export default function CustomerOrdersPage() {
                           onClick={() => buyAgain(order.id, part)}
                         >
                           {busyKey === partKey(order.id, part.sub.vendorId)
-                            ? "ვამოწმებ"
+                            ? "მოწმდება"
                             : "ისევ შეძენა"}
                         </Button>
                       )}
@@ -442,7 +442,7 @@ export default function CustomerOrdersPage() {
             ჩემი ჯავშნები
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-gray-600">
-            სერვისზე გადახდა საიტზე არ ხდება. ვენდორი დაგიკავშირდებათ და
+            სერვისზე გადახდა საიტზე არ ხდება. შემსრულებელი დაგიკავშირდებათ და
             თანხას ადგილზე გადაიხდით.
           </p>
 
@@ -508,7 +508,7 @@ export default function CustomerOrdersPage() {
       <p className="mt-8 text-sm text-gray-500">
         {orders.length > 0 && `ბოლო ${orders.length} შეკვეთა. `}
         <Link href="/products" className="text-secondary-700 hover:underline">
-          შოპინგის გაგრძელება
+          ყიდვის გაგრძელება
         </Link>
       </p>
 
@@ -519,7 +519,7 @@ export default function CustomerOrdersPage() {
         prompt={{
           label: "დაბრუნების მიზეზი",
           hint: "ამ ტექსტს ჩვენ და მაღაზია წავიკითხავთ",
-          placeholder: "მაგალითად: ზომა არ შემეფერა",
+          placeholder: "მაგალითად: ზომა არ მოერგო",
           required: true,
         }}
         confirmLabel="მოთხოვნის გაგზავნა"

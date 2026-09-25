@@ -254,7 +254,7 @@ export default function ServiceForm({
             required
             value={priceInfo}
             onChange={(event) => setPriceInfo(event.target.value)}
-            placeholder="50₾ საათი"
+            placeholder="50₾ საათში"
           />
         </Field>
 

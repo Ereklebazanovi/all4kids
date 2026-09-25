@@ -42,7 +42,7 @@ export async function resolveCategoryRequest(
       body:
         status === "approved"
           ? `„${request.suggestedName}" უკვე სიაშია და ნივთის დამატებისას აირჩევთ.`
-          : `„${request.suggestedName}" არ დაემატა. აირჩიეთ ყველაზე ახლო კატეგორია, დანარჩენს საძიებო სიტყვები გადაფარავს.`,
+          : `„${request.suggestedName}" არ დაემატა. აირჩიეთ ყველაზე ახლო კატეგორია, დანარჩენს საძიებო სიტყვები შეავსებს.`,
       href: where,
     },
   ]);

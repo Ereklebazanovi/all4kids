@@ -43,7 +43,7 @@ const statusTone: Record<
 /* ღილაკის წარწერა სტატუსის სახელს არ იმეორებს: სტატუსი მდგომარეობაა
    („გზაშია"), ღილაკი კი მოქმედება („გაგზავნილად მონიშვნა"). */
 const stepLabel: Record<ProgressStatus, string> = {
-  new: "ახლიდან დაბრუნება",
+  new: "ახალ სტატუსზე დაბრუნება",
   confirmed: "შეკვეთის დადასტურება",
   shipped: "გაგზავნილად მონიშვნა",
   delivered: "მიწოდებულად მონიშვნა",
@@ -195,7 +195,7 @@ export default function VendorOrdersPage() {
            უბრალოდ ამ მდგომარეობაში არცერთი არ არის. */
         <EmptyState
           title="ამ ჩანართში შეკვეთა არ არის"
-          description="სხვა ჩანართში შეიძლება იდგეს. ყველა ჩანართი ყველაფერს აჩვენებს."
+          description={`შეკვეთა შეიძლება სხვა ჩანართში იყოს. ჩანართში „ყველა" ყველა შეკვეთა ჩანს.`}
         />
       ) : (
         <ul className="flex flex-col gap-4">
@@ -344,9 +344,9 @@ export default function VendorOrdersPage() {
                 {order.returnRequested ? (
                   <div className="flex flex-col gap-2 border-t border-gray-200 p-4">
                     <Notice tone="info">
-                      მყიდველმა დაბრუნება მოითხოვა 14 დღიანი ვადის ფარგლებში.
-                      დაელოდეთ ნივთის დაბრუნებას. ადმინი გაატარებს და თანხა
-                      თქვენს ბალანსს დააკლდება.
+                      მყიდველმა დაბრუნება მოითხოვა 14-დღიანი ვადის ფარგლებში.
+                      დაელოდეთ ნივთის დაბრუნებას. ადმინისტრატორი დაბრუნებას
+                      გაატარებს და თანხა თქვენს ბალანსს დააკლდება.
                     </Notice>
                     {order.returnReason && (
                       <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
@@ -357,7 +357,7 @@ export default function VendorOrdersPage() {
                 ) : order.cancelRequested ? (
                   <div className="border-t border-gray-200 p-4">
                     <Notice tone="pending">
-                      გაუქმების მოთხოვნა გაგზავნილია. ადმინი შეამოწმებს და
+                      გაუქმების მოთხოვნა გაგზავნილია. ადმინისტრატორი შეამოწმებს და
                       მყიდველს თანხას დაუბრუნებს.
                     </Notice>
                   </div>

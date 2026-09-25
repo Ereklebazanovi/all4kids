@@ -96,7 +96,7 @@ export default function NotificationBell() {
             </p>
           ) : notes.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-gray-500">
-              ჯერ არაფერია. აქ გამოჩნდება შეკვეთებისა და სტატუსების ამბები.
+              შეტყობინებები ჯერ არ არის. აქ გამოჩნდება სიახლეები თქვენს შეკვეთებზე.
             </p>
           ) : (
             <ul className="max-h-96 divide-y divide-gray-100 overflow-y-auto">

@@ -350,7 +350,7 @@ export default function CheckoutPage() {
                       "მიტანა ითვლება"
                     ) : group.fee === null ? (
                       <span className="font-medium text-sale-700">
-                        {cityIn(city)} არ ზიდავს
+                        {cityIn(city)} არ მიაქვს
                       </span>
                     ) : (
                       <>
@@ -367,7 +367,7 @@ export default function CheckoutPage() {
 
             {groups.length > 1 && (
               <p className="text-sm leading-relaxed text-gray-600">
-                შეკვეთა {groups.length} ამანათად ჩამოგივათ, თითოეული თავისი
+                შეკვეთა {groups.length} ამანათად მოგივათ, თითოეული თავისი
                 ვადით და თავისი კურიერით.
               </p>
             )}

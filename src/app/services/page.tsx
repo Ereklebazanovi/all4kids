@@ -244,7 +244,7 @@ export default async function ServicesPage({
             <EmptyState
               title={
                 queryTooShort
-                  ? "ძებნისთვის ცოტა მეტი ასო"
+                  ? "ძებნისთვის მეტი ასოა საჭირო"
                   : params.q
                     ? "ამ ძებნაზე შედეგი არ არის"
                     : city

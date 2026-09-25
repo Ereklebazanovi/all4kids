@@ -159,8 +159,8 @@ export default async function CommunityPostPage({ params }: Props) {
             </h2>
             {looking && (
               <p className="text-sm text-gray-600">
-                თუ ეს ნივთი თქვენთან დგას, დაურეკეთ. სწორედ ასეთი თხოვნაა
-                ყველაზე მარტივი გზა, რომ გამოუყენებელმა ნივთმა პატრონი იპოვოს.
+                თუ ეს ნივთი გაქვთ და აღარ იყენებთ, დაურეკეთ ავტორს. ასე
+                გამოუყენებელი ნივთი ყველაზე მარტივად იპოვის ახალ პატრონს.
               </p>
             )}
             <ContactReveal postId={post.id} authorName={post.authorName} />

@@ -165,7 +165,7 @@ export default function AdminServiceModerationPage() {
         prompt={{
           label: "უარყოფის მიზეზი",
           hint: "ამ ტექსტს ვენდორი დაინახავს",
-          placeholder: "მაგალითად: აღწერა ბუნდოვანია, სერვისი არ იკითხება",
+          placeholder: "მაგალითად: აღწერიდან გაუგებარია, რას მოიცავს სერვისი",
           required: true,
         }}
         confirmLabel="უარყოფა"

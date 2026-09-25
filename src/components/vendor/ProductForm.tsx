@@ -301,7 +301,7 @@ export default function ProductForm({
             label="ბრენდი"
             hint={
               knownBrands.length > 0
-                ? "არჩევითი. აკრეფისას არსებული ბრენდები შემოგთავაზდებათ"
+                ? "არჩევითი."
                 : "არჩევითი"
             }
           >

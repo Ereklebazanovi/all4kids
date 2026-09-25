@@ -67,7 +67,7 @@ export class PushError extends Error {}
  */
 export async function enablePush(): Promise<void> {
   if (!pushSupported()) {
-    throw new PushError("ამ ბრაუზერს შეტყობინებები არ აქვს");
+    throw new PushError("ეს ბრაუზერი შეტყობინებებს არ უჭერს მხარს");
   }
 
   const permission = await Notification.requestPermission();
@@ -79,7 +79,7 @@ export async function enablePush(): Promise<void> {
 
   const registration = await navigator.serviceWorker.ready;
   const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  if (!key) throw new PushError("შეტყობინებები ჯერ არ არის კონფიგურირებული");
+  if (!key) throw new PushError("შეტყობინებები დროებით მიუწვდომელია. სცადეთ მოგვიანებით.");
 
   /* არსებული გამოწერა ხელახლა გამოიყენება: ბრაუზერი მას თავად ინახავს და
      ახლის შექმნა იმავე მოწყობილობაზე ორ ჩანაწერს დაბადებდა. */

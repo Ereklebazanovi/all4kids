@@ -89,7 +89,7 @@ export default async function ShopPage({ params, searchParams }: Props) {
       ? null
       : [
           terms.tbilisi !== null ? `თბილისი ${gel(terms.tbilisi)}` : null,
-          terms.regions !== null ? `რეგიონები ${gel(terms.regions)}` : "რეგიონებში არ ზიდავს",
+          terms.regions !== null ? `რეგიონები ${gel(terms.regions)}` : "რეგიონებში არ მიაქვს",
         ]
           .filter(Boolean)
           .join(", ");

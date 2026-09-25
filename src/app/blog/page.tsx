@@ -38,7 +38,7 @@ export const revalidate = 300;
 export const metadata: Metadata = {
   title: "ბლოგი",
   description:
-    "სტატიები მშობლებისთვის: როგორ ავირჩიოთ, რას მივაქციოთ ყურადღება პროდუქციის შეძენისას და ა.შ.",
+    "სტატიები მშობლებისთვის: როგორ შევარჩიოთ ბავშვის ნივთები და რას მივაქციოთ ყურადღება ყიდვისას.",
 };
 
 interface Props {
@@ -75,7 +75,7 @@ export default async function BlogPage({ searchParams }: Props) {
       {posts.length === 0 ? (
         <EmptyState
           title="სტატია ჯერ არ არის"
-          description="მალე დაემატება. სანამ ისინი მზადდება, კატალოგი ისედაც ღიაა."
+          description="პირველი სტატიები მალე გამოქვეყნდება. მანამდე შეგიძლიათ კატალოგი დაათვალიეროთ."
         />
       ) : (
         <div className="flex flex-col gap-8">

@@ -321,7 +321,7 @@ export default function AdminOrdersPage() {
               inputMode="tel"
             />
             <Button type="submit" variant="outline" size="sm" disabled={searching}>
-              {searching ? "ვეძებ" : "ძებნა"}
+              {searching ? "იძებნება" : "ძებნა"}
             </Button>
             {found !== null && (
               <Button
@@ -502,10 +502,10 @@ function OrderDetailPanel({
               <p className="font-medium text-gray-900">{vendorName}</p>
               <div className="flex flex-wrap items-center gap-2">
                 {sub.cancelRequested && (
-                  <Badge tone="pending">გაუქმება ითხოვა</Badge>
+                  <Badge tone="pending">გაუქმება მოითხოვა</Badge>
                 )}
                 {sub.returnRequested && (
-                  <Badge tone="info">დაბრუნება ითხოვა</Badge>
+                  <Badge tone="info">დაბრუნება მოითხოვა</Badge>
                 )}
                 <Badge tone={fulfillmentTone[sub.status]}>
                   {FULFILLMENT_LABEL[sub.status]}
@@ -559,7 +559,7 @@ function OrderDetailPanel({
                 ? `გადარიცხულია ${formatDate(sub.paidOutAt)}.`
                 : sub.awaitingPayout
                   ? sub.payoutEligibleAt
-                    ? `გადარიცხვადი ხდება ${formatDate(sub.payoutEligibleAt)}.`
+                    ? `გადარიცხვა შესაძლებელი გახდება ${formatDate(sub.payoutEligibleAt)}.`
                     : "გადარიცხვას ელოდება."
                   : "გადარიცხვას არ ელოდება."}
             </p>

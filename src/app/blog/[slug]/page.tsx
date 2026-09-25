@@ -145,8 +145,8 @@ export default async function BlogPostPage({ params }: Props) {
           ეძებთ კონკრეტულ ნივთს?
         </p>
         <p className="text-sm leading-relaxed text-gray-700">
-          კატალოგში ქართული მაღაზიები ერთადაა: მოძებნეთ ბავშვის ასაკით, შეკვეთა
-          კი ერთი გადახდით გააფორმეთ.
+          კატალოგში ქართული მაღაზიები ერთადაა: მოძებნეთ ბავშვის ასაკის
+          მიხედვით, შეკვეთა კი ერთი გადახდით გააფორმეთ.
         </p>
         <ButtonLink href="/products">კატალოგში გადასვლა</ButtonLink>
       </aside>

@@ -206,7 +206,7 @@ export default function VendorProfilePage() {
         /* ვარსკვლავის ახსნა სათაურშივე: მისი მნიშვნელობა თავისთავად
            ცხადი არ არის და მის გარეშე ფორმა ისე გამოიყურება, თითქოს
            არცერთი ველი სავალდებულო არ იყოს. */
-        description="ეს ინფორმაცია მყიდველს უჩანს პროდუქტისა და შეკვეთის გვერდზე. ვარსკვლავით (*) მონიშნული ველები სავალდებულოა."
+        description="ამ ინფორმაციას მყიდველი ხედავს პროდუქტისა და შეკვეთის გვერდზე. ვარსკვლავით (*) მონიშნული ველები სავალდებულოა."
       />
 
       {/* ანგარიშის გარეშე გადარიცხვა არ ტარდება, ანუ ეს არ არის რჩევა.
@@ -333,7 +333,7 @@ export default function VendorProfilePage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
                 label="თბილისში, ₾"
-                hint="ცარიელი ნიშნავს პლატფორმის ნაგულისხმევს"
+                hint="ცარიელი ველი ნიშნავს პლატფორმის ნაგულისხმევ ტარიფს"
               >
                 <Input
                   type="number"
@@ -346,7 +346,7 @@ export default function VendorProfilePage() {
 
               <Field
                 label="რეგიონებში, ₾"
-                hint="ცარიელი ნიშნავს, რომ რეგიონებში არ მიგაქვთ"
+                hint="ცარიელი ველი ნიშნავს, რომ რეგიონებში არ მიგაქვთ"
               >
                 <Input
                   type="number"
@@ -364,7 +364,7 @@ export default function VendorProfilePage() {
                   ერთი და იმავე ვადის სამი ჩანაწერი გამოვიდოდა. */}
               <Field
                 label="ვადა თბილისში"
-                hint={`ცარიელი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.tbilisi} სამუშაო დღე`}
+                hint={`ცარიელი ველი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.tbilisi} სამუშაო დღე`}
               >
                 <Select
                   value={daysTbilisi}
@@ -384,7 +384,7 @@ export default function VendorProfilePage() {
 
               <Field
                 label="ვადა რეგიონებში"
-                hint={`ცარიელი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.regions} სამუშაო დღე`}
+                hint={`ცარიელი ველი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.regions} სამუშაო დღე`}
               >
                 <Select
                   value={daysRegions}
@@ -408,7 +408,7 @@ export default function VendorProfilePage() {
                 ნიშნავს „ამ თანხიდან", ამიტომ ახლა მაგალითი წერია. */}
             <Field
               label="უფასო მიტანა ამ თანხის ზემოთ, ₾"
-              hint="მაგალითად 150: ვინც 150 ლარზე მეტს იყიდის, მიტანას აღარ გადაიხდის. ცარიელი ნიშნავს, რომ ასეთი პირობა არ გაქვთ"
+              hint="მაგალითად 150: ვინც 150 ლარზე მეტს იყიდის, მიტანას აღარ გადაიხდის. ცარიელი ველი ნიშნავს, რომ ასეთი პირობა არ გაქვთ"
             >
               <Input
                 type="number"
@@ -461,7 +461,7 @@ export default function VendorProfilePage() {
 
             <Field
               label="ანგარიშის მფლობელი"
-              hint="ისე, როგორც ბანკშია. გადარიცხვისთვის სავალდებულოა."
+              hint="ისე, როგორც ბანკშია რეგისტრირებული. გადარიცხვისთვის სავალდებულოა."
             >
               <Input
                 type="text"

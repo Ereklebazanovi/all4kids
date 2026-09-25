@@ -70,7 +70,7 @@ const assurances = [
   {
     icon: Truck,
     title: "მიტანის პირობები წინასწარ",
-    text: "ყიდვამდე ხედავთ, ზიდავს თუ არა მაღაზია თქვენს ქალაქში და რა ღირს მიტანა.",
+    text: "ყიდვამდე ხედავთ, მიიტანს თუ არა მაღაზია ნივთს თქვენს ქალაქში და რა ღირს მიტანა.",
   },
 ];
 
@@ -366,7 +366,7 @@ export default async function Home() {
           <section className="flex flex-col gap-5">
             <div className="flex items-end justify-between gap-4">
               <div>
-                <p className="label-caps text-primary-600">ახალი ვიტრინაზე</p>
+                <p className="label-caps text-primary-600">სიახლეები</p>
                 <h2 className="mt-1 font-display text-2xl font-bold text-gray-900 sm:text-3xl">
                   {copy.latestProductsSectionTitle}
                 </h2>
@@ -383,7 +383,7 @@ export default async function Home() {
             {products.length === 0 ? (
               <EmptyState
                 title="პროდუქტები მალე დაემატება"
-                description="პლატფორმა მზადების პროცესშია და პირველი მაღაზიები უკვე რეგისტრირდებიან."
+                description="პლატფორმა ახლა იწყებს მუშაობას და პირველი მაღაზიები უკვე რეგისტრირდებიან."
                 action={
                   <ButtonLink href="/become-partner" variant="outline">
                     გახდით პირველი პარტნიორი

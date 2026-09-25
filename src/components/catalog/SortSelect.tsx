@@ -6,9 +6,9 @@ import { catalogHref, type CatalogParams } from "@/lib/catalog-url";
 
 /** დალაგება ფილტრი არ არის, ამიტომ ის ღილაკების რიგი კი არა, ჩამონათვალია */
 const options = [
-  { value: "new", label: "ჯერ ახალი" },
-  { value: "price-asc", label: "ჯერ იაფი" },
-  { value: "price-desc", label: "ჯერ ძვირი" },
+  { value: "new", label: "უახლესი" },
+  { value: "price-asc", label: "იაფიდან ძვირისკენ" },
+  { value: "price-desc", label: "ძვირიდან იაფისკენ" },
 ];
 
 export default function SortSelect({ current }: { current: CatalogParams }) {

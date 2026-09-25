@@ -367,7 +367,7 @@ export default function BlogPostForm({ post }: Props) {
         {publishedAlready && (
           <span className="flex items-center gap-1.5 text-xs text-gray-500">
             <EyeOff size={14} />
-            დამალვა სტატიების სიიდან შეიძლება
+            დამალვა სტატიების სიიდან შეგიძლიათ
           </span>
         )}
 

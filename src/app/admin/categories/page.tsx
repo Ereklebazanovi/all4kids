@@ -221,7 +221,7 @@ export default function AdminCategoriesPage() {
     <>
       <PanelHeading
         title="კატეგორიები"
-        description="სტრუქტურა ორდონიანია და მხოლოდ თქვენ მართავთ. ვენდორი მხოლოდ ქვე-კატეგორიას ირჩევს, რაც კატალოგს სუფთად ინახავს."
+        description="სტრუქტურა ორდონიანია და მხოლოდ თქვენ მართავთ. ვენდორი მხოლოდ ქვე-კატეგორიას ირჩევს, ამიტომ კატალოგი მოწესრიგებული რჩება."
       />
 
       <div className="flex flex-col gap-8">
@@ -301,7 +301,7 @@ export default function AdminCategoriesPage() {
                 />
               </Field>
 
-              <Field label="სად ჩაჯდეს">
+              <Field label="სად დაემატოს">
                 <Select
                   value={newParent}
                   onChange={(event) => setNewParent(event.target.value)}

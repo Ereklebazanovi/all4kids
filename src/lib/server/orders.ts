@@ -1015,14 +1015,14 @@ export async function requestReturn(
     }
     if (sub.status !== "delivered") {
       throw new CancelError(
-        "დაბრუნება ჩაბარების შემდეგ ხდება. ჯერ ვერ ჩაბარებულ შეკვეთაზე დაგვირეკეთ."
+        "დაბრუნება ჩაბარების შემდეგ ხდება. თუ შეკვეთა ჯერ არ ჩაბარებულა, დაგვირეკეთ."
       );
     }
 
     const now = Date.now();
     if (!isReturnWindowOpen(sub.deliveredAt, now)) {
       throw new CancelError(
-        "14 დღიანი ვადა ამოიწურა. ნაკლის მქონე ნივთზე დაგვირეკეთ, ის ვადით არ იზღუდება."
+        "14-დღიანი ვადა ამოიწურა. ნაკლის მქონე ნივთზე დაგვირეკეთ, ის ვადით არ იზღუდება."
       );
     }
 
@@ -1084,7 +1084,7 @@ export async function requestCancelBySeller(
       throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
     }
     if (sub.cancelRequested) {
-      throw new CancelError("მოთხოვნა უკვე გაგზავნილია და ადმინის რიგში დგას");
+      throw new CancelError("მოთხოვნა უკვე გაგზავნილია და ადმინისტრატორის განხილვას ელოდება");
     }
 
     const vendorSnap = await tx.get(

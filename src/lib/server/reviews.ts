@@ -119,7 +119,7 @@ async function checkProductPurchase(
   }
 
   throw new ReviewError(
-    "შეფასება ჩაბარების შემდეგ შეგიძლიათ. როცა ნივთს მიიღებთ, ღილაკი გამოჩნდება."
+    "შეფასების დატოვება ჩაბარების შემდეგ შეგიძლიათ. როცა ნივთს მიიღებთ, ღილაკი გამოჩნდება."
   );
 }
 
@@ -150,7 +150,7 @@ async function checkBooking(
   }
   if (booking.status !== "completed") {
     throw new ReviewError(
-      "შეფასება სერვისის შესრულების შემდეგ შეგიძლიათ. ვენდორი მას დასრულებულად მონიშნავს."
+      "შეფასების დატოვება სერვისის შესრულების შემდეგ შეგიძლიათ, როცა შემსრულებელი მას დასრულებულად მონიშნავს."
     );
   }
 
@@ -192,7 +192,7 @@ export async function createReview(
     .limit(1)
     .get();
   if (!already.empty) {
-    throw new ReviewError("ამ ნივთს უკვე შეაფასეთ");
+    throw new ReviewError("ეს ნივთი უკვე შეაფასეთ");
   }
 
   const userSnap = await adminDb.collection(COLLECTIONS.users).doc(uid).get();

@@ -111,7 +111,7 @@ export default function BookingForm({
       <div className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-5">
         <p className="font-medium text-gray-900">ჯავშნის მოთხოვნა</p>
         <p className="text-sm leading-relaxed text-gray-600">
-          მოთხოვნის დასატოვებლად შედით ანგარიშზე. ასე თქვენც ხედავთ პასუხს და
+          მოთხოვნის დასატოვებლად შედით ანგარიშში. ასე თქვენც ხედავთ პასუხს და
           შემსრულებელმაც იცის, ვის უკავშირდება.
         </p>
         {/* შესვლის შემდეგ ზუსტად ამ სერვისზე ბრუნდება და არა სიაში: სხვა

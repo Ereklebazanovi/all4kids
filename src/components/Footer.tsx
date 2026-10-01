@@ -28,6 +28,7 @@ const columns = [
   {
     title: "სამართლებრივი",
     links: [
+      { href: "/about", label: "ჩვენ შესახებ" },
       { href: "/terms", label: "წესები და პირობები" },
       { href: "/privacy", label: "კონფიდენციალურობა" },
       { href: "/vendor-terms", label: "ვენდორის ხელშეკრულება" },

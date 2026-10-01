@@ -12,12 +12,15 @@ import { PLATFORM_DELIVERY_DAYS } from "@/lib/delivery";
 
 export const COMPANY = {
   legalName: "შპს ინოვაჰელიქსი",
+  englishName: "Innovahelix LLC",
+  director: "მარიამ ჩოხელი",
   taxId: "400472010",
   address:
     "საქართველო, თბილისი, ნაძალადევის რაიონი, თორნიკე ერისთავის ქუჩა N29, კორპუსი N7, ბინა N6",
-  email: "marich@innovahelix.ge",
-  phone: "599157899",
-  workingHours: "ორშ-პარ 10:00-18:00",
+  email: "info@all4kids.ge",
+  supportEmail: "help@all4kids.ge",
+  phone: "+995 557 62 42 43",
+  workingHours: "ორშაბათი - პარასკევი: 10:00 - 18:00",
   /** საგადახდო პარტნიორი, ჩანს გადახდისა და მონაცემების მუხლებში */
   bank: "საქართველოს ბანკი",
   /** ჰოსტინგის მიმწოდებელი, ჩანს მონაცემთა მიმღებების სიაში */

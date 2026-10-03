@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { getUidFromRequest } from "@/lib/server/auth";
-import { CheckoutError, createOrder, type CheckoutInput } from "@/lib/server/orders";
+import { startBogPayment } from "@/lib/server/bog";
+import {
+  applyPaymentResult,
+  CheckoutError,
+  createOrder,
+  type CheckoutInput,
+} from "@/lib/server/orders";
 import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
 import { EMAIL_ERROR, isValidEmail } from "@/lib/email";
 
@@ -56,7 +62,39 @@ export async function POST(request: Request) {
       deliveryNote: body.deliveryNote?.trim(),
       termsAccepted: body.termsAccepted === true,
     });
-    return NextResponse.json(result);
+
+    /* სატესტო რეჟიმში მყიდველი ჩვენს იმიტაციის გვერდზე მიდის
+       (`/checkout/pay/[id]`), ბანკთან კი არაფერი იგზავნება. e2e
+       შემოწმებები სწორედ ამ რეჟიმზე დგას: ისინი ნამდვილ შეკვეთებს
+       ქმნიან და ბარათი არ აქვთ. */
+    if (process.env.PAYMENT_TEST_MODE === "true") {
+      return NextResponse.json(result);
+    }
+
+    try {
+      const { redirectUrl } = await startBogPayment(
+        result.orderId,
+        new URL(request.url).origin
+      );
+      return NextResponse.json({ ...result, redirectUrl });
+    } catch (error) {
+      /* ბანკმა გადახდა ვერ გახსნა, შეკვეთა კი უკვე შექმნილია და მარაგი
+         დაკავებულია. ჩავარდნილად ვნიშნავთ, რომ მარაგი ახლავე დაბრუნდეს
+         და არა 30 წუთის შემდეგ: სხვა მყიდველს ბოლო ერთეული ამ დროს
+         „ამოწურულად" დახვდებოდა. შეტყობინება არავის მიდის, რადგან
+         `applyPaymentResult` მათ მხოლოდ წარმატებაზე აგზავნის. */
+      console.error("startBogPayment failed", result.orderId, error);
+      await applyPaymentResult(result.orderId, false).catch((releaseError) =>
+        console.error("release after BOG failure failed", result.orderId, releaseError)
+      );
+      return NextResponse.json(
+        {
+          error:
+            "ბანკის გადახდის გვერდი ვერ გაიხსნა. შეკვეთა გაუქმდა და ნივთები კალათაშია, სცადეთ ხელახლა რამდენიმე წუთში.",
+        },
+        { status: 502 }
+      );
+    }
   } catch (error) {
     if (error instanceof CheckoutError) {
       return NextResponse.json({ error: error.message }, { status: 409 });

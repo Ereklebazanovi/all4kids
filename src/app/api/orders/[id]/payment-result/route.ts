@@ -7,9 +7,11 @@ import type { Order } from "@/types";
 
 /**
  * სატესტო გადახდის დადასტურება, ბანკის callback-ის იმიტაცია.
- * რეალურ ინტეგრაციაში (Bank of Georgia) ამ endpoint-ს ჩაანაცვლებს ბანკის
- * ხელმოწერილი callback.
- * ჩართულია მხოლოდ PAYMENT_TEST_MODE=true-ს დროს.
+ *
+ * ჩართულია მხოლოდ `PAYMENT_TEST_MODE=true`-ზე. ბანკის რეჟიმში მის ადგილს
+ * ხელმოწერილი callback (`/api/payments/bog/callback`) და დაბრუნების
+ * გვერდის გადამოწმება (`/api/orders/[id]/verify`) იკავებს. რჩება e2e
+ * შემოწმებებისთვის, რომლებსაც ბარათი არ აქვთ.
  */
 export async function POST(
   request: Request,

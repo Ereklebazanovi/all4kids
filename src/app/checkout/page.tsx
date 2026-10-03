@@ -129,6 +129,15 @@ export default function CheckoutPage() {
         setSubmitting(false);
         return;
       }
+      /* ბანკის რეჟიმში სერვერი ბანკის გვერდის მისამართს აბრუნებს. ეს სრული
+         გადასვლაა და არა `router.push`: სხვა საიტზე მივდივართ. სატესტო
+         რეჟიმში მისამართი არ მოდის და მყიდველი იმიტაციის გვერდზე გადადის.
+         `submitting` განზრახ რჩება `true`: გვერდი იცვლება და ღილაკზე
+         მეორე დაჭერა მეორე შეკვეთას გახსნიდა. */
+      if (typeof data.redirectUrl === "string") {
+        window.location.assign(data.redirectUrl);
+        return;
+      }
       router.push(`/checkout/pay/${data.orderId}`);
     } catch {
       setError("ქსელის შეცდომა. შეამოწმეთ კავშირი და სცადეთ ხელახლა.");

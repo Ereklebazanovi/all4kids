@@ -237,6 +237,30 @@ inside the catalog once a parent is selected.
   and payouts run through Route Handlers backed by `firebase-admin`
   (`src/lib/server/`) inside Firestore transactions. Prices are always re-read
   from the database, never trusted from the request body.
+- **Card payments go through Bank of Georgia, and a payment result arrives by
+  two roads that meet in one function.** `PAYMENT_TEST_MODE=true` keeps the
+  mock page (`/checkout/pay/[id]`), which the e2e scripts need because they
+  have no card; anything else opens a real BOG order (`src/lib/server/bog.ts`)
+  and sends the buyer to the bank. The first road is the signed callback
+  (`/api/payments/bog/callback`), verified with SHA256withRSA on the **raw**
+  body before `JSON.parse`, because re-serialising changes spacing and number
+  forms and a genuine callback would fail. The second is the return page
+  asking the bank itself (`/api/orders/[id]/verify`), because the buyer
+  usually lands before the callback, and the old page told a person who had
+  just paid that the payment failed. Both end in `settle()`, which checks
+  that the bank order id, our order id and the amount all match before
+  calling `applyPaymentResult()`, and that function is idempotent, so the two
+  roads arriving together is safe. Two rules hold it up. **`BOG_TTL_MINUTES`
+  must stay below `ORDER_TTL_MS`**: our sweep expires an order and returns its
+  stock at 30 minutes, so a bank page still open after that would charge for
+  an order that no longer exists; the bank closes its page at 15, and
+  `bog-check.mjs` asserts the ratio. And **a bank failure releases stock at
+  once**: if the bank cannot open a payment, the order is marked failed on
+  the spot instead of holding the last unit for half an hour. The signature
+  check, status mapping, basket maths and callback origin live in plain
+  `src/lib/bog-wire.mjs` for the same reason the SMS rules do. Refunds are
+  still manual: cancelling a paid sub-order fixes our books, and the card
+  refund is made in manager.bog.ge until the refund API is wired.
 - **A write that somebody else must hear about belongs on the server.** Saving a
   product or a service puts it in the moderation queue, and the admin has to be
   told: writing a notification for another user is something the browser cannot
@@ -701,6 +725,24 @@ survives the shell that started it, so a stale server on port 3000 will happily
 answer an e2e run against yesterday's code. Kill it by process, not by closing
 the terminal:
 `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*next*dev*' }`.
+
+`node bog-check.mjs` guards the bank integration with no server, build or
+network. It runs the real `bog-wire.mjs`: that the pasted BOG public key is a
+real RSA-2048 key, that a signature over the raw body passes while a changed
+character, a changed amount, a re-serialised copy of the same JSON, a missing
+signature or garbage all fail, that only `completed` and `rejected` ever touch
+an order, that the basket sums in tetri and refuses a total that does not
+match, and that `BOG_TTL_MINUTES` stays below `ORDER_TTL_MS`, read from the
+source file rather than copied. Signatures are tested with a locally
+generated key pair, because the bank's private key is not ours; that proves
+the mechanism, and only a real payment proves the bank's key. Its first
+version had a fixture that was already compact JSON, so "re-serialised fails"
+passed for the wrong reason; the fixture now asserts it actually changes when
+re-serialised. A mutation that makes `verifyCallback` always return `true` is
+caught by nine assertions. `node --env-file=.env.local bog-check.mjs live`
+takes a real token and opens one 1 GEL order at the bank **without paying
+it**: it proves the keys work and that the bank accepts our basket, and the
+order dies on its own after 15 minutes.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
 never catch it. `pwa-check.mjs`, `push-check.mjs`, `blog-editor-check.mjs`,

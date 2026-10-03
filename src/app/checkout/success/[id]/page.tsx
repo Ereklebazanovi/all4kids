@@ -2,11 +2,12 @@
 
 import { use, useEffect, useState, type FormEvent } from "react";
 import { doc, getDoc } from "firebase/firestore";
-import { CircleX, Phone, Store } from "lucide-react";
+import { CircleX, Clock, Phone, Store } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
+import { useCart } from "@/lib/cartStore";
 import { authErrorMessage, saveGuestAccount } from "@/services/auth";
 import { getOrderParts, type CustomerOrderPart } from "@/services/orders";
 import KidArt from "@/components/KidArt";
@@ -18,6 +19,12 @@ import { Card, Container, Notice, Skeleton } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
 import type { Order } from "@/types";
 
+/* ბანკთან გადამოწმება: რამდენჯერ და რა ინტერვალით. ჯამში დაახლოებით
+   15 წამი, რაც callback-ის ჩვეულებრივ დაგვიანებას ფარავს და მყიდველს
+   უსასრულოდ არ აცდის. */
+const VERIFY_ATTEMPTS = 6;
+const VERIFY_INTERVAL_MS = 2500;
+
 export default function OrderResultPage({
   params,
 }: {
@@ -28,19 +35,86 @@ export default function OrderResultPage({
   const [order, setOrder] = useState<Order | null>(null);
   const [parts, setParts] = useState<CustomerOrderPart[]>([]);
   const [checking, setChecking] = useState(true);
+  /** ბანკს ახლა ვეკითხებით: შეკვეთა `pending`-ია, პასუხი კი გზაშია */
+  const [verifying, setVerifying] = useState(false);
 
   /* ნაწილები შეკვეთასთან ერთად იკითხება. „რა ვიყიდე" გადახდის შემდეგ
      პირველი კითხვაა, ხოლო მშობელი ჯერჯერობით მხოლოდ ნომერსა და თანხას
-     ხედავდა, ანუ ზუსტად იმას, რაც ბანკის ამონაწერშიც ეწერება. */
+     ხედავდა, ანუ ზუსტად იმას, რაც ბანკის ამონაწერშიც ეწერება.
+
+     ბანკიდან დაბრუნებული მყიდველი აქ ხშირად callback-ზე ადრე მოდის, ანუ
+     შეკვეთა ჯერ `pending`-ია. ადრე ასეთ შეკვეთაზე „გადახდა ვერ შესრულდა"
+     ეწერებოდა, რაც ეს-ესაა გადახდილ ადამიანს აშინებდა. ახლა გვერდი ბანკს
+     თავად ეკითხება (`/api/orders/[id]/verify`) და პასუხამდე „მოწმდება"-ს
+     წერს. ბმულის `?success`-ს არ ვენდობით: მისი აკრეფა ნებისმიერს შეუძლია. */
   useEffect(() => {
     if (loading || !firebaseUser) return;
-    Promise.all([getDoc(doc(db, COLLECTIONS.orders, id)), getOrderParts(id)])
-      .then(([snap, found]) => {
-        if (snap.exists()) setOrder({ ...(snap.data() as Order), id: snap.id });
-        setParts(found);
-      })
-      .catch(() => {})
-      .finally(() => setChecking(false));
+    const user = firebaseUser;
+    let alive = true;
+
+    async function read() {
+      const [snap, found] = await Promise.all([
+        getDoc(doc(db, COLLECTIONS.orders, id)),
+        getOrderParts(id),
+      ]);
+      return {
+        order: snap.exists() ? ({ ...(snap.data() as Order), id: snap.id }) : null,
+        parts: found,
+      };
+    }
+
+    function show(current: { order: Order | null; parts: CustomerOrderPart[] }) {
+      setOrder(current.order);
+      setParts(current.parts);
+      /* კალათა მხოლოდ დადასტურებულ გადახდაზე იცლება. ბანკში გადასვლამდე
+         გაცლა ჩავარდნილი გადახდის შემდეგ ადამიანს ცარიელ კალათას
+         დაახვედრებდა და ყველაფრის თავიდან მოძებნა მოუწევდა. */
+      if (current.order?.paymentStatus === "paid") useCart.getState().clear();
+    }
+
+    (async () => {
+      try {
+        let current = await read();
+        if (!alive) return;
+        show(current);
+        setChecking(false);
+
+        if (current.order?.paymentStatus !== "pending" || !current.order.bogOrderId) {
+          return;
+        }
+
+        setVerifying(true);
+        for (let attempt = 0; attempt < VERIFY_ATTEMPTS && alive; attempt++) {
+          if (attempt > 0) {
+            await new Promise((resolve) => setTimeout(resolve, VERIFY_INTERVAL_MS));
+          }
+          const token = await user.getIdToken();
+          const response = await fetch(`/api/orders/${id}/verify`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const data = (await response.json().catch(() => ({}))) as {
+            paymentStatus?: string;
+          };
+          if (data.paymentStatus && data.paymentStatus !== "pending") {
+            current = await read();
+            if (alive) show(current);
+            break;
+          }
+        }
+      } catch {
+        // ქსელის ჩავარდნა: ის რჩება, რაც უკვე ვაჩვენეთ
+      } finally {
+        if (alive) {
+          setChecking(false);
+          setVerifying(false);
+        }
+      }
+    })();
+
+    return () => {
+      alive = false;
+    };
   }, [id, firebaseUser, loading]);
 
   if (loading || checking) {
@@ -52,6 +126,9 @@ export default function OrderResultPage({
   }
 
   const paid = order?.paymentStatus === "paid";
+  /* `pending` ცალკე მდგომარეობაა და არა ჩავარდნა: ფული შეიძლება უკვე
+     ჩამოჭრილი იყოს და დადასტურება გზაში. „ვერ შესრულდა" აქ ტყუილი იქნებოდა. */
+  const pending = order?.paymentStatus === "pending";
 
   return (
     <Container size="form" className="py-20">
@@ -60,19 +137,35 @@ export default function OrderResultPage({
             მოხტუნავე ბავშვი მომხმარებელს დასცინიდა. */}
         {paid ? (
           <KidArt kid={7} className="max-w-40 sm:max-w-48" />
+        ) : pending ? (
+          <Clock size={52} className="text-secondary-500" strokeWidth={1.5} />
         ) : (
           <CircleX size={52} className="text-primary-500" strokeWidth={1.5} />
         )}
 
         <h1 className="font-display text-2xl font-bold text-gray-900">
-          {paid ? "შეკვეთა მიღებულია" : "გადახდა ვერ შესრულდა"}
+          {paid
+            ? "შეკვეთა მიღებულია"
+            : pending
+              ? "გადახდა მოწმდება"
+              : "გადახდა ვერ შესრულდა"}
         </h1>
 
         <p className="max-w-sm leading-relaxed text-gray-600">
           {paid
             ? "გმადლობთ! მაღაზიები შეტყობინებას მიიღებენ და დაგიკავშირდებიან მიტანის დასაზუსტებლად."
-            : "თანხა არ ჩამოჭრილა და პროდუქტები მარაგში დაბრუნდა. შეგიძლიათ ხელახლა სცადოთ."}
+            : pending
+              ? verifying
+                ? "ბანკს ვეკითხებით, დასრულდა თუ არა გადახდა. ეს რამდენიმე წამს გრძელდება."
+                : "ბანკს შედეგი ჯერ არ დაუდასტურებია. თუ თანხა ჩამოგეჭრათ, შეკვეთა ავტომატურად დადასტურდება და ქვითარს ელფოსტით მიიღებთ. განაახლეთ გვერდი ერთ წუთში."
+              : "თანხა არ ჩამოჭრილა და პროდუქტები მარაგში დაბრუნდა. შეგიძლიათ ხელახლა სცადოთ."}
         </p>
+
+        {pending && !verifying && (
+          <Button variant="outline" onClick={() => window.location.reload()}>
+            განახლება
+          </Button>
+        )}
 
         {/* ანგარიშის შეთავაზება სწორედ აქ დგას და არა ყიდვამდე: ეს ის წამია,
             როცა ადამიანი კმაყოფილია და მოტივაცია მაქსიმალურია. ყიდვამდე

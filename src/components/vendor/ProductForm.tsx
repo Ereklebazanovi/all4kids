@@ -357,7 +357,7 @@ export default function ProductForm({
           <Input
             type="number"
             required
-            min="0.1"
+            min="0.01"
             step="0.01"
             value={price}
             onChange={(event) => setPrice(event.target.value)}
@@ -366,7 +366,7 @@ export default function ProductForm({
         <Field label="ფასდაკლებით (₾)">
           <Input
             type="number"
-            min="0.1"
+            min="0.01"
             step="0.01"
             value={salePrice}
             onChange={(event) => setSalePrice(event.target.value)}

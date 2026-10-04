@@ -36,9 +36,13 @@ export function proxy(request: Request) {
   if (!BLOCKED.test(request.headers.get("user-agent") ?? "")) {
     return NextResponse.next();
   }
-  /* `robots.txt`-ის გამონაკლისი matcher-შიც წერია, მაგრამ Vercel-ზე ის არ
-     მუშაობდა (ცოცხალზე ბოტი 403-ს იღებდა, ლოკალურად 200-ს). აქ, ფუნქციაში,
-     ის აღარ არის დამოკიდებული იმაზე, როგორ თარგმნის პლატფორმა matcher-ს. */
+  /* `robots.txt`-ის გამონაკლისი matcher-შიც წერია, აქ კი მეორედ, რომ არ
+     იყოს დამოკიდებული იმაზე, როგორ თარგმნის პლატფორმა matcher-ს.
+
+     თუ ცოცხალზე ბოტი `robots.txt`-ზე 403-ს იღებს და პასუხში
+     `X-Vercel-Mitigated: deny` წერია, ეს ჩვენი კოდი არ არის: ეს Vercel
+     Firewall-ის „AI Bots: Deny"-ა, რომელიც ბოტს ჩვენამდე აჩერებს. 5 ოქტომბერს
+     ეს ჯერ ჩვენს ხარვეზად ჩაითვალა, სანამ სათაური არ შემოწმდა. */
   if (new URL(request.url).pathname === "/robots.txt") {
     return NextResponse.next();
   }

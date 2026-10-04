@@ -36,6 +36,12 @@ export function proxy(request: Request) {
   if (!BLOCKED.test(request.headers.get("user-agent") ?? "")) {
     return NextResponse.next();
   }
+  /* `robots.txt`-ის გამონაკლისი matcher-შიც წერია, მაგრამ Vercel-ზე ის არ
+     მუშაობდა (ცოცხალზე ბოტი 403-ს იღებდა, ლოკალურად 200-ს). აქ, ფუნქციაში,
+     ის აღარ არის დამოკიდებული იმაზე, როგორ თარგმნის პლატფორმა matcher-ს. */
+  if (new URL(request.url).pathname === "/robots.txt") {
+    return NextResponse.next();
+  }
   return new NextResponse("Automated crawling is not permitted.", {
     status: 403,
     headers: { "X-Robots-Tag": "noindex", "Cache-Control": "no-store" },

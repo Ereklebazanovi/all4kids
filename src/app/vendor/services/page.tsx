@@ -10,8 +10,9 @@ import { PanelHeading } from "@/components/panel/PanelShell";
 import ReadinessGate from "@/components/vendor/ReadinessGate";
 import { ButtonLink } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/Surface";
+import { Badge, Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
 import { ageRangeLabel } from "@/lib/taxonomy";
+import { actionError, withTimeout } from "@/lib/action";
 import type { ModerationStatus, Service } from "@/types";
 
 const statusBadge: Record<
@@ -32,25 +33,35 @@ export default function VendorServicesPage() {
   const { firebaseUser } = useAuth();
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
+  /* სია ვერ ჩაიტვირთა. ცალკე მდგომარეობაა, რომ ჩავარდნა ცარიელ სიად
+     არ ჩაითვალოს: „შეკვეთები არ არის" ვენდორს მშვიდად ტოვებს მაშინ, როცა
+     შეკვეთა შეიძლება ელოდებოდეს. */
+  const [loadError, setLoadError] = useState("");
   /* რომელი სერვისი ელოდება წაშლის დადასტურებას */
   const [deleting, setDeleting] = useState<Service | null>(null);
   const [busy, setBusy] = useState(false);
+  /* წაშლის შეცდომა. ჩანს ფანჯარაში, რადგან წაშლა მხოლოდ იქიდან ხდება */
+  const [error, setError] = useState("");
 
   useEffect(() => {
     if (!firebaseUser) return;
     getVendorServices(firebaseUser.uid)
       .then(setServices)
+      .catch((error) => setLoadError(actionError(error)))
       .finally(() => setLoading(false));
   }, [firebaseUser]);
 
   async function handleDelete(service: Service) {
     setBusy(true);
+    setError("");
     try {
-      await deleteService(service.id);
+      await withTimeout(deleteService(service.id));
       setServices((previous) =>
         previous.filter((item) => item.id !== service.id)
       );
       setDeleting(null);
+    } catch (caught) {
+      setError(actionError(caught));
     } finally {
       setBusy(false);
     }
@@ -73,6 +84,8 @@ export default function VendorServicesPage() {
 
       {loading ? (
         <Skeleton className="h-48" />
+      ) : loadError ? (
+        <Notice>{loadError}</Notice>
       ) : services.length === 0 ? (
         <EmptyState
           title="სერვისები ჯერ არ გაქვთ"
@@ -176,8 +189,12 @@ export default function VendorServicesPage() {
         cancelLabel="დახურვა"
         tone="danger"
         busy={busy}
+        error={error || undefined}
         onConfirm={() => deleting && handleDelete(deleting)}
-        onCancel={() => setDeleting(null)}
+        onCancel={() => {
+          setDeleting(null);
+          setError("");
+        }}
       />
     </>
   );

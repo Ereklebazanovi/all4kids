@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "./Button";
 import { Field, Textarea } from "./Field";
+import { Notice } from "./Surface";
 
 /**
  * დადასტურების ფანჯარა.
@@ -45,6 +46,14 @@ export interface ConfirmDialogProps {
   /** `danger` წითელ ღილაკს აჩენს: წაშლა, გაუქმება, უარყოფა */
   tone?: "primary" | "danger";
   busy?: boolean;
+  /**
+   * მოქმედების შეცდომა, ფანჯრის შიგნით.
+   *
+   * ფანჯარა მოდალურია და ზედა შრეში დგას, ანუ გვერდზე ნაჩვენები შეცდომა
+   * მის უკან იმალება. ადრე ჩავარდნილი უარყოფა ან წაშლა ფანჯარას ღიად
+   * ტოვებდა და ღილაკს უბრუნებდა, მიზეზს კი არავინ ხედავდა.
+   */
+  error?: string;
   onConfirm: (value: string) => void;
   onCancel: () => void;
 }
@@ -58,6 +67,7 @@ export default function ConfirmDialog({
   cancelLabel = "გაუქმება",
   tone = "primary",
   busy = false,
+  error,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -117,6 +127,8 @@ export default function ConfirmDialog({
             />
           </Field>
         )}
+
+        {error && <Notice>{error}</Notice>}
 
         <div className="flex flex-wrap justify-end gap-2">
           <Button

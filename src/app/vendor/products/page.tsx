@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/Surface";
 import { cn } from "@/lib/cn";
 import { formatDate, gel } from "@/lib/format";
+import { actionError, withTimeout } from "@/lib/action";
 import type { ModerationStatus, Product } from "@/types";
 
 const statusBadge: Record<
@@ -40,9 +41,16 @@ export default function VendorProductsPage() {
   const { firebaseUser } = useAuth();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  /* სია ვერ ჩაიტვირთა. ცალკე მდგომარეობაა, რომ ჩავარდნა ცარიელ სიად
+     არ ჩაითვალოს: „შეკვეთები არ არის" ვენდორს მშვიდად ტოვებს მაშინ, როცა
+     შეკვეთა შეიძლება ელოდებოდეს. */
+  const [loadError, setLoadError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   /* რომელი პროდუქტი ელოდება წაშლის დადასტურებას */
   const [deleting, setDeleting] = useState<Product | null>(null);
+  /* რომელ პროდუქტზე ჩავარდა მოქმედება და რატომ: შეცდომა იმავე მწკრივში
+     ჩანს, სადაც ღილაკს დააჭირეს. */
+  const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
   /* დრო ერთხელ იზომება და მერე არ იცვლება: რენდერისას `Date.now()`-ის
      კითხვა ნიშნავს, რომ ერთი და იგივე მონაცემი ორ რენდერზე ორ სხვადასხვა
      პასუხს იძლევა. */
@@ -55,17 +63,21 @@ export default function VendorProductsPage() {
         setProducts(list);
         setNow(Date.now());
       })
+      .catch((error) => setLoadError(actionError(error)))
       .finally(() => setLoading(false));
   }, [firebaseUser]);
 
   async function handleDelete(product: Product) {
     setBusyId(product.id);
+    setFailed(null);
     try {
-      await deleteProduct(product.id);
+      await withTimeout(deleteProduct(product.id));
       setProducts((previous) =>
         previous.filter((item) => item.id !== product.id)
       );
       setDeleting(null);
+    } catch (error) {
+      setFailed({ id: product.id, message: actionError(error) });
     } finally {
       setBusyId(null);
     }
@@ -79,6 +91,7 @@ export default function VendorProductsPage() {
     if (value === product.stock) return;
 
     setBusyId(product.id);
+    setFailed(null);
     setProducts((previous) =>
       previous.map((item) =>
         item.id === product.id
@@ -87,7 +100,18 @@ export default function VendorProductsPage() {
       )
     );
     try {
-      await setStock(product.id, value);
+      await withTimeout(setStock(product.id, value));
+    } catch (error) {
+      /* ეკრანი ბაზაზე წინ წავიდა და ის უკან უნდა დაბრუნდეს: თორემ ვენდორი
+         ხედავს მარაგს, რომელიც არსად წერია, მყიდველი კი ძველს ყიდულობს. */
+      setProducts((previous) =>
+        previous.map((item) =>
+          item.id === product.id
+            ? { ...item, stock: product.stock, stockUpdatedAt: product.stockUpdatedAt }
+            : item
+        )
+      );
+      setFailed({ id: product.id, message: actionError(error) });
     } finally {
       setBusyId(null);
     }
@@ -128,6 +152,8 @@ export default function VendorProductsPage() {
 
       {loading ? (
         <Skeleton className="h-48" />
+      ) : loadError ? (
+        <Notice>{loadError}</Notice>
       ) : products.length === 0 ? (
         <EmptyState
           title="პროდუქტები ჯერ არ გაქვთ"
@@ -272,6 +298,11 @@ export default function VendorProductsPage() {
                     <Trash2 size={16} />
                   </button>
                 </div>
+                {failed?.id === product.id && !deleting && (
+                  <div className="w-full">
+                    <Notice>{failed.message}</Notice>
+                  </div>
+                )}
               </Card>
             );
           })}
@@ -297,8 +328,12 @@ export default function VendorProductsPage() {
         cancelLabel="დახურვა"
         tone="danger"
         busy={busyId === deleting?.id}
+        error={deleting && failed?.id === deleting.id ? failed.message : undefined}
         onConfirm={() => deleting && handleDelete(deleting)}
-        onCancel={() => setDeleting(null)}
+        onCancel={() => {
+          setDeleting(null);
+          setFailed(null);
+        }}
       />
     </>
   );

@@ -24,6 +24,7 @@ import {
 import { contactLinks } from "@/lib/contact-links";
 import { gel, monthKey, previousMonthKey } from "@/lib/format";
 import { listingSummary, listingTotal } from "@/lib/listing-count";
+import { actionError, withTimeout } from "@/lib/action";
 import type { PlatformSettings, Vendor, VendorStatus } from "@/types";
 
 const statusMeta: Record<
@@ -46,6 +47,11 @@ export default function AdminVendorsPage() {
   const [notice, setNotice] = useState("");
   /* რომელი ვენდორი ელოდება მიზეზს: უარყოფა თუ შეჩერება */
   const [asking, setAsking] = useState<{ vendor: Vendor; action: "reject" | "suspend" } | null>(null);
+  /* რომელ მაღაზიაზე ჩავარდა მოქმედება და რატომ. ბარათზე ჩანს, რადგან
+     მიზეზის ფანჯარა დადასტურებისთანავე იხურება. */
+  const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
+  /* სია ვერ ჩაიტვირთა: „ვენდორები არ არის"-ად არ უნდა ჩაითვალოს */
+  const [loadError, setLoadError] = useState("");
   /* ნაგულისხმევი პირობები საჭიროა, რომ ველებში მათი მნიშვნელობა ეწეროს
      და ადმინმა დაინახოს, რისგან გადაუხვია. */
   const [settings, setSettings] = useState<PlatformSettings | null>(null);
@@ -56,9 +62,13 @@ export default function AdminVendorsPage() {
         setVendors(list);
         /* ელფოსტები სიის მიღების შემდეგ და ცალკე: მათი ჩავარდნა სიას არ
            უნდა შლიდეს, რადგან დანარჩენი ინფორმაცია მის გარეშეც სრულია. */
-        setEmails(await getVendorEmails(list.map((v) => v.ownerUid || v.id)));
+        setEmails(
+          await getVendorEmails(list.map((v) => v.ownerUid || v.id)).catch(
+            () => new Map<string, string>()
+          )
+        );
       })
-      .catch(() => {})
+      .catch((error) => setLoadError(actionError(error)))
       .finally(() => setLoading(false));
     getSettings().then(setSettings).catch(() => {});
   }, []);
@@ -70,20 +80,19 @@ export default function AdminVendorsPage() {
   ) {
     setBusyId(vendor.id);
     setNotice("");
+    setFailed(null);
     try {
       let status: VendorStatus;
       if (action === "approve") {
-        await approveVendor(vendor.id);
+        await withTimeout(approveVendor(vendor.id));
         status = "approved";
       } else {
         status = action === "reject" ? "rejected" : "suspended";
 
         /* შეჩერება პროდუქტებსაც და სერვისებსაც მალავს საიტიდან. ადმინმა უნდა
            დაინახოს, რა გაქრა: ეს არ არის მხოლოდ ერთი სტატუსის შეცვლა. */
-        const hidden = await setVendorStatus(
-          vendor.id,
-          status,
-          reason.trim() || undefined
+        const hidden = await withTimeout(
+          setVendorStatus(vendor.id, status, reason.trim() || undefined)
         );
         if (listingTotal(hidden) > 0) {
           setNotice(
@@ -96,6 +105,8 @@ export default function AdminVendorsPage() {
           item.id === vendor.id ? { ...item, status } : item
         )
       );
+    } catch (error) {
+      setFailed({ id: vendor.id, message: actionError(error) });
     } finally {
       setBusyId(null);
     }
@@ -122,6 +133,8 @@ export default function AdminVendorsPage() {
 
       {loading ? (
         <Skeleton className="h-48" />
+      ) : loadError ? (
+        <Notice>{loadError}</Notice>
       ) : vendors.length === 0 ? (
         <EmptyState
           title="განაცხადები ჯერ არ არის"
@@ -264,6 +277,7 @@ export default function AdminVendorsPage() {
                     </Button>
                   )}
                 </div>
+                {failed?.id === vendor.id && <Notice>{failed.message}</Notice>}
               </Card>
             );
           })}
@@ -420,19 +434,25 @@ function VendorTerms({
   const [delivery, setDelivery] = useState(vendor.deliveryFee?.toString() ?? "");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
 
   const custom =
     vendor.commissionPercent !== null || vendor.deliveryFee !== null;
 
   async function save() {
     setBusy(true);
+    setError("");
     try {
-      await setVendorTerms(vendor.id, {
-        commissionPercent: commission.trim() === "" ? null : Number(commission),
-        deliveryFee: delivery.trim() === "" ? null : Number(delivery),
-      });
+      await withTimeout(
+        setVendorTerms(vendor.id, {
+          commissionPercent: commission.trim() === "" ? null : Number(commission),
+          deliveryFee: delivery.trim() === "" ? null : Number(delivery),
+        })
+      );
       setSaved(true);
       setOpen(false);
+    } catch (caught) {
+      setError(actionError(caught));
     } finally {
       setBusy(false);
     }
@@ -488,6 +508,12 @@ function VendorTerms({
       <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
         გაუქმება
       </Button>
+
+      {error && (
+        <div className="w-full">
+          <Notice>{error}</Notice>
+        </div>
+      )}
 
       {/* ციფრები და არა სიტყვა „ნაგულისხმევი".
 

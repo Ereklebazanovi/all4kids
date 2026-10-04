@@ -20,6 +20,7 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { formatDateTime, gel } from "@/lib/format";
+import { actionError, withTimeout } from "@/lib/action";
 import { cn } from "@/lib/cn";
 import {
   FULFILLMENT_LABEL,
@@ -78,6 +79,10 @@ export default function VendorOrdersPage() {
   const { firebaseUser } = useAuth();
   const [orders, setOrders] = useState<VendorOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  /* სია ვერ ჩაიტვირთა. ცალკე მდგომარეობაა, რომ ჩავარდნა ცარიელ სიად
+     არ ჩაითვალოს: „შეკვეთები არ არის" ვენდორს მშვიდად ტოვებს მაშინ, როცა
+     შეკვეთა შეიძლება ელოდებოდეს. */
+  const [loadError, setLoadError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   /* `null` ნიშნავს „ჯერ არ აურჩევია" და არა „ყველა".
 
@@ -90,11 +95,16 @@ export default function VendorOrdersPage() {
   const [tab, setTab] = useState<TabId | null>(null);
   /* რომელ შეკვეთაზეა გაუქმების ფანჯარა გახსნილი. `null` ნიშნავს დახურულს. */
   const [cancelling, setCancelling] = useState<VendorOrder | null>(null);
+  /* რომელ შეკვეთაზე ჩავარდა მოქმედება და რატომ. შეკვეთასთან ერთად
+     ინახება, რომ შეცდომა იმავე ბარათში გამოჩნდეს, სადაც ღილაკს დააჭირეს,
+     და არა გვერდის თავში, სადაც გრძელ სიაში ის ვერავინ დაინახავდა. */
+  const [failed, setFailed] = useState<{ orderId: string; message: string } | null>(null);
 
   useEffect(() => {
     if (!firebaseUser) return;
     getVendorOrders(firebaseUser.uid)
       .then(setOrders)
+      .catch((error) => setLoadError(actionError(error)))
       .finally(() => setLoading(false));
   }, [firebaseUser]);
 
@@ -103,13 +113,16 @@ export default function VendorOrdersPage() {
     status: Exclude<FulfillmentStatus, "cancelled">
   ) {
     setBusyId(order.orderId);
+    setFailed(null);
     try {
-      await setSubOrderStatus(order.orderId, order.vendorId, status);
+      await withTimeout(setSubOrderStatus(order.orderId, order.vendorId, status));
       setOrders((previous) =>
         previous.map((item) =>
           item.orderId === order.orderId ? { ...item, status } : item
         )
       );
+    } catch (error) {
+      setFailed({ orderId: order.orderId, message: actionError(error) });
     } finally {
       setBusyId(null);
     }
@@ -119,8 +132,9 @@ export default function VendorOrdersPage() {
      და თანხის დაბრუნება ხელით ხდება. */
   async function askCancel(order: VendorOrder, reason: string) {
     setBusyId(order.orderId);
+    setFailed(null);
     try {
-      await requestCancel(order.orderId, order.vendorId, reason);
+      await withTimeout(requestCancel(order.orderId, order.vendorId, reason));
       setOrders((previous) =>
         previous.map((item) =>
           item.orderId === order.orderId
@@ -129,6 +143,8 @@ export default function VendorOrdersPage() {
         )
       );
       setCancelling(null);
+    } catch (error) {
+      setFailed({ orderId: order.orderId, message: actionError(error) });
     } finally {
       setBusyId(null);
     }
@@ -185,6 +201,8 @@ export default function VendorOrdersPage() {
 
       {loading ? (
         <Skeleton className="h-48" />
+      ) : loadError ? (
+        <Notice>{loadError}</Notice>
       ) : orders.length === 0 ? (
         <EmptyState
           title="შეკვეთები ჯერ არ არის"
@@ -453,6 +471,9 @@ export default function VendorOrdersPage() {
                         )
                       )}
                       </div>
+                      {failed?.orderId === order.orderId && !cancelling && (
+                        <Notice>{failed.message}</Notice>
+                      )}
                     </div>
                   )
                 )}
@@ -483,8 +504,16 @@ export default function VendorOrdersPage() {
         cancelLabel="დახურვა"
         tone="danger"
         busy={busyId === cancelling?.orderId}
+        error={
+          cancelling && failed?.orderId === cancelling.orderId
+            ? failed.message
+            : undefined
+        }
         onConfirm={(reason) => cancelling && askCancel(cancelling, reason)}
-        onCancel={() => setCancelling(null)}
+        onCancel={() => {
+          setCancelling(null);
+          setFailed(null);
+        }}
       />
     </>
   );

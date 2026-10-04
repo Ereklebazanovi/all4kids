@@ -4,6 +4,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { MessageSquarePlus } from "lucide-react";
 import { requestCategory } from "@/services/categories";
 import { buildCategoryTree } from "@/lib/taxonomy";
+import { actionError, withTimeout } from "@/lib/action";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Notice } from "@/components/ui/Surface";
@@ -44,6 +45,7 @@ export default function CategoryPicker({
   const [requestNote, setRequestNote] = useState("");
   const [requestSent, setRequestSent] = useState(false);
   const [sending, setSending] = useState(false);
+  const [requestError, setRequestError] = useState("");
 
   const children = tree.find((node) => node.category.id === parentId)?.children ?? [];
 
@@ -59,19 +61,24 @@ export default function CategoryPicker({
     if (name.length < 2) return;
 
     setSending(true);
+    setRequestError("");
     try {
-      await requestCategory({
-        vendorId,
-        vendorName,
-        kind,
-        suggestedName: name,
-        parentCategoryId: parentId || null,
-        note: requestNote.trim() || undefined,
-      });
+      await withTimeout(
+        requestCategory({
+          vendorId,
+          vendorName,
+          kind,
+          suggestedName: name,
+          parentCategoryId: parentId || null,
+          note: requestNote.trim() || undefined,
+        })
+      );
       setRequestSent(true);
       setRequestOpen(false);
       setRequestName("");
       setRequestNote("");
+    } catch (caught) {
+      setRequestError(actionError(caught));
     } finally {
       setSending(false);
     }
@@ -156,6 +163,7 @@ export default function CategoryPicker({
               onChange={(event) => setRequestNote(event.target.value)}
             />
           </Field>
+          {requestError && <Notice>{requestError}</Notice>}
           <div className="flex gap-2">
             <Button
               type="button"

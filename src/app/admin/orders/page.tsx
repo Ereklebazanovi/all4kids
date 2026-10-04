@@ -36,6 +36,7 @@ import {
 import { Input } from "@/components/ui/Field";
 import { formatDate, formatDateTime, gel } from "@/lib/format";
 import { FULFILLMENT_LABEL } from "@/lib/order-status";
+import { actionError, withTimeout } from "@/lib/action";
 import type { CancellationRow } from "@/app/api/admin/orders/cancellations/route";
 import type { FulfillmentStatus, Order, PaymentStatus, SubOrder, Vendor } from "@/types";
 
@@ -188,6 +189,8 @@ export default function AdminOrdersPage() {
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  /* „მეტის ჩვენების" შეცდომა, ღილაკის გვერდით */
+  const [moreError, setMoreError] = useState("");
 
   /* გახსნილი შეკვეთა და უკვე წაკითხული შიგთავსი. ქეში იმისთვის, რომ
      დახურვა-გახსნა ყოველ ჯერზე ხელახლა არ იხდიდეს წაკითხვებს. */
@@ -226,11 +229,14 @@ export default function AdminOrdersPage() {
   async function showMore() {
     if (!cursor) return;
     setLoadingMore(true);
+    setMoreError("");
     try {
-      const page = await loadOrders(cursor, showAll);
+      const page = await withTimeout(loadOrders(cursor, showAll));
       setOrders((previous) => [...previous, ...page.orders]);
       setCursor(page.cursor);
       setHasMore(page.hasMore);
+    } catch (error) {
+      setMoreError(actionError(error));
     } finally {
       setLoadingMore(false);
     }
@@ -448,6 +454,7 @@ export default function AdminOrdersPage() {
               >
                 {loadingMore ? "იტვირთება" : "მეტის ჩვენება"}
               </Button>
+              {moreError && <Notice>{moreError}</Notice>}
             </div>
           )}
         </div>
@@ -630,18 +637,20 @@ function CancellationQueue() {
     setError("");
     try {
       const token = await firebaseUser.getIdToken();
-      const response = await fetch("/api/admin/orders/cancellations", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          orderId: row.orderId,
-          vendorId: row.vendorId,
-          reason: row.reason,
-        }),
-      });
+      const response = await withTimeout(
+        fetch("/api/admin/orders/cancellations", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            orderId: row.orderId,
+            vendorId: row.vendorId,
+            reason: row.reason,
+          }),
+        })
+      );
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         setError(data.error ?? "ოპერაცია ვერ შესრულდა");
@@ -654,6 +663,8 @@ function CancellationQueue() {
         )
       );
       setPending(null);
+    } catch (caught) {
+      setError(actionError(caught));
     } finally {
       setBusyKey(null);
     }
@@ -794,8 +805,12 @@ function CancellationQueue() {
           pending !== null &&
           busyKey === `${pending.orderId}:${pending.vendorId}`
         }
+        error={pending && error ? error : undefined}
         onConfirm={() => pending && confirm(pending)}
-        onCancel={() => setPending(null)}
+        onCancel={() => {
+          setPending(null);
+          setError("");
+        }}
       />
     </section>
   );

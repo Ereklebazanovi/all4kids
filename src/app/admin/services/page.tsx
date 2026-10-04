@@ -12,7 +12,8 @@ import {
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import { Card, EmptyState, Skeleton } from "@/components/ui/Surface";
+import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
+import { actionError, withTimeout } from "@/lib/action";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import type { Service } from "@/types";
 
@@ -26,33 +27,45 @@ export default function AdminServiceModerationPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   /* რომელი ჩანაწერი ელოდება უარყოფის მიზეზს */
   const [rejecting, setRejecting] = useState<{ id: string; name: string } | null>(null);
+  /* რომელ ჩანაწერზე ჩავარდა მოქმედება და რატომ */
+  const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
+  /* სია ვერ ჩაიტვირთა: ცარიელ რიგად არ უნდა ჩაითვალოს */
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     (async () => {
-      const services = await getPendingServices();
-      // ვენდორის სახელს თითო ვენდორზე ერთხელ ვკითხულობთ
-      const vendorIds = [...new Set(services.map((item) => item.vendorId))];
-      const vendors = await Promise.all(vendorIds.map(getVendor));
-      const nameById = new Map(
-        vendors
-          .filter((vendor) => vendor !== null)
-          .map((vendor) => [vendor.id, vendor.businessName])
-      );
-      setRows(
-        services.map((service) => ({
-          ...service,
-          vendorName: nameById.get(service.vendorId) ?? "უცნობი",
-        }))
-      );
-      setLoading(false);
+      try {
+        const services = await getPendingServices();
+        // ვენდორის სახელს თითო ვენდორზე ერთხელ ვკითხულობთ
+        const vendorIds = [...new Set(services.map((item) => item.vendorId))];
+        const vendors = await Promise.all(vendorIds.map(getVendor));
+        const nameById = new Map(
+          vendors
+            .filter((vendor) => vendor !== null)
+            .map((vendor) => [vendor.id, vendor.businessName])
+        );
+        setRows(
+          services.map((service) => ({
+            ...service,
+            vendorName: nameById.get(service.vendorId) ?? "უცნობი",
+          }))
+        );
+      } catch (error) {
+        setLoadError(actionError(error));
+      } finally {
+        setLoading(false);
+      }
     })();
   }, []);
 
   async function handleApprove(id: string) {
     setBusyId(id);
+    setFailed(null);
     try {
-      await approveService(id);
+      await withTimeout(approveService(id));
       setRows((previous) => previous.filter((row) => row.id !== id));
+    } catch (error) {
+      setFailed({ id, message: actionError(error) });
     } finally {
       setBusyId(null);
     }
@@ -60,10 +73,13 @@ export default function AdminServiceModerationPage() {
 
   async function handleReject(id: string, reason: string) {
     setBusyId(id);
+    setFailed(null);
     try {
-      await rejectService(id, reason);
+      await withTimeout(rejectService(id, reason));
       setRows((previous) => previous.filter((row) => row.id !== id));
       setRejecting(null);
+    } catch (error) {
+      setFailed({ id, message: actionError(error) });
     } finally {
       setBusyId(null);
     }
@@ -78,6 +94,8 @@ export default function AdminServiceModerationPage() {
 
       {loading ? (
         <Skeleton className="h-48" />
+      ) : loadError ? (
+        <Notice>{loadError}</Notice>
       ) : rows.length === 0 ? (
         <EmptyState
           title="მოდერაციის რიგი ცარიელია"
@@ -146,6 +164,9 @@ export default function AdminServiceModerationPage() {
                     უარყოფა
                   </Button>
                 </div>
+                {failed?.id === service.id && !rejecting && (
+                  <Notice>{failed.message}</Notice>
+                )}
               </Card>
             );
           })}
@@ -172,8 +193,12 @@ export default function AdminServiceModerationPage() {
         cancelLabel="დახურვა"
         tone="danger"
         busy={busyId === rejecting?.id}
+        error={rejecting && failed?.id === rejecting.id ? failed.message : undefined}
         onConfirm={(reason) => rejecting && handleReject(rejecting.id, reason)}
-        onCancel={() => setRejecting(null)}
+        onCancel={() => {
+          setRejecting(null);
+          setFailed(null);
+        }}
       />
     </>
   );

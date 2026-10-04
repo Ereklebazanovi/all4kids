@@ -27,6 +27,7 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { formatDate } from "@/lib/format";
+import { actionError, withTimeout } from "@/lib/action";
 import type { Category, CategoryRequest } from "@/types";
 
 /**
@@ -53,6 +54,9 @@ export default function AdminCategoriesPage() {
     children: Category[];
   } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  /* რომელ მოთხოვნას ამუშავებს ადმინი ახლა. ღილაკი დაჭერისთანავე ითიშება:
+     ორჯერ დაჭერა ერთსა და იმავე კატეგორიას ორჯერ შექმნიდა. */
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
 
@@ -135,9 +139,14 @@ export default function AdminCategoriesPage() {
   async function handleRename(category: Category) {
     const name = editingName.trim();
     if (name.length < 2) return;
-    await renameCategory(category.id, name);
-    setEditingId(null);
-    await reload();
+    setError("");
+    try {
+      await withTimeout(renameCategory(category.id, name));
+      setEditingId(null);
+      await reload();
+    } catch (caught) {
+      setError(actionError(caught));
+    }
   }
 
   /**
@@ -161,7 +170,13 @@ export default function AdminCategoriesPage() {
 
   async function handleDelete(node: Category, children: Category[]) {
     const ids = [node.id, ...children.map((item) => item.id)];
-    const inUse = await countProductsInCategories(ids);
+    let inUse: number;
+    try {
+      inUse = await withTimeout(countProductsInCategories(ids));
+    } catch (caught) {
+      setError(actionError(caught));
+      return;
+    }
     if (inUse > 0) {
       setError(
         `„${node.name}" ვერ წაიშლება: ${inUse} პროდუქტი ამ კატეგორიაშია. ` +
@@ -177,12 +192,15 @@ export default function AdminCategoriesPage() {
 
   async function confirmDelete(node: Category, children: Category[]) {
     setDeleteBusy(true);
+    setError("");
     try {
       for (const id of [node.id, ...children.map((item) => item.id)]) {
-        await deleteCategory(id);
+        await withTimeout(deleteCategory(id));
       }
       setDeleting(null);
       await reload();
+    } catch (caught) {
+      setError(actionError(caught));
     } finally {
       setDeleteBusy(false);
     }
@@ -192,18 +210,28 @@ export default function AdminCategoriesPage() {
     request: CategoryRequest,
     status: "approved" | "rejected"
   ) {
-    if (status === "approved") {
-      /* მშობელი ცალსახად ამბობს, რომელ ხეშია. მისი გარეშე ვენდორის მითითებას
-         ვენდობით, და მხოლოდ ბოლოს, ძველ მოთხოვნებზე, რჩება პროდუქტი. */
-      const parent = roots.find((item) => item.id === request.parentCategoryId);
-      await createCategory({
-        name: request.suggestedName,
-        parentId: request.parentCategoryId,
-        kind: parent?.kind ?? request.kind ?? "product",
-      });
+    setResolvingId(request.id);
+    setError("");
+    try {
+      if (status === "approved") {
+        /* მშობელი ცალსახად ამბობს, რომელ ხეშია. მისი გარეშე ვენდორის მითითებას
+           ვენდობით, და მხოლოდ ბოლოს, ძველ მოთხოვნებზე, რჩება პროდუქტი. */
+        const parent = roots.find((item) => item.id === request.parentCategoryId);
+        await withTimeout(
+          createCategory({
+            name: request.suggestedName,
+            parentId: request.parentCategoryId,
+            kind: parent?.kind ?? request.kind ?? "product",
+          })
+        );
+      }
+      await withTimeout(setCategoryRequestStatus(request.id, status));
+      await reload();
+    } catch (caught) {
+      setError(actionError(caught));
+    } finally {
+      setResolvingId(null);
     }
-    await setCategoryRequestStatus(request.id, status);
-    await reload();
   }
 
   if (loading) {
@@ -263,6 +291,7 @@ export default function AdminCategoriesPage() {
                     <div className="flex gap-2">
                       <Button
                         size="sm"
+                        disabled={resolvingId === request.id}
                         onClick={() => resolveRequest(request, "approved")}
                       >
                         <Check size={14} />
@@ -271,6 +300,7 @@ export default function AdminCategoriesPage() {
                       <Button
                         size="sm"
                         variant="danger"
+                        disabled={resolvingId === request.id}
                         onClick={() => resolveRequest(request, "rejected")}
                       >
                         <X size={14} />
@@ -400,10 +430,14 @@ export default function AdminCategoriesPage() {
         cancelLabel="დახურვა"
         tone="danger"
         busy={deleteBusy}
+        error={deleting && error ? error : undefined}
         onConfirm={() =>
           deleting && confirmDelete(deleting.node, deleting.children)
         }
-        onCancel={() => setDeleting(null)}
+        onCancel={() => {
+          setDeleting(null);
+          setError("");
+        }}
       />
     </>
   );

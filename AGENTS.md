@@ -456,6 +456,24 @@ inside the catalog once a parent is selected.
   Resend was picked over an SDK, and it is plain `.mjs` so `push-check.mjs`
   tests the real code against the standard's published vectors rather than a
   copy of it.
+- **AI crawlers are refused at the door, in `src/proxy.ts`, before any read.**
+  On 4 Oct 2026 Meta's `meta-externalagent` walked the site from 14:33 without
+  pause and ignored the blanket `Disallow: /` in `robots.txt`. It renders pages
+  in a real Chrome, so Next.js prefetched every link on screen inside its
+  browser (10 to 20 requests a second), and every fresh filter combination
+  (`brand=Barbie,Fisher-Price`) missed the cache and read hundreds of
+  documents. That came to 80,000 reads in one day and exhausted the Spark
+  quota. It was found only through Cloud Monitoring (`RunQuery` per minute,
+  with no matching rules evaluations, so the reads were server-side) and the
+  Vercel request log, where the User-Agent was visible; the hourly Firebase
+  graph and query insights, sorted by latency, both hid it. The weight of the
+  fix sits in the `matcher`, not in the function: a `has` condition on
+  `user-agent` means the proxy runs **only** for listed bots, so ordinary
+  visitors never invoke it. That is why the list appears twice: `config` must
+  be static, so it cannot read a variable. `facebookexternalhit` (link
+  previews), Googlebot and Bingbot are deliberately absent, and `robots.txt`
+  stays readable to everyone. Vercel Firewall's "AI Bots: Deny" covers the
+  same ground one layer further out.
 - **Never read a whole collection to render a page.** Firestore bills documents
   read, not queries. Filtering must happen in the query (`where` + `limit` +
   `offset`), counts must use `count()` aggregation (one aggregation bills as one

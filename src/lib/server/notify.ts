@@ -4,7 +4,7 @@ import { after } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import { sendEmail } from "@/lib/server/email";
+import { isTestContent, sendEmail } from "@/lib/server/email";
 import { pushEnabled, sendPush } from "@/lib/server/push";
 import {
   dropPushSubscription,
@@ -239,6 +239,10 @@ export async function notify(entries: NotifyEntry[]): Promise<void> {
  */
 async function pushTo(entry: NotifyEntry): Promise<void> {
   if (!pushEnabled()) return;
+  /* სატესტო მონაცემი ნამდვილ ტელეფონზე არ უნდა ჩნდებოდეს, იმავე წესით,
+     რითიც მეილი (`isTestContent`). შიდა შეტყობინება კი იწერება: მას
+     სასუფთავებელი შლის, push-ს კი ვეღარავინ დააბრუნებს. */
+  if (isTestContent({ subject: entry.title, body: entry.body, lines: entry.lines })) return;
 
   const subscriptions = await getPushSubscriptions(entry.uid);
   if (subscriptions.length === 0) return;

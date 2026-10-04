@@ -472,8 +472,14 @@ inside the catalog once a parent is selected.
   visitors never invoke it. That is why the list appears twice: `config` must
   be static, so it cannot read a variable. `facebookexternalhit` (link
   previews), Googlebot and Bingbot are deliberately absent, and `robots.txt`
-  stays readable to everyone. Vercel Firewall's "AI Bots: Deny" covers the
-  same ground one layer further out.
+  stays readable to everyone. **Only bulk crawlers are on the list, never an
+  assistant.** A parent often hands the link to ChatGPT, Claude, Perplexity
+  or Meta AI right before buying, and AI search shows products in its answers
+  (`ChatGPT-User`, `OAI-SearchBot`, `Claude-User`, `Claude-SearchBot`,
+  `Perplexity-User`, `PerplexityBot`, `meta-externalfetcher`). Those fetch one
+  page per question and must get through. That is also why Vercel Firewall's
+  managed "AI Bots: Deny" was switched off again: it cannot tell the two kinds
+  apart.
 - **Never read a whole collection to render a page.** Firestore bills documents
   read, not queries. Filtering must happen in the query (`where` + `limit` +
   `offset`), counts must use `count()` aggregation (one aggregation bills as one

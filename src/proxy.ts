@@ -17,18 +17,33 @@ import { NextResponse } from "next/server";
    ფულით. სწორედ ამიტომ წერია სია აქ ორჯერ და არა ერთ ცვლადში: Next.js-ს
    `config` სტატიკურად უნდა წაიკითხოს, ანუ მასში ცვლადი არ ჩაჯდება.
 
-   **ვინ არ არის სიაში და რატომ.** `facebookexternalhit` (ბმულის
-   გაზიარებისას სურათს და სათაურს იღებს: ის გვჭირდება), Googlebot და
-   Bingbot (`robots.txt`-ს ემორჩილებიან, და ინდექსაციის ჩართვისას საიტი
-   მათ სწორედ უნდა დაინახონ). `robots.txt` თავად ღიაა ყველასთვის: ბოტმა
-   აკრძალვა მაინც უნდა წაიკითხოს.
+   **სიაში მხოლოდ მასობრივი შემგროვებლებია, და ეს გადაწყვეტილებაა.**
+   ორი ჯიშის AI-ბოტი არსებობს და ერთნაირად არ უნდა მოვექცეთ. პირველი
+   თავისით ჩამოუვლის მთელ საიტს AI-ს გასაწვრთნელად (`meta-externalagent`,
+   `GPTBot`, `ClaudeBot`, `CCBot`, `Bytespider`): სწორედ ეს ჯიში ჯდება
+   ძვირი და ბიზნესს არაფერს აძლევს. მეორე მაშინ მოდის, როცა მშობელი
+   ასისტენტს ბმულს აძლევს და ყიდვამდე ეკითხება, ან როცა AI-ძებნა პასუხში
+   პროდუქტს აჩვენებს (`ChatGPT-User`, `OAI-SearchBot`, `Claude-User`,
+   `Claude-SearchBot`, `Perplexity-User`, `PerplexityBot`,
+   `meta-externalfetcher`). ის ერთ გვერდს ხსნის ერთ კითხვაზე, და ყიდვის
+   ბოლო ნაბიჯი ხშირად სწორედ ესაა, ამიტომ ის განზრახ სიაში არ არის. ამავე
+   მიზეზით გამოირთო Vercel Firewall-ის „AI Bots: Deny" (5 ოქტომბერი): ის
+   ორივე ჯიშს ერთად ბლოკავდა.
 
-   ახალი ბოტის დამატება: მისი User-Agent-ის ნაწილი ორივე სიაში. Vercel-ის
-   Firewall-ის „AI Bots: Deny" ამას გარე დონეზე ავსებს.
+   **ვინ არ არის სიაში და რატომ.** ზემოთ ჩამოთვლილი ასისტენტები და
+   AI-ძებნები, `facebookexternalhit` (ბმულის გაზიარებისას სურათს და
+   სათაურს იღებს: ის გვჭირდება), Googlebot და Bingbot (`robots.txt`-ს
+   ემორჩილებიან, და ინდექსაციის ჩართვისას საიტი მათ სწორედ უნდა
+   დაინახონ). `robots.txt` თავად ღიაა ყველასთვის: ბოტმა აკრძალვა მაინც
+   უნდა წაიკითხოს.
+
+   ახალი ბოტის დამატება: მისი User-Agent-ის ნაწილი ორივე სიაში, და მხოლოდ
+   მაშინ, თუ ის მასობრივი შემგროვებელია და არა ადამიანის მოთხოვნით
+   მოსული.
    ========================================================================== */
 
 const BLOCKED =
-  /meta-externalagent|meta-externalfetcher|FacebookBot|GPTBot|OAI-SearchBot|ClaudeBot|Claude-Web|anthropic-ai|CCBot|Bytespider|PerplexityBot|Amazonbot|cohere-ai|Diffbot|ImagesiftBot|Timpibot|YouBot|omgili|PetalBot|Scrapy|AhrefsBot|SemrushBot|MJ12bot|DotBot|DataForSeoBot/i;
+  /meta-externalagent|FacebookBot|GPTBot|ClaudeBot|anthropic-ai|CCBot|Bytespider|Amazonbot|cohere-training-data-crawler|Diffbot|ImagesiftBot|Timpibot|omgili|PetalBot|Scrapy|AhrefsBot|SemrushBot|MJ12bot|DotBot|DataForSeoBot/i;
 
 export function proxy(request: Request) {
   /* matcher ისედაც ფილტრავს. მეორე შემოწმება იმისთვისაა, რომ სხვა
@@ -61,7 +76,7 @@ export const config = {
           type: "header",
           key: "user-agent",
           value:
-            ".*(meta-externalagent|meta-externalfetcher|FacebookBot|GPTBot|OAI-SearchBot|ClaudeBot|Claude-Web|anthropic-ai|CCBot|Bytespider|PerplexityBot|Amazonbot|cohere-ai|Diffbot|ImagesiftBot|Timpibot|YouBot|omgili|PetalBot|Scrapy|AhrefsBot|SemrushBot|MJ12bot|DotBot|DataForSeoBot).*",
+            ".*(meta-externalagent|FacebookBot|GPTBot|ClaudeBot|anthropic-ai|CCBot|Bytespider|Amazonbot|cohere-training-data-crawler|Diffbot|ImagesiftBot|Timpibot|omgili|PetalBot|Scrapy|AhrefsBot|SemrushBot|MJ12bot|DotBot|DataForSeoBot).*",
         },
       ],
     },

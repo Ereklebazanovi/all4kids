@@ -568,11 +568,14 @@ export async function applyPaymentResult(
   /* ჯამი ადმინის შეტყობინებისთვის. ტრანზაქციის გარეთ, იმავე მიზეზით რაც
      ზემოთ ორი: `order` მხოლოდ მის შიგნით არსებობს. */
   let paidTotal = 0;
+  /* მყიდველის სახელი ადმინის შეტყობინებისთვის, იხ. ქვემოთ, რატომ */
+  let buyerName = "";
 
   await adminDb.runTransaction(async (tx) => {
     paidVendors = [];
     receipts = [];
     paidTotal = 0;
+    buyerName = "";
 
     const orderSnap = await tx.get(orderRef);
     if (!orderSnap.exists) throw new CheckoutError("შეკვეთა ვერ მოიძებნა");
@@ -648,6 +651,7 @@ export async function applyPaymentResult(
       if (delivery > 0) lines.push(`მიტანა: ${gel(delivery)}`);
       lines.push(`სულ გადახდილი: ${gel(order.totalAmount)}`);
       paidTotal = order.totalAmount;
+      buyerName = order.customerName?.trim() ?? "";
 
       receipts = [
         {
@@ -725,14 +729,24 @@ export async function applyPaymentResult(
 
      SMS-ს ეს მოვლენა განზრახ არ ატარებს: ფასიანი არხის ქვესიმრავლე
      ხუთია და ადმინის ინფორმირება მასში არ შედის. მეილი და in-app
-     `notify()`-ს ისედაც ავტომატურად მიაქვს. */
+     `notify()`-ს ისედაც ავტომატურად მიაქვს.
+
+     მყიდველის სახელი ტექსტშია ორი მიზეზით. ადმინს „ვინ იყიდა" სჭირდება
+     და არა მხოლოდ ნომერი. მეორე მიზეზი ხარვეზია, რომელიც ცოცხლად
+     გამოჩნდა: `sendEmail` სატესტო წერილს `[e2e]` ნიშნით ცნობს, ეს
+     შეტყობინება კი მხოლოდ ნომერსა და თანხას შეიცავდა, ანუ ნიშანი მასში
+     ვერასდროს ხვდებოდა. `e2e-orders`-ის ერთმა გაშვებამ ნამდვილ ადმინს
+     ათეულობით „ახალი შეკვეთა" გაუგზავნა იმ შეკვეთებზე, რომლებიც
+     ტესტმა შემდეგ წაშალა. სატესტო მყიდველის სახელი ყოველთვის `[e2e]`-ით
+     იწყება (სასუფთავებელიც შეკვეთებს სწორედ ამ ველით პოულობს), ანუ
+     ფილტრი ახლა თავად იჭერს მას, მიუხედავად იმისა, როგორ გაეშვა სერვერი. */
   if (paidVendors.length > 0) {
     await notify(
       (await adminUids()).map((uid) => ({
         uid,
         type: "order.paid" as const,
         title: `ახალი შეკვეთა #${orderId.slice(0, 8)}`,
-        body: `${gel(paidTotal)}, ${paidVendors.length} მაღაზია.`,
+        body: `${buyerName ? `${buyerName}: ` : ""}${gel(paidTotal)}, ${paidVendors.length} მაღაზია.`,
         href: "/admin/orders",
       }))
     );
@@ -990,6 +1004,9 @@ export async function requestReturn(
 ): Promise<void> {
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
+  /* ადმინის შეტყობინებისთვის. იგივე მიზეზი, რაც `applyPaymentResult`-ში:
+     მხოლოდ მიზეზის ტექსტით ტესტის `[e2e]` ნიშანი წერილამდე ვერ აღწევდა. */
+  let buyerName = "";
 
   await adminDb.runTransaction(async (tx) => {
     const orderSnap = await tx.get(orderRef);
@@ -1002,6 +1019,7 @@ export async function requestReturn(
     if (order.paymentStatus !== "paid") {
       throw new CancelError("დაბრუნება მხოლოდ გადახდილ შეკვეთაზეა");
     }
+    buyerName = order.customerName?.trim() ?? "";
 
     const subSnap = await tx.get(subRef);
     if (!subSnap.exists) throw new CancelError("ეს ნაწილი ვერ მოიძებნა");
@@ -1041,7 +1059,11 @@ export async function requestReturn(
       uid,
       type: "order.returnRequested" as const,
       title: "დაბრუნების მოთხოვნა",
-      body: `მყიდველმა დაბრუნება მოითხოვა: ${reason}`,
+      /* სახელი სახელობით ბრუნვაში დგას და არა მოთხრობითში: `-მა`
+         ხმოვანზე დამთავრებულ სახელს ამახინჯებს (იხ. AGENTS.md, SMS) */
+      body: buyerName
+        ? `${buyerName} ითხოვს დაბრუნებას: ${reason}`
+        : `მყიდველმა დაბრუნება მოითხოვა: ${reason}`,
       href: "/admin/orders",
     })),
     {

@@ -284,7 +284,18 @@ inside the catalog once a parent is selected.
   read, and a missing key is a silent no-op rather than an error. Every type is
   emailed on purpose: choosing a subset means a second table that drifts behind
   the event list, and today's volume makes the extra mail harmless. If that
-  changes, filter it there and nowhere else.
+  changes, filter it there and nowhere else. **An admin notification must
+  name the person or shop behind it**, and not only for the admin's sake:
+  `sendEmail` drops test mail by finding `[e2e]` in the text, every test
+  buyer, shop and author carries that tag in their name, and admins are the
+  one set of recipients with real addresses. The paid-order notice once said
+  only a number and a sum, so the tag never reached it, and a single
+  `e2e-orders` run mailed the real admins dozens of "new order" letters for
+  orders the test then deleted. To check a change here without risking a
+  real letter, start the test server with a bogus `RESEND_API_KEY`: a mail
+  the filter misses fails at Resend with 401 and logs `email failed`, while a
+  caught one logs `email skipped (test content)`, so the log counts leaks and
+  delivers none.
 - **"Has a uid" and "has an account" are different questions, and `hasAccount`
   is where the difference lives.** Anonymous sign-in is deliberately on
   (`startGuestSession`), so a guest token is as real as any other and

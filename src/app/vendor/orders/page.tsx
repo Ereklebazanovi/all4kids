@@ -50,6 +50,67 @@ const stepLabel: Record<ProgressStatus, string> = {
   delivered: "მიწოდებულად მონიშვნა",
 };
 
+/* „შემდეგი ნაბიჯი": ერთი წინადადება ბარათში, მიმდინარე სტატუსის მიხედვით.
+
+   ღილაკი მხოლოდ მოქმედებას ასახელებს და არა იმას, როდის უნდა დააჭიროს.
+   ვენდორს კი ზუსტად ეს სჭირდება: „გაგზავნილად მონიშვნა" ფიზიკურ ამბავს
+   აღნიშნავს და არა პანელის რიგით შემდეგ ნაბიჯს, ხოლო ნაადრევი დაჭერა
+   მყიდველს ამანათის ცრუ მოლოდინში ტოვებს. */
+const nextStepHint: Record<ProgressStatus, string> = {
+  new: "შემდეგი ნაბიჯი: დაადასტურეთ შეკვეთა, თუ ნივთი გაქვთ და მის გაგზავნას შეძლებთ. მყიდველი ამას ელოდება.",
+  confirmed: "შემდეგი ნაბიჯი: როცა ამანათს კურიერს გადასცემთ, მონიშნეთ გაგზავნილად. მყიდველი მაშინვე მიიღებს SMS-ს.",
+  shipped: "შემდეგი ნაბიჯი: როცა მყიდველი ამანათს ხელში მიიღებს, მონიშნეთ მიწოდებულად. აქედან იწყება 14-დღიანი დაბრუნების ვადა.",
+  delivered: "შეკვეთა დასრულებულია. თანხა ჩაბარებიდან 14 დღეში მომწიფდება გადარიცხვისთვის, თუ მყიდველი ნივთს არ დააბრუნებს.",
+};
+
+/* დამადასტურებელი ფანჯარა ყოველ ნაბიჯზე.
+
+   ეს ფორმალობა არ არის: სამივე ნაბიჯი რაღაცას ამოძრავებს, რაც უკან აღარ
+   ბრუნდება. დადასტურება მყიდველს შეტყობინებას უგზავნის, „გაგზავნილი"
+   მას ფასიან SMS-ს უგზავნის, „მიწოდებული" კი 14-დღიან ვადას იწყებს, ანუ
+   დაბრუნების უფლებასაც და ვენდორის თანხის მომწიფებასაც. ვენდორს
+   ერთნაბიჯიანი წესი უკან დაბრუნების საშუალებას არ აძლევს (მხოლოდ ადმინს),
+   ამიტომ ფანჯარა ამბობს, რა უნდა მოხდეს ფიზიკურად დაჭერამდე, ვინ რას
+   მიიღებს, და რომ ეს საბოლოოა. ღილაკზე „OK" კი არა, პასუხი წერია
+   („დიახ, გაგზავნილია"), რომ ადამიანმა კითხვას უპასუხოს და არა ფანჯარას. */
+function stepConfirm(
+  status: ProgressStatus,
+  order: VendorOrder
+): { title: string; description: string; confirmLabel: string } {
+  switch (status) {
+    case "confirmed":
+      return {
+        title: "შეკვეთის დადასტურება",
+        description:
+          "დაადასტურეთ მხოლოდ მაშინ, თუ ნივთი ნამდვილად გაქვთ და მის გაგზავნას შეძლებთ. მყიდველი მიიღებს შეტყობინებას და მეილს „მაღაზიამ შეკვეთა დაადასტურა\". ამ ნაბიჯს თქვენ უკან ვერ დააბრუნებთ. თუ ნივთი არ გაქვთ, დახურეთ ფანჯარა და აირჩიეთ „გაუქმების მოთხოვნა\".",
+        confirmLabel: "დიახ, ვადასტურებ",
+      };
+    case "shipped":
+      return {
+        title: "ამანათი გაგზავნილია?",
+        description:
+          "მონიშნეთ მხოლოდ მაშინ, როცა ამანათი უკვე კურიერს გადაეცა. მყიდველი მაშინვე მიიღებს SMS-ს და მეილს „შეკვეთა გზაშია\" და ამანათის მოლოდინს დაიწყებს. გაგზავნილ SMS-ს უკან ვერ დავაბრუნებთ, და ამ ნაბიჯს თქვენ ვერ გააუქმებთ." +
+          (order.deliveryDays
+            ? ` მყიდველს დაპირებული მიტანის ვადა: ${order.deliveryDays} სამუშაო დღე.`
+            : ""),
+        confirmLabel: "დიახ, გაგზავნილია",
+      };
+    case "delivered":
+      return {
+        title: "ამანათი ჩაბარდა?",
+        description:
+          "მონიშნეთ მხოლოდ მაშინ, როცა მყიდველმა ამანათი ხელში მიიღო. ამ მომენტიდან იწყება 14 დღე: მყიდველს შეუძლია ნივთის დაბრუნება, ხოლო თქვენი თანხა ამ ვადის შემდეგ მომწიფდება გადარიცხვისთვის. ამ ნაბიჯს თქვენ ვერ გააუქმებთ.",
+        confirmLabel: "დიახ, ჩაბარდა",
+      };
+    default:
+      return {
+        title: stepLabel[status],
+        description: "ამ ნაბიჯს თქვენ უკან ვერ დააბრუნებთ.",
+        confirmLabel: "დადასტურება",
+      };
+  }
+}
+
 /**
  * ფილტრები სტატუსის და არა მდგომარეობის მიხედვით.
  *
@@ -99,6 +160,11 @@ export default function VendorOrdersPage() {
      ინახება, რომ შეცდომა იმავე ბარათში გამოჩნდეს, სადაც ღილაკს დააჭირეს,
      და არა გვერდის თავში, სადაც გრძელ სიაში ის ვერავინ დაინახავდა. */
   const [failed, setFailed] = useState<{ orderId: string; message: string } | null>(null);
+  /* რომელ ნაბიჯს ადასტურებს ვენდორი ახლა. `null` ნიშნავს დახურულ ფანჯარას. */
+  const [stepping, setStepping] = useState<{
+    order: VendorOrder;
+    status: Exclude<FulfillmentStatus, "cancelled">;
+  } | null>(null);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -121,6 +187,7 @@ export default function VendorOrdersPage() {
           item.orderId === order.orderId ? { ...item, status } : item
         )
       );
+      setStepping(null);
     } catch (error) {
       setFailed({ orderId: order.orderId, message: actionError(error) });
     } finally {
@@ -429,13 +496,22 @@ export default function VendorOrdersPage() {
                         </ol>
                       )}
 
+                      {order.status !== "cancelled" && (
+                        <p className="text-sm leading-relaxed text-gray-600">
+                          {nextStepHint[order.status as ProgressStatus]}
+                        </p>
+                      )}
+
                       <div className="flex flex-wrap items-center gap-2">
                       {step && (
                         <Button
                           variant="secondary"
                           size="sm"
                           disabled={busy}
-                          onClick={() => advance(order, step)}
+                          onClick={() => {
+                            setFailed(null);
+                            setStepping({ order, status: step });
+                          }}
                         >
                           {busy ? "მუშავდება" : stepLabel[step]}
                         </Button>
@@ -471,7 +547,7 @@ export default function VendorOrdersPage() {
                         )
                       )}
                       </div>
-                      {failed?.orderId === order.orderId && !cancelling && (
+                      {failed?.orderId === order.orderId && !cancelling && !stepping && (
                         <Notice>{failed.message}</Notice>
                       )}
                     </div>
@@ -515,6 +591,32 @@ export default function VendorOrdersPage() {
           setFailed(null);
         }}
       />
+
+      {/* ნაბიჯის დადასტურება. იგივე ერთი ფანჯარა მთელ სიაზე, იმავე
+          მიზეზით, რაც გაუქმების ფანჯარას აქვს ზემოთ. */}
+      {(() => {
+        const copy = stepping ? stepConfirm(stepping.status, stepping.order) : null;
+        return (
+          <ConfirmDialog
+            open={stepping !== null}
+            title={copy?.title ?? ""}
+            description={copy?.description}
+            confirmLabel={copy?.confirmLabel ?? "დადასტურება"}
+            cancelLabel="ჯერ არა"
+            busy={busyId === stepping?.order.orderId}
+            error={
+              stepping && failed?.orderId === stepping.order.orderId
+                ? failed.message
+                : undefined
+            }
+            onConfirm={() => stepping && advance(stepping.order, stepping.status)}
+            onCancel={() => {
+              setStepping(null);
+              setFailed(null);
+            }}
+          />
+        );
+      })()}
     </>
   );
 }

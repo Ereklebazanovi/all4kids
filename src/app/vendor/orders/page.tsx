@@ -199,8 +199,8 @@ export default function VendorOrdersPage() {
     }
   }
 
-  /* გაუქმებას ვენდორი ითხოვს, ატარებს კი ადმინი: შეკვეთა უკვე გადახდილია
-     და თანხის დაბრუნება ხელით ხდება. */
+  /* გაუქმებას ვენდორი ითხოვს, ატარებს კი ადმინი: შეკვეთა უკვე გადახდილია,
+     და ადმინის ერთი დაჭერა მყიდველს თანხას ბანკიდან აბრუნებს. */
   async function askCancel(order: VendorOrder, reason: string) {
     setBusyId(order.orderId);
     setFailed(null);

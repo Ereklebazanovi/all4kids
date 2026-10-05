@@ -258,9 +258,35 @@ inside the catalog once a parent is selected.
   once**: if the bank cannot open a payment, the order is marked failed on
   the spot instead of holding the last unit for half an hour. The signature
   check, status mapping, basket maths and callback origin live in plain
-  `src/lib/bog-wire.mjs` for the same reason the SMS rules do. Refunds are
-  still manual: cancelling a paid sub-order fixes our books, and the card
-  refund is made in manager.bog.ge until the refund API is wired.
+  `src/lib/bog-wire.mjs` for the same reason the SMS rules do.
+- **A refund goes to the bank first and into our books second, and the
+  idempotency key is what makes a retry safe.** The admin confirms a
+  cancellation or a return once, and `cancelWithRefund`
+  (`src/lib/server/refunds.ts`) refunds that shop's share at the bank, then
+  runs the `cancelSubOrder` transaction. The reverse order was the old bug in
+  another form: books corrected, the buyer told "money is on its way", and
+  the money moved only if somebody remembered to log in to manager.bog.ge.
+  Bank first means a refusal changes nothing and the row stays in the queue.
+  The opposite failure, bank refunded and our write failed, is closed by
+  `refundIdempotencyKey`: it is derived from order and shop, never random,
+  so a second press or two admins at once send the same key and the bank
+  replays its answer instead of paying twice. `refundStartedAt` is written
+  before the bank call so the next press knows it is a retry, and after 24
+  hours the automatic path stops and asks for a check in manager.bog.ge,
+  because the bank does not document how long it keeps a key. `planRefund`
+  reads the receipt first, because a started refund cannot be cancelled: it
+  refuses another order's receipt, more than is left, an unfinished payment,
+  and a partial refund on a method the bank cannot partially refund (only
+  card, Apple Pay and Google Pay can; BOG authorization and instalments
+  cannot). Full or partial is decided by the order total, not the receipt,
+  so the body is identical on every retry, and a full refund sends no
+  `amount`, which every method accepts. "Refunded manually" stays as a
+  fallback and is recorded as `method: "manual"`. Two rules live in the
+  transaction, not only in the dialog: a paid sub-order cannot be cancelled
+  without a refund record, and a buyer return cannot be settled until the
+  admin confirms the item came back (`returnReceivedAt`), or the buyer keeps
+  both the item and the money. An unpaid sub-order gets neither the "money
+  is on its way" text nor the paid SMS, since both would be false.
 - **A write that somebody else must hear about belongs on the server.** Saving a
   product or a service puts it in the moderation queue, and the admin has to be
   told: writing a notification for another user is something the browser cannot
@@ -777,7 +803,12 @@ re-serialised. A mutation that makes `verifyCallback` always return `true` is
 caught by nine assertions. `node --env-file=.env.local bog-check.mjs live`
 takes a real token and opens one 1 GEL order at the bank **without paying
 it**: it proves the keys work and that the bank accepts our basket, and the
-order dies on its own after 15 minutes.
+order dies on its own after 15 minutes. The same run asks the bank to
+refund that unpaid order and asserts a refusal that is neither 401 nor 404,
+which proves the refund address and auth without moving money; offline it
+asserts that the refund key is stable per order and shop and that
+`planRefund` stops every case listed above. Only a real refund of a real
+payment proves the rest.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
 never catch it. `pwa-check.mjs`, `push-check.mjs`, `blog-editor-check.mjs`,

@@ -22,6 +22,7 @@ import type {
   PaymentStatus,
   Product,
   SubOrder,
+  SubOrderRefund,
   User,
   Vendor,
 } from "@/types";
@@ -988,9 +989,10 @@ export async function setSubOrderStatus(
  * მყიდველის დაბრუნების მოთხოვნა.
  *
  * მოთხოვნა და გატარება განზრახ ორი ნაბიჯია. გატარება ფულს ამოძრავებს
- * (`cancelSubOrder`), თანხის რეალური დაბრუნება კი ბანკში ხელით ხდება, ანუ
- * ვიღაცამ ის ხელით უნდა გაუშვას. ამიტომ მყიდველი მოთხოვნას ტოვებს და
- * ადმინის რიგში დგება, ზუსტად ისე, როგორც ვენდორის გაუქმების მოთხოვნა.
+ * (`cancelWithRefund`): ბანკი მყიდველს თანხას აბრუნებს, და ეს მხოლოდ მაშინ
+ * უნდა მოხდეს, როცა ნივთი ვენდორს უკვე დაუბრუნდა. ამის დამოწმება ადამიანის
+ * საქმეა, ამიტომ მყიდველი მოთხოვნას ტოვებს და ადმინის რიგში დგება, ზუსტად
+ * ისე, როგორც ვენდორის გაუქმების მოთხოვნა.
  *
  * ვადა სერვერზე მოწმდება და არა ინტერფეისში: ღილაკის დამალვა თავაზიანობაა,
  * ვადის დაცვა კი ვალდებულება. თარიღიც სერვერისაა, თორემ ათვლა მყიდველის
@@ -1135,27 +1137,48 @@ export async function requestCancelBySeller(
 }
 
 /**
- * გადახდილი ქვე-შეკვეთის გაუქმება. მხოლოდ ადმინიდან.
+ * ქვე-შეკვეთის გაუქმება ან დაბრუნება. მხოლოდ ადმინიდან, და მხოლოდ
+ * `cancelWithRefund`-ის გავლით (`src/lib/server/refunds.ts`).
  *
  * რატომ არა ვენდორიდან: გადახდის მომენტში ვენდორის `pendingBalance` უკვე
  * გაიზარდა და მყიდველმა ფული უკვე გადაიხადა. გაუქმება ნიშნავს, რომ ორივე
- * უკან უნდა წავიდეს, თანხის რეალური დაბრუნება კი ხელით ხდება (ბანკის
- * refund ჯერ არ გვაქვს). ანუ ვიღაცამ ეს ფული ხელით უნდა გაუშვას, და სწორედ
- * ის უნდა აჭერდეს ღილაკს.
+ * უკან უნდა წავიდეს, და ეს ადმინის გადაწყვეტილებაა.
  *
- * ერთ ტრანზაქციაში სამივე: მარაგი უკან, ბალანსი უკან, სტატუსი გაუქმებული.
+ * ეს ფუნქცია ბანკს არ ეხება: ფულის დაბრუნება მას უკვე გატარებული
+ * მოსდის (`refund`) და ის მხოლოდ ჩაწერს. ბანკის კოდი აქ რომ ყოფილიყო,
+ * `bog.ts` და ეს ფაილი ერთმანეთს წრიულად შემოიტანდნენ.
+ *
+ * ერთ ტრანზაქციაში ყველაფერი: მარაგი უკან, ბალანსი უკან, სტატუსი
+ * გაუქმებული, და რა დაუბრუნდა მყიდველს.
+ *
+ * ორი წესი სერვერზეა და არა მხოლოდ ფანჯარაში, რადგან ღილაკი ბარიერი არ
+ * არის:
+ *
+ * 1. **გადახდილი შეკვეთა დაბრუნების ჩანაწერის გარეშე არ უქმდება.** ადრე
+ *    გაუქმება ბალანსს აკლებდა და მყიდველს „ფული ბრუნდება"-ს სწერდა,
+ *    ფულს კი არავინ აბრუნებდა, თუ ადმინს ბანკში შესვლა დაავიწყდებოდა.
+ * 2. **დაბრუნება ნივთის დაბრუნებამდე არ ტარდება** (`itemReturned`).
+ *    სხვაგვარად მყიდველი თანხასაც იღებდა და ნივთსაც იტოვებდა.
  */
 export async function cancelSubOrder(
   orderId: string,
   vendorId: string,
-  reason?: string
+  options: {
+    reason?: string;
+    /** რა დაუბრუნდა მყიდველს. გადახდილ შეკვეთაზე სავალდებულოა. */
+    refund?: SubOrderRefund | null;
+    /** ადმინმა დაადასტურა, რომ ნივთი ვენდორს დაუბრუნდა */
+    itemReturned?: boolean;
+  } = {}
 ): Promise<void> {
+  const { reason, refund = null, itemReturned = false } = options;
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
 
   let cancelled: {
     customerUid: string;
-    refund: number;
+    /** რამდენი დაუბრუნდა. ნული, თუ შეკვეთა გადახდილი არ იყო. */
+    refunded: number;
     /* ფოსტა და ნომერი შეკვეთიდან და არა ანგარიშიდან, სტუმრის გამო: მას
        `users/{uid}` დოკუმენტი არ აქვს. ეს ველები აქ თავიდან არ იყო და
        სტუმარი გაუქმებას საერთოდ ვერ იგებდა: არც წერილი და არც ზარი.
@@ -1179,6 +1202,25 @@ export async function cancelSubOrder(
     if (sub.status === "cancelled") {
       throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
     }
+    if (sub.returnRequested && !itemReturned) {
+      throw new CancelError(
+        "ჯერ დაადასტურეთ, რომ ნივთი ვენდორს დაუბრუნდა. თანხა მხოლოდ ამის შემდეგ ბრუნდება."
+      );
+    }
+
+    const paid = order.paymentStatus === "paid";
+    const owed = sub.itemsTotal + sub.deliveryFee;
+    if (paid && owed > 0) {
+      if (!refund) {
+        throw new CancelError("გადახდილი შეკვეთა თანხის დაბრუნების გარეშე ვერ გაუქმდება.");
+      }
+      if (Math.round(refund.amount * 100) !== Math.round(owed * 100)) {
+        throw new CancelError(
+          `დაბრუნებული თანხა (${gel(refund.amount)}) არ ემთხვევა ამ მაღაზიის წილს (${gel(owed)}).`
+        );
+      }
+    }
+
     const allSubs = (
       await tx.get(orderRef.collection(COLLECTIONS.subOrders))
     ).docs.map((d) => d.data() as SubOrder);
@@ -1190,6 +1232,8 @@ export async function cancelSubOrder(
     cancelSub(tx, subRef, now, {
       cancelRequested: false,
       ...(reason ? { cancelReason: reason } : {}),
+      ...(paid && refund ? { refund } : {}),
+      ...(sub.returnRequested ? { returnReceivedAt: now } : {}),
     });
 
     /* ბალანსი მხოლოდ მაშინ იცვლება, თუ გადახდისას გაიზარდა.
@@ -1205,7 +1249,7 @@ export async function cancelSubOrder(
        ამიტომ სხვაობა ვალად იწერება და მომდევნო გადარიცხვას გამოაკლდება
        (ვენდორის წესები, 11.6). ადრე ასეთ გაუქმებაზე კოდი უბრალოდ უარს
        ამბობდა და ადმინს „ხელით მოაგვარეთ" ეუბნებოდა. */
-    if (order.paymentStatus === "paid") {
+    if (paid) {
       tx.update(adminDb.collection(COLLECTIONS.vendors).doc(vendorId), {
         ...(sub.paidOutAt !== null
           ? { payoutDebt: FieldValue.increment(sub.vendorEarnings) }
@@ -1220,7 +1264,7 @@ export async function cancelSubOrder(
     const stillActive = allSubs.some(
       (other) => other.vendorId !== vendorId && other.status !== "cancelled"
     );
-    if (order.paymentStatus === "paid" && !stillActive) {
+    if (paid && !stillActive) {
       writePaymentStatus(
         tx,
         orderRef,
@@ -1234,7 +1278,7 @@ export async function cancelSubOrder(
 
     cancelled = {
       customerUid: order.customerUid,
-      refund: sub.itemsTotal + sub.deliveryFee,
+      refunded: paid ? owed : 0,
       email: order.customerEmail ?? "",
       phone: order.customerPhone ?? "",
     };
@@ -1244,7 +1288,7 @@ export async function cancelSubOrder(
      ტრანზაქციის გარეთ, ზუსტად იმავე მიზეზით, რაც გაგზავნაზე: ეს წაკითხვა
      შეტყობინებას ეხება და არა ფულს. */
   let shop = "";
-  if (cancelled) {
+  if (cancelled && (cancelled as { refunded: number }).refunded > 0) {
     const vendorSnap = await adminDb
       .collection(COLLECTIONS.vendors)
       .doc(vendorId)
@@ -1257,35 +1301,48 @@ export async function cancelSubOrder(
 
   /* ორივე მხარეს ეუბნება, რაც მოხდა. მყიდველისთვის ეს ფულის ამბავია, ანუ
      თანხაც წერია: „გაუქმდა" და „დაგიბრუნდებათ 105 ლარი" ერთი და იგივე
-     წინადადება არ არის.
+     წინადადება არ არის. ბარათზე თანხა მაშინვე არ ჩნდება და ესეც წერია,
+     თორემ მეორე დღეს მყიდველი ფიქრობს, რომ არაფერი დაბრუნებულა.
 
      SMS-ში კი ციფრი არ დგას და ეს განზრახაა: მყიდველი ამანათს ელოდება,
      რომელიც აღარ მოვა, და ერთადერთი, რაც წუთებში უნდა იცოდეს, არის რომ
      ფული ბრუნდება. ზუსტი თანხა ზარშიც წერია და წერილშიც, სადაც ადგილიც
      არის და კონტექსტიც.
 
+     გადაუხდელ შეკვეთაზე ფული არ მოძრაობს, ანუ არც „თანხა ბრუნდება" უნდა
+     ეწეროს და არც ფასიანი SMS უნდა წავიდეს: ორივე ტყუილი იქნებოდა.
+
      გამეორება არ ემუქრება: ტრანზაქცია უკვე გაუქმებულ ქვე-შეკვეთაზე
      შეცდომას აგდებს, ანუ მეორე დაწკაპუნება აქამდე ვერ აღწევს. */
   if (cancelled) {
-    const { customerUid, refund, email, phone } = cancelled;
+    const { customerUid, refunded, email, phone } = cancelled;
     await notify([
-      {
-        uid: customerUid,
-        email,
-        phone,
-        type: "order.cancelled",
-        title: "შეკვეთის ნაწილი გაუქმდა",
-        body: `${refund} ლარი უკან დაგიბრუნდებათ იმ ბარათზე, საიდანაც გადაიხადეთ.`,
-        href: "/orders",
-        sms: { event: "order_cancelled" as const, orderId, shop },
-      },
+      refunded > 0
+        ? {
+            uid: customerUid,
+            email,
+            phone,
+            type: "order.cancelled" as const,
+            title: "შეკვეთის ნაწილი გაუქმდა",
+            body: `${gel(refunded)} ბრუნდება იმ ბარათზე, საიდანაც გადაიხადეთ. ბარათზე თანხა ბანკის მიხედვით რამდენიმე სამუშაო დღეში გამოჩნდება.`,
+            href: "/orders",
+            sms: { event: "order_cancelled" as const, orderId, shop },
+          }
+        : {
+            uid: customerUid,
+            email,
+            type: "order.cancelled" as const,
+            title: "შეკვეთის ნაწილი გაუქმდა",
+            body: "შეკვეთა გადახდილი არ იყო, ამიტომ ბარათიდან არაფერი ჩამოგეჭრათ.",
+            href: "/orders",
+          },
       {
         uid: vendorId,
-        type: "order.cancelled",
+        type: "order.cancelled" as const,
         title: "შეკვეთა გაუქმდა",
-        body: reason
-          ? `მიზეზი: ${reason}. მარაგი დაბრუნდა, ბალანსი შესწორდა.`
-          : "მარაგი დაბრუნდა, ბალანსი შესწორდა.",
+        body: `${reason ? `მიზეზი: ${reason}. ` : ""}${
+          refunded > 0 ? "მარაგი დაბრუნდა, ბალანსი შესწორდა." : "მარაგი დაბრუნდა."
+        }`,
         href: "/vendor/orders",
       },
     ]);

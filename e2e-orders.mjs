@@ -594,6 +594,11 @@ async function scenarioCancel({ customerToken, adminToken, vendorId }) {
 
   const order = await db.collection("orders").doc(data.orderId).get();
   check("შეკვეთა `refunded` გახდა", order.data().paymentStatus, "refunded");
+  check(
+    "დაბრუნება ქვე-შეკვეთაზე ჩაიწერა",
+    (await subRef.get()).data().refund?.method,
+    "test"
+  );
 
   const repeat = await api("/api/admin/orders/cancellations", {
     token: adminToken,
@@ -1223,14 +1228,29 @@ async function scenarioReturn({ customerToken, adminToken, vendorId }) {
   // 1 × 100 პლუს მიტანა 5. ვენდორის წილი (85) აქ არასწორი ციფრია.
   check("მყიდველს დასაბრუნებელი თანხა სწორია", row?.refundAmount, 105);
 
-  const done = await api("/api/admin/orders/cancellations", {
+  /* ნივთის დადასტურების გარეშე დაბრუნება სერვერზეც უარდება, არა მხოლოდ
+     ფანჯარაში: სხვაგვარად მყიდველი თანხასაც იღებდა და ნივთსაც იტოვებდა. */
+  const unconfirmed = await api("/api/admin/orders/cancellations", {
     token: adminToken,
     method: "POST",
     body: { orderId: data.orderId, vendorId },
   });
+  check("ნივთის დადასტურების გარეშე არ გადის", unconfirmed.status, 409);
+  const untouched = (await subRef.get()).data();
+  check("უარის შემდეგ ჯერ ისევ რიგშია", untouched.returnRequested, true);
+  check("უარის შემდეგ მარაგი არ შეცვლილა", (await readProduct(productId)).stock, 2);
+
+  const done = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, itemReturned: true },
+  });
   check("ადმინმა დაბრუნება გაატარა", done.status, 200);
 
   const settled = (await subRef.get()).data();
+  check("ნივთის მიღება ჩაიწერა", typeof settled.returnReceivedAt, "number");
+  check("დაბრუნების ჩანაწერი სატესტოა", settled.refund?.method, "test");
+  check("დაბრუნებული თანხა მიტანის ჩათვლითაა", settled.refund?.amount, 105);
   check("გატარებული რიგიდან ქრება", settled.returnRequested, false);
   check("სტატუსი გაუქმებულია", settled.status, "cancelled");
   check("მარაგი დაბრუნდა", (await readProduct(productId)).stock, 3);

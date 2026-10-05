@@ -33,7 +33,7 @@ import {
   SectionHeading,
   Skeleton,
 } from "@/components/ui/Surface";
-import { Input } from "@/components/ui/Field";
+import { Checkbox, Input } from "@/components/ui/Field";
 import { formatDate, formatDateTime, gel } from "@/lib/format";
 import { FULFILLMENT_LABEL } from "@/lib/order-status";
 import { actionError, withTimeout } from "@/lib/action";
@@ -619,6 +619,10 @@ function CancellationQueue() {
      (მარაგი ბრუნდება, ბალანსი იკლებს, მყიდველს თანხა უბრუნდება), ანუ
      შემთხვევითი დაჭერა ძვირი ჯდება. */
   const [pending, setPending] = useState<CancellationRow | null>(null);
+  /* ორი კითხვა ფანჯარაში. ორივე ყოველ გახსნაზე თავიდან იწყება: წინა
+     ჩანაწერზე მონიშნული „ნივთი დაბრუნდა" სხვა ჩანაწერზე ტყუილი იქნებოდა. */
+  const [itemReturned, setItemReturned] = useState(false);
+  const [manualRefund, setManualRefund] = useState(false);
 
   /* ჩატვირთვის მდგომარეობა აქ განზრახ არ არის: ცარიელი რიგი ისედაც არაფერს
      ხატავს, ანუ სქელეტონს არაფრისგან უნდა დაეცვა თვალი. */
@@ -629,6 +633,13 @@ function CancellationQueue() {
       .then(setRows)
       .catch(() => {});
   }, [firebaseUser]);
+
+  function open(row: CancellationRow) {
+    setItemReturned(false);
+    setManualRefund(false);
+    setError("");
+    setPending(row);
+  }
 
   async function confirm(row: CancellationRow) {
     if (!firebaseUser) return;
@@ -648,12 +659,25 @@ function CancellationQueue() {
             orderId: row.orderId,
             vendorId: row.vendorId,
             reason: row.reason,
+            manualRefund,
+            itemReturned: row.kind === "return" && itemReturned,
           }),
         })
       );
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         setError(data.error ?? "ოპერაცია ვერ შესრულდა");
+        /* ბანკს დაბრუნება შეიძლება უკვე გაეგზავნა: ჩანაწერმა ეს უნდა
+           იცოდეს, რომ ფანჯარამ „ხელით"-ის წინ გააფრთხილოს. */
+        if (response.status === 502 && row.paymentStatus === "paid" && row.bankPaid && !manualRefund) {
+          setRows((previous) =>
+            previous.map((item) =>
+              item.orderId === row.orderId && item.vendorId === row.vendorId
+                ? { ...item, refundStarted: true }
+                : item
+            )
+          );
+        }
         return;
       }
       setRows((previous) =>
@@ -672,11 +696,30 @@ function CancellationQueue() {
 
   if (rows.length === 0) return null;
 
+  /* ფანჯრის ტექსტი იმაზეა დამოკიდებული, საიდან ბრუნდება ფული. ყოველი
+     ვარიანტი ზუსტად ამბობს, რა მოხდება დაჭერისას, რადგან ბანკში დაწყებული
+     დაბრუნება უკან აღარ ბრუნდება. */
+  const pendingPaid = pending?.paymentStatus === "paid";
+  const auto = pendingPaid && pending?.bankPaid && !manualRefund;
+  const description = pending
+    ? [
+        `#${pending.orderId.slice(0, 8)}, ${pending.vendorName}.`,
+        !pendingPaid
+          ? "შეკვეთა გადახდილი არ არის, ანუ თანხა არსად მოძრაობს. მარაგი დაბრუნდება."
+          : auto
+            ? `მყიდველს ბანკიდან ავტომატურად დაუბრუნდება ${gel(pending.refundAmount)}, ვენდორის ბალანსს დააკლდება ${gel(pending.vendorEarnings)}, მარაგი დაბრუნდება.`
+            : manualRefund
+              ? `ბანკს არაფერი გაეგზავნება: ჩაიწერება, რომ ${gel(pending.refundAmount)} manager.bog.ge-ზე ხელით დააბრუნეთ. ვენდორის ბალანსს დააკლდება ${gel(pending.vendorEarnings)}, მარაგი დაბრუნდება.`
+              : `ეს გადახდა ბანკთან კავშირის გარეშე მოხდა, ამიტომ ${gel(pending.refundAmount)} ავტომატურად ვერ დაბრუნდება. ნამდვილი გადახდა თუ იყო, დააბრუნეთ manager.bog.ge-ზე და მონიშნეთ ქვემოთ.`,
+        "ეს ნაბიჯი უკან აღარ იხსნება.",
+      ].join(" ")
+    : undefined;
+
   return (
     <section className="mb-8 flex flex-col gap-4">
       <SectionHeading title="გაუქმება და დაბრუნება" />
 
-      {error && <Notice>{error}</Notice>}
+      {error && !pending && <Notice>{error}</Notice>}
 
       <ul className="flex flex-col gap-3">
         {rows.map((row) => {
@@ -707,6 +750,9 @@ function CancellationQueue() {
                   <Badge tone={paid ? "success" : "pending"}>
                     {paymentMeta[row.paymentStatus].label}
                   </Badge>
+                  {row.refundStarted && (
+                    <Badge tone="pending">ბანკს უკვე გაეგზავნა</Badge>
+                  )}
                 </div>
               </div>
 
@@ -728,19 +774,24 @@ function CancellationQueue() {
               <p className="text-sm leading-relaxed text-gray-600">
                 {paid ? (
                   <>
-                    დადასტურებისას მარაგი დაბრუნდება და ვენდორის ბალანსს
-                    <span className="tnum font-semibold text-gray-900">
-                      {" "}
-                      {gel(row.vendorEarnings)}{" "}
-                    </span>
-                    დააკლდება. მყიდველს ბანკიდან ხელით უნდა დაუბრუნდეს
+                    {row.bankPaid
+                      ? "დადასტურებისას მყიდველს ბანკიდან ავტომატურად დაუბრუნდება"
+                      : "მყიდველს უნდა დაუბრუნდეს"}
                     <span className="tnum font-semibold text-gray-900">
                       {" "}
                       {gel(row.refundAmount)}
                     </span>
-                    , მიტანის ტარიფის ჩათვლით.
+                    , მიტანის ტარიფის ჩათვლით. მარაგი დაბრუნდება და ვენდორის
+                    ბალანსს
+                    <span className="tnum font-semibold text-gray-900">
+                      {" "}
+                      {gel(row.vendorEarnings)}{" "}
+                    </span>
+                    დააკლდება.
+                    {!row.bankPaid &&
+                      " ეს გადახდა ბანკთან კავშირის გარეშე მოხდა, ამიტომ თანხა ავტომატურად ვერ დაბრუნდება."}
                     {isReturn &&
-                      " ჯერ დარწმუნდით, რომ ნივთი ვენდორთან დაბრუნდა."}
+                      " თანხა მხოლოდ მაშინ ბრუნდება, როცა ნივთი ვენდორს დაუბრუნდება."}
                   </>
                 ) : (
                   "შეკვეთა გადახდილი არ არის, ამიტომ მხოლოდ მარაგი დაბრუნდება."
@@ -752,7 +803,7 @@ function CancellationQueue() {
                   variant="danger"
                   size="sm"
                   disabled={busyKey === key}
-                  onClick={() => setPending(row)}
+                  onClick={() => open(row)}
                 >
                   {busyKey === key
                     ? "მუშავდება"
@@ -778,7 +829,11 @@ function CancellationQueue() {
           ვენდორის ბალანსს აკლებდა და მყიდველთან თანხის დაბრუნებას
           იწყებდა, ყოველგვარი კითხვის გარეშე. ამ პანელში ეს ერთადერთი
           ნაბიჯია, რომელიც უკან აღარ იხსნება, ანუ სწორედ მას სჭირდება
-          შეჩერება ყველაზე მეტად. */}
+          შეჩერება ყველაზე მეტად.
+
+          ორივე კითხვა სერვერზეც მოწმდება: დაბრუნება ნივთის დადასტურების
+          გარეშე იქაც უარდება. ფანჯარა მხოლოდ იმისთვისაა, რომ ადმინმა
+          უარამდე იცოდეს, რას ადასტურებს. */}
       <ConfirmDialog
         open={pending !== null}
         title={
@@ -786,32 +841,63 @@ function CancellationQueue() {
             ? "დაბრუნების გატარება"
             : "გაუქმების დადასტურება"
         }
-        description={
-          pending
-            ? [
-                `#${pending.orderId.slice(0, 8)}, ${pending.vendorName}.`,
-                "მარაგი დაბრუნდება.",
-                pending.paymentStatus === "paid"
-                  ? `ვენდორის ბალანსს დააკლდება ${gel(pending.vendorEarnings)}, მყიდველს კი ბანკიდან ხელით უნდა დაუბრუნდეს ${gel(pending.refundAmount)}.`
-                  : "შეკვეთა გადახდილი არ არის, ანუ თანხა არსად მოძრაობს.",
-                "ეს ნაბიჯი უკან აღარ იხსნება.",
-              ].join(" ")
-            : undefined
+        description={description}
+        confirmLabel={
+          pending?.kind === "return"
+            ? "ნივთი მივიღეთ, დავაბრუნოთ თანხა"
+            : auto
+              ? "დადასტურება და თანხის დაბრუნება"
+              : "დადასტურება"
         }
-        confirmLabel={pending?.kind === "return" ? "გატარება" : "დადასტურება"}
         cancelLabel="დახურვა"
         tone="danger"
         busy={
           pending !== null &&
           busyKey === `${pending.orderId}:${pending.vendorId}`
         }
+        confirmDisabled={pending?.kind === "return" && !itemReturned}
         error={pending && error ? error : undefined}
         onConfirm={() => pending && confirm(pending)}
         onCancel={() => {
           setPending(null);
           setError("");
         }}
-      />
+      >
+        {pending && (
+          <div className="flex flex-col gap-3">
+            {pending.kind === "return" && (
+              <Checkbox
+                checked={itemReturned}
+                onChange={(event) => setItemReturned(event.target.checked)}
+              >
+                ნივთი ვენდორს დაუბრუნდა და ის მიღებას ადასტურებს.
+              </Checkbox>
+            )}
+
+            {pendingPaid && pending.refundStarted && (
+              <Notice tone="pending">
+                ბანკს ეს დაბრუნება უკვე გაეგზავნა, ჩაწერა კი ვერ მოხერხდა.
+                ხელახლა დადასტურება უსაფრთხოა: თანხა მეორედ არ დაბრუნდება.
+                ხელით ნუ დააბრუნებთ, სანამ manager.bog.ge-ზე არ შეამოწმებთ.
+              </Notice>
+            )}
+
+            {pendingPaid && (
+              <Checkbox
+                checked={manualRefund}
+                onChange={(event) => setManualRefund(event.target.checked)}
+              >
+                თანხა უკვე დავაბრუნე ხელით manager.bog.ge-ზე.
+                <span className="block text-gray-500">
+                  {pending.bankPaid
+                    ? "მონიშნეთ მხოლოდ მაშინ, თუ ავტომატური დაბრუნება ვერ მოხერხდა. მონიშვნისას ბანკს არაფერი გაეგზავნება."
+                    : "ბანკი ამ გადახდას ვერ ხედავს, ამიტომ თანხა მხოლოდ იქ ბრუნდება."}
+                </span>
+              </Checkbox>
+            )}
+          </div>
+        )}
+      </ConfirmDialog>
     </section>
   );
 }

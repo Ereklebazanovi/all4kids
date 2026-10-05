@@ -6,7 +6,9 @@ import {
   amountMatches,
   buildOrderRequest,
   outcomeOf,
+  planRefund,
   publicOrigin,
+  refundIdempotencyKey,
 } from "@/lib/bog-wire.mjs";
 import { applyPaymentResult } from "@/lib/server/orders";
 import { SITE_URL } from "@/lib/site";
@@ -225,7 +227,16 @@ export async function settle(details: BogOrderDetails): Promise<Order["paymentSt
     return order.paymentStatus;
   }
 
-  const outcome = outcomeOf(details.order_status?.key);
+  /* დაბრუნების სტატუსი ჩვენს შეკვეთას არ ცვლის: ის ადმინის ღილაკმა უკვე
+     გაატარა (`cancelWithRefund`). ბანკის საბოლოო პასუხი კი სწორედ აქ
+     მოდის, და ლოგში სახელით უნდა მოიძებნოს, თუ მყიდველი იტყვის, რომ ფული
+     არ მიუღია. */
+  const key = details.order_status?.key ?? "";
+  if (key.startsWith("refund")) {
+    console.log("BOG_REFUND_STATUS", orderId, details.order_id, key);
+  }
+
+  const outcome = outcomeOf(key);
   if (!outcome) return order.paymentStatus;
 
   if (outcome === "paid" && !amountMatches(details.purchase_units?.request_amount, order.totalAmount)) {
@@ -250,4 +261,66 @@ export async function settle(details: BogOrderDetails): Promise<Order["paymentSt
   await applyPaymentResult(orderId, outcome === "paid", details.order_id);
   const fresh = await orderRef.get();
   return (fresh.data() as Order).paymentStatus;
+}
+
+/**
+ * მყიდველისთვის თანხის დაბრუნება ბანკში, ერთი მაღაზიის წილით.
+ *
+ * ჯერ ამონაწერი იკითხება და `planRefund` წყვეტს, შეიძლება თუ არა: ბანკში
+ * დაწყებული დაბრუნება უკან აღარ ბრუნდება, ანუ ყველა შემოწმება მანამდე
+ * უნდა მოხდეს. გასაღები შეკვეთიდან და მაღაზიიდან გამოიყვანება
+ * (`refundIdempotencyKey`), ამიტომ განმეორებითი გამოძახება ფულს მეორედ
+ * არ აბრუნებს: ბანკი იმავე პასუხს იმეორებს.
+ *
+ * ბანკი დაბრუნებას მაშინვე იღებს და მერე ატარებს (`request_received`).
+ * საბოლოო სტატუსი callback-ით მოდის და `settle()` მას ლოგში წერს.
+ *
+ * აბრუნებს ბანკის `action_id`-ს, ჩვენს ჩანაწერში შესანახად.
+ */
+export async function refundBogPayment(input: {
+  bogOrderId: string;
+  orderId: string;
+  vendorId: string;
+  amount: number;
+  orderTotal: number;
+  retry: boolean;
+}): Promise<{ actionId: string | null }> {
+  const receipt = (await fetchBogOrder(input.bogOrderId)) as BogOrderDetails & {
+    purchase_units?: { transfer_amount?: unknown; refund_amount?: unknown };
+    payment_detail?: { transfer_method?: { key?: string } };
+  };
+
+  const plan = planRefund({
+    orderId: input.orderId,
+    amount: input.amount,
+    orderTotal: input.orderTotal,
+    retry: input.retry,
+    receipt,
+  });
+  if (!plan.ok) throw new BogError(plan.reason);
+
+  const response = await bogFetch(
+    `/payment/refund/${encodeURIComponent(input.bogOrderId)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": refundIdempotencyKey(input.orderId, input.vendorId),
+      },
+      body: JSON.stringify(plan.body),
+    }
+  );
+  const data = (await response.json().catch(() => ({}))) as {
+    key?: string;
+    action_id?: string;
+    message?: string;
+  };
+  if (!response.ok) {
+    console.error("BOG_REFUND_FAILED", input.orderId, input.vendorId, response.status, data);
+    throw new BogError(
+      `ბანკმა დაბრუნება არ მიიღო (HTTP ${response.status}${data.message ? `: ${data.message}` : ""}). შეამოწმეთ manager.bog.ge-ზე: თუ თანხა იქ ხელით დააბრუნეთ, აქ მონიშნეთ „ხელით დავაბრუნე“.`
+    );
+  }
+  console.log("BOG_REFUND_SENT", input.orderId, input.vendorId, plan.body, data.key, data.action_id);
+  return { actionId: data.action_id ?? null };
 }

@@ -3,7 +3,9 @@ import { getUidFromRequest } from "@/lib/server/auth";
 import { isSuperAdmin } from "@/lib/server/roles";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import { CancelError, cancelSubOrder } from "@/lib/server/orders";
+import { CancelError } from "@/lib/server/orders";
+import { BogError } from "@/lib/server/bog";
+import { cancelWithRefund } from "@/lib/server/refunds";
 import type { Order, OrderItem, SubOrder, Vendor } from "@/types";
 
 /** ერთდროულად რამდენ მოთხოვნას ვაჩვენებთ. რიგი გრძელი არ უნდა იყოს. */
@@ -32,13 +34,24 @@ export interface CancellationRow {
    *
    * `vendorEarnings` ვენდორის წილია და აქ არასწორი ციფრია: მყიდველმა
    * გადაიხადა პროდუქტების ჯამი პლუს ამ ვენდორის მიტანა, საკომისიოს
-   * ჩამოჭრამდე. ადმინი ბანკში სწორედ ამ თანხას უშვებს ხელით, ანუ ეს ის
-   * რიცხვია, რომელიც ეკრანზე უნდა ეწეროს.
+   * ჩამოჭრამდე. ბანკი სწორედ ამ თანხას აბრუნებს, ანუ ეს ის რიცხვია,
+   * რომელიც ეკრანზე უნდა ეწეროს.
    *
    * მიტანის ტარიფი შიგნითაა, რადგან ეს სრული დაბრუნებაა: პირობების 10.7
    * ტარიფს სწორედ მაშინ აბრუნებს, როცა ვენდორის შეკვეთა მთლიანად ბრუნდება.
    */
   refundAmount: number;
+  /**
+   * გადახდა ბანკით მოხდა (`bogOrderId`), ანუ თანხა ავტომატურად შეიძლება
+   * დაბრუნდეს. სატესტო და ბანკამდელ შეკვეთებზე ეს `false`-ია.
+   */
+  bankPaid: boolean;
+  /**
+   * ბანკს ეს დაბრუნება უკვე გაეგზავნა, ჩაწერა კი ვერ მოხერხდა. ადმინმა
+   * ეს უნდა იცოდეს, სანამ „ხელით დავაბრუნე“-ს აირჩევს: შეიძლება თანხა
+   * უკვე წასული იყოს და ხელით მეორედ დაბრუნდეს.
+   */
+  refundStarted: boolean;
 }
 
 /**
@@ -157,6 +170,8 @@ export async function GET(request: Request) {
             sub.createdAt,
           kind,
           refundAmount: sub.itemsTotal + sub.deliveryFee,
+          bankPaid: Boolean(order.bogOrderId),
+          refundStarted: Boolean(sub.refundStartedAt),
         };
       })
       .filter((row): row is CancellationRow => row !== null)
@@ -169,19 +184,28 @@ export async function GET(request: Request) {
   }
 }
 
-/** გაუქმების გატარება: მარაგი უკან, ბალანსი უკან, სტატუსი გაუქმებული */
+/**
+ * გაუქმების გატარება: ფული ბანკში უკან, მარაგი უკან, ბალანსი უკან,
+ * სტატუსი გაუქმებული (`cancelWithRefund`).
+ *
+ * `manualRefund` ნიშნავს, რომ ადმინმა თანხა manager.bog.ge-ზე თავად
+ * დააბრუნა. `itemReturned` დაბრუნებაზე სავალდებულოა და ამას სერვერი
+ * ამოწმებს, არა მხოლოდ ფანჯარა.
+ */
 export async function POST(request: Request) {
   const uid = await getUidFromRequest(request);
   if (!uid || !(await isSuperAdmin(uid))) {
     return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
   }
 
-  const { orderId, vendorId, reason } = (await request
+  const { orderId, vendorId, reason, manualRefund, itemReturned } = (await request
     .json()
     .catch(() => ({}))) as {
     orderId?: string;
     vendorId?: string;
     reason?: string;
+    manualRefund?: boolean;
+    itemReturned?: boolean;
   };
 
   if (!orderId || !vendorId) {
@@ -192,13 +216,23 @@ export async function POST(request: Request) {
   }
 
   try {
-    await cancelSubOrder(orderId, vendorId, reason?.trim() || undefined);
-    return NextResponse.json({ ok: true });
+    const refund = await cancelWithRefund({
+      orderId,
+      vendorId,
+      reason: reason?.trim() || undefined,
+      manualRefund: manualRefund === true,
+      itemReturned: itemReturned === true,
+    });
+    return NextResponse.json({ ok: true, refund });
   } catch (error) {
     if (error instanceof CancelError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
-    console.error("cancelSubOrder failed", error);
+    // ბანკის უარი: ჩანაწერი რიგში რჩება, შეტყობინება კი შემდეგ ნაბიჯს ამბობს
+    if (error instanceof BogError) {
+      return NextResponse.json({ error: error.message }, { status: 502 });
+    }
+    console.error("cancelWithRefund failed", error);
     return NextResponse.json({ error: "ოპერაცია ვერ შესრულდა" }, { status: 500 });
   }
 }

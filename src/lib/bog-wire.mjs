@@ -13,7 +13,7 @@
    არა იმას, რაც ცოცხლად მუშაობს.
    ========================================================================== */
 
-import { createVerify } from "node:crypto";
+import { createHash, createVerify } from "node:crypto";
 
 /**
  * ბანკის საჯარო გასაღები, callback-ის ხელმოწერისთვის.
@@ -225,4 +225,118 @@ export function publicOrigin(requestOrigin, siteUrl) {
     // ქვემოთ საიტის მისამართზე გადავდივართ
   }
   return new URL(siteUrl).origin;
+}
+
+/* ---------- თანხის დაბრუნება ---------- */
+
+/**
+ * დაბრუნების `Idempotency-Key`, ერთი და იგივე ყოველ ცდაზე.
+ *
+ * ბანკი ერთსა და იმავე გასაღებზე იმავე პასუხს აბრუნებს და მეორედ აღარ
+ * აბრუნებს ფულს. სწორედ ამიტომ გასაღები შემთხვევითი არ არის: ის
+ * შეკვეთიდან და მაღაზიიდან გამოიყვანება. ბანკმა თანხა დააბრუნა, ჩვენი
+ * ჩაწერა კი ჩავარდა (ქსელი, ტაიმაუტი)? ადმინი ღილაკს ხელახლა აჭერს,
+ * გასაღები იგივეა და ბანკი მეორედ არაფერს აბრუნებს. ორი ადმინი ერთდროულად
+ * დააჭერს? იგივე. შემთხვევითი გასაღები ორივე შემთხვევაში ორმაგ დაბრუნებას
+ * ნიშნავდა, ანუ მაღაზიის წილს ორჯერ.
+ *
+ * ბანკი UUID v4-ის ფორმას ითხოვს, ამიტომ sha256-ის პირველი 16 ბაიტი ამ
+ * ფორმაში იწყობა (ვერსიის და ვარიანტის ბიტები).
+ *
+ * @param {string} orderId
+ * @param {string} vendorId
+ */
+export function refundIdempotencyKey(orderId, vendorId) {
+  const bytes = createHash("sha256")
+    .update(`all4kids:refund:${orderId}:${vendorId}`)
+    .digest()
+    .subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** გადახდის მეთოდები, რომლებზეც ბანკი ნაწილობრივ დაბრუნებას აკეთებს */
+export const PARTIAL_REFUND_METHODS = ["card", "google_pay", "apple_pay"];
+
+/**
+ * რა უნდა გაეგზავნოს ბანკს დასაბრუნებლად, ან რატომ არ შეიძლება.
+ *
+ * ბანკის ამონაწერი (`/receipt`) ჯერ იკითხება და მხოლოდ მერე იგზავნება
+ * დაბრუნება, რადგან დაწყებული დაბრუნება უკან აღარ ბრუნდება (ბანკის
+ * დოკუმენტაცია). ყოველი უარი ქართულად წერია, რადგან ადმინს პირდაპირ
+ * ეჩვენება და შემდეგ ნაბიჯს ეუბნება.
+ *
+ * **სრული თუ ნაწილობრივი, შეკვეთის ჯამით წყდება და არა ამონაწერით.**
+ * სხეული ყოველ ცდაზე ერთნაირი უნდა იყოს, თორემ იმავე გასაღებზე სხვა
+ * მოთხოვნა წავა. ამონაწერი კი პირველი დაბრუნების შემდეგ იცვლება. სრულ
+ * დაბრუნებაზე `amount` საერთოდ არ იგზავნება: ასე ბანკი მას ყველა
+ * მეთოდზე იღებს, BOG-ით ავტორიზაციის ჩათვლით.
+ *
+ * **განმეორებით ცდაზე** (`retry`: ბანკს ეს დაბრუნება უკვე გაეგზავნა)
+ * ნაშთი და სტატუსი აღარ მოწმდება: ბანკი პირველმა მოთხოვნამ უკვე შეცვალა
+ * და შემოწმება ზუსტად იმ შემთხვევაში ჩავარდებოდა, რომელსაც გასაღები
+ * ისედაც იცავს.
+ *
+ * @param {{
+ *   orderId: string,
+ *   amount: number,
+ *   orderTotal: number,
+ *   retry: boolean,
+ *   receipt: {
+ *     external_order_id?: string,
+ *     order_status?: { key?: string },
+ *     purchase_units?: { transfer_amount?: unknown, refund_amount?: unknown },
+ *     payment_detail?: { transfer_method?: { key?: string } },
+ *   },
+ * }} input
+ * @returns {{ ok: true, full: boolean, body: { amount?: number } } | { ok: false, reason: string }}
+ */
+export function planRefund({ orderId, amount, orderTotal, retry, receipt }) {
+  if (receipt?.external_order_id !== orderId) {
+    return { ok: false, reason: "ბანკის ჩანაწერი სხვა შეკვეთას ეკუთვნის. თანხა ხელით შეამოწმეთ manager.bog.ge-ზე." };
+  }
+
+  const wanted = toTetri(amount);
+  if (!Number.isFinite(wanted) || wanted <= 0) {
+    return { ok: false, reason: "დასაბრუნებელი თანხა ნულია." };
+  }
+  const full = wanted === toTetri(orderTotal);
+
+  const method = receipt.payment_detail?.transfer_method?.key ?? "";
+  if (!full && !PARTIAL_REFUND_METHODS.includes(method)) {
+    return {
+      ok: false,
+      reason: `ეს შეკვეთა გადახდილია მეთოდით „${method || "უცნობი"}“, და მასზე ბანკი ნაწილობრივ დაბრუნებას არ აკეთებს. დააბრუნეთ ${fromTetri(wanted)} ლარი manager.bog.ge-ზე და აქ მონიშნეთ „ხელით დავაბრუნე“.`,
+    };
+  }
+
+  if (!retry) {
+    const status = receipt.order_status?.key ?? "";
+    if (status === "refunded") {
+      return {
+        ok: false,
+        reason: "ბანკში ეს გადახდა უკვე სრულად დაბრუნებულია. თუ ეს ხელით გააკეთეთ, აქ მონიშნეთ „ხელით დავაბრუნე“.",
+      };
+    }
+    if (!["completed", "refunded_partially", "refund_requested"].includes(status)) {
+      return { ok: false, reason: `ბანკში გადახდა დასრულებული არ არის (სტატუსი: ${status || "უცნობი"}).` };
+    }
+
+    const transferred = toTetri(receipt.purchase_units?.transfer_amount);
+    const refunded = toTetri(receipt.purchase_units?.refund_amount ?? 0);
+    if (!Number.isFinite(transferred) || !Number.isFinite(refunded)) {
+      return { ok: false, reason: "ბანკმა გადახდილი თანხა არ დააბრუნა. თანხა ხელით შეამოწმეთ manager.bog.ge-ზე." };
+    }
+    const left = transferred - refunded;
+    if (wanted > left) {
+      return {
+        ok: false,
+        reason: `დასაბრუნებელია ${fromTetri(wanted)} ლარი, ბანკში კი ამ გადახდიდან ${fromTetri(left)} ლარიღა დარჩა. შეამოწმეთ manager.bog.ge-ზე, ხომ არ დაბრუნდა ხელით.`,
+      };
+    }
+  }
+
+  return { ok: true, full, body: full ? {} : { amount: fromTetri(wanted) } };
 }

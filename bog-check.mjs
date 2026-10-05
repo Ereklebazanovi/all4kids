@@ -28,7 +28,9 @@ import {
   amountMatches,
   buildOrderRequest,
   outcomeOf,
+  planRefund,
   publicOrigin,
+  refundIdempotencyKey,
   verifyCallback,
 } from "./src/lib/bog-wire.mjs";
 
@@ -292,6 +294,102 @@ console.log("\ncallback-ის მისამართი");
   check("ბოლო დახრილი არ რჩება", publicOrigin("http://127.0.0.1", "https://all4kids.ge/") === site);
 }
 
+/* ---------- თანხის დაბრუნება ---------- */
+
+console.log("\nდაბრუნების გასაღები");
+{
+  const a = refundIdempotencyKey("order-1", "vendor-1");
+  check("UUID v4-ის ფორმაა", /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(a), a);
+  /* მთელი მექანიზმი ამაზე დგას: განმეორებით დაჭერა იმავე გასაღებს უნდა
+     აგზავნიდეს, თორემ ბანკი მეორედ დააბრუნებს. */
+  check("იგივე შეკვეთა და მაღაზია, იგივე გასაღები", refundIdempotencyKey("order-1", "vendor-1") === a);
+  check("სხვა მაღაზია, სხვა გასაღები", refundIdempotencyKey("order-1", "vendor-2") !== a);
+  check("სხვა შეკვეთა, სხვა გასაღები", refundIdempotencyKey("order-2", "vendor-1") !== a);
+  check(
+    "ველების გადაბმა ერთმანეთში არ ირევა",
+    refundIdempotencyKey("ab", "c") !== refundIdempotencyKey("a", "bc")
+  );
+}
+
+console.log("\nდაბრუნების გეგმა");
+{
+  const receipt = (over = {}) => ({
+    external_order_id: "order-1",
+    order_status: { key: "completed" },
+    purchase_units: { transfer_amount: "100.50", refund_amount: "0" },
+    payment_detail: { transfer_method: { key: "card" } },
+    ...over,
+  });
+  const plan = (over = {}) =>
+    planRefund({ orderId: "order-1", amount: 40.25, orderTotal: 100.5, retry: false, receipt: receipt(), ...over });
+
+  const partial = plan();
+  check("ნაწილობრივი ბარათზე გადის", partial.ok && !partial.full);
+  check("ნაწილობრივზე თანხა იგზავნება", partial.ok && partial.body.amount === 40.25, JSON.stringify(partial));
+
+  const full = plan({ amount: 100.5 });
+  /* სრულზე `amount` არ იგზავნება: ასე ბანკი მას ყველა მეთოდზე იღებს. */
+  check("სრულზე `amount` არ იგზავნება", full.ok && full.full && !("amount" in full.body), JSON.stringify(full));
+  check(
+    "სრული BOG-ის ავტორიზაციითაც გადის",
+    plan({ amount: 100.5, receipt: receipt({ payment_detail: { transfer_method: { key: "bog_p2p" } } }) }).ok
+  );
+  check(
+    "ნაწილობრივი BOG-ის ავტორიზაციით უარდება",
+    !plan({ receipt: receipt({ payment_detail: { transfer_method: { key: "bog_p2p" } } }) }).ok
+  );
+  check("ნაწილობრივი უცნობი მეთოდით უარდება", !plan({ receipt: receipt({ payment_detail: undefined }) }).ok);
+  check("Apple Pay-ზე ნაწილობრივი გადის", plan({ receipt: receipt({ payment_detail: { transfer_method: { key: "apple_pay" } } }) }).ok);
+
+  check("სხვა შეკვეთის ამონაწერი უარდება", !plan({ receipt: receipt({ external_order_id: "order-2" }) }).ok);
+  check("ნულოვანი თანხა უარდება", !plan({ amount: 0 }).ok);
+  check("დაუსრულებელი გადახდა უარდება", !plan({ receipt: receipt({ order_status: { key: "created" } }) }).ok);
+  check("უკვე სრულად დაბრუნებული უარდება", !plan({ receipt: receipt({ order_status: { key: "refunded" } }) }).ok);
+  check(
+    "ნაწილობრივ დაბრუნებულზე დანარჩენი გადის",
+    plan({
+      receipt: receipt({
+        order_status: { key: "refunded_partially" },
+        purchase_units: { transfer_amount: "100.50", refund_amount: "60.25" },
+      }),
+    }).ok
+  );
+  /* ორი მაღაზიის შეკვეთა: ერთი ხელით უკვე დაბრუნდა, მეორე მეტს ითხოვს,
+     ვიდრე ბანკში დარჩა. ესაა ორმაგი დაბრუნების ნიშანი და უნდა გაჩერდეს. */
+  check(
+    "ნაშთზე მეტი უარდება",
+    !plan({
+      receipt: receipt({
+        order_status: { key: "refunded_partially" },
+        purchase_units: { transfer_amount: "100.50", refund_amount: "60.26" },
+      }),
+    }).ok
+  );
+  check(
+    "უცნობი გადახდილი თანხა უარდება",
+    !plan({ receipt: receipt({ purchase_units: { refund_amount: "0" } }) }).ok
+  );
+
+  /* განმეორებით ცდაზე ბანკი უკვე შეიცვალა: სტატუსი და ნაშთი აღარ მოწმდება,
+     სხეული კი პირველი ცდისას იგივე უნდა იყოს. */
+  const after = receipt({
+    order_status: { key: "refunded" },
+    purchase_units: { transfer_amount: "100.50", refund_amount: "100.50" },
+  });
+  const again = plan({ amount: 100.5, retry: true, receipt: after });
+  check("განმეორებით ცდაზე დაბრუნებული სტატუსი არ აჩერებს", again.ok);
+  check(
+    "განმეორებით ცდაზე სხეული იგივეა",
+    again.ok && full.ok && JSON.stringify(again.body) === JSON.stringify(full.body)
+  );
+  check(
+    "განმეორებით ცდაზეც სხვა შეკვეთა უარდება",
+    !plan({ retry: true, receipt: receipt({ external_order_id: "order-2" }) }).ok
+  );
+  const reason = plan({ receipt: receipt({ order_status: { key: "refunded" } }) });
+  check("უარის მიზეზი ქართულია და შემდეგ ნაბიჯს ამბობს", !reason.ok && reason.reason.includes("ხელით დავაბრუნე"));
+}
+
 /* ---------- ნამდვილი ბანკი ---------- */
 
 if (process.argv.includes("live")) {
@@ -369,6 +467,43 @@ if (process.argv.includes("live")) {
             String(receiptData?.purchase_units?.request_amount)
           );
           check("გადახდის გამოუყენებელი შეკვეთა ჩვენს ბაზაზე არ მოქმედებს", outcomeOf(key) === null);
+
+          /* ჩვენი გეგმა გადაუხდელ შეკვეთაზე ბანკამდე უნდა გაჩერდეს. */
+          const plan = planRefund({
+            orderId: `bog-check-${stamp}`,
+            amount: 1,
+            orderTotal: 1,
+            retry: false,
+            receipt: receiptData,
+          });
+          check("გადაუხდელზე დაბრუნება ბანკამდე ჩერდება", !plan.ok, plan.ok ? "" : plan.reason);
+
+          /* ბანკის დაბრუნების მისამართი, ფულის გარეშე: გადაუხდელ შეკვეთაზე
+             დასაბრუნებელი არაფერია, ანუ ბანკმა უარი უნდა თქვას. ეს ამტკიცებს,
+             რომ მისამართი და ავტორიზაცია სწორია (404 ან 401 სხვა ამბავს
+             იტყოდა), და რომ უარს ვკითხულობთ. ნამდვილ დაბრუნებას მხოლოდ
+             ნამდვილი გადახდა ამოწმებს. */
+          const refund = await fetch(
+            `https://api.bog.ge/payments/v1/payment/refund/${encodeURIComponent(orderData.id)}`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Idempotency-Key": refundIdempotencyKey(`bog-check-${stamp}`, "bog-check"),
+                Authorization: `Bearer ${tokenData.access_token}`,
+              },
+              body: JSON.stringify({}),
+              signal: AbortSignal.timeout(15000),
+            }
+          );
+          const refundData = await refund.json().catch(() => ({}));
+          console.log(`       დაბრუნების პასუხი: HTTP ${refund.status} ${JSON.stringify(refundData).slice(0, 300)}`);
+          check("გადაუხდელის დაბრუნებაზე ბანკმა უარი თქვა", !refund.ok);
+          check(
+            "მისამართი და ავტორიზაცია სწორია (არც 401, არც 404)",
+            refund.status !== 401 && refund.status !== 404,
+            `HTTP ${refund.status}`
+          );
         }
       }
     } catch (error) {

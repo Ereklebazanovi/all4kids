@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "./Button";
 import { Field, Textarea } from "./Field";
 import { Notice } from "./Surface";
@@ -54,6 +54,13 @@ export interface ConfirmDialogProps {
    * ტოვებდა და ღილაკს უბრუნებდა, მიზეზს კი არავინ ხედავდა.
    */
   error?: string;
+  /**
+   * დამატებითი შიგთავსი ახსნის ქვეშ: მაგალითად, ჩექბოქსი, რომლის გარეშეც
+   * დადასტურება არ უნდა მოხდეს. მისი მდგომარეობა მშობელს ეკუთვნის.
+   */
+  children?: ReactNode;
+  /** დადასტურების ღილაკი გამორთულია, სანამ მშობლის პირობა არ შესრულდება */
+  confirmDisabled?: boolean;
   onConfirm: (value: string) => void;
   onCancel: () => void;
 }
@@ -68,6 +75,8 @@ export default function ConfirmDialog({
   tone = "primary",
   busy = false,
   error,
+  children,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -88,6 +97,7 @@ export default function ConfirmDialog({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (confirmDisabled) return;
     if (prompt?.required && !value.trim()) return;
     onConfirm(value.trim());
   }
@@ -128,6 +138,8 @@ export default function ConfirmDialog({
           </Field>
         )}
 
+        {children}
+
         {error && <Notice>{error}</Notice>}
 
         <div className="flex flex-wrap justify-end gap-2">
@@ -142,7 +154,7 @@ export default function ConfirmDialog({
           <Button
             type="submit"
             variant={tone === "danger" ? "danger" : "primary"}
-            disabled={busy || (prompt?.required && !value.trim())}
+            disabled={busy || confirmDisabled || (prompt?.required && !value.trim())}
           >
             {busy ? "მუშავდება" : confirmLabel}
           </Button>

@@ -84,7 +84,8 @@ export default function CheckoutPage() {
       setError(PHONE_ERROR);
       return;
     }
-    if (!isValidEmail(email)) {
+    // ელფოსტა არჩევითია, მაგრამ ჩაწერილი სწორი უნდა იყოს
+    if (email.trim() && !isValidEmail(email)) {
       setError(EMAIL_ERROR);
       return;
     }
@@ -250,15 +251,16 @@ export default function CheckoutPage() {
             <PhoneInput value={phone} onChange={setPhone} required />
           </Field>
 
+          {/* არჩევითია: ბევრ მშობელს ფოსტა ან არ აქვს, ან წლობით არ გაუხსნია.
+              ქვითარი და შეკვეთის ბმული SMS-ით ისედაც მიდის, ტელეფონი კი
+              სავალდებულოა, რადგან კურიერს სჭირდება. */}
           <Field
             label="ელფოსტა"
-            required
-            hint="შეკვეთის დადასტურებას აქ მიიღებთ"
+            hint="არასავალდებულო. შეკვეთის ბმულს SMS-ით მიიღებთ, ქვითარი კი აქაც მოვა."
             error={email.length > 0 && !isValidEmail(email) ? EMAIL_ERROR : undefined}
           >
             <Input
               type="email"
-              required
               autoComplete="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}

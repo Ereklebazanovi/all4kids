@@ -44,7 +44,9 @@ export async function POST(request: Request) {
   if (!isValidPhone(rawPhone)) {
     return NextResponse.json({ error: PHONE_ERROR }, { status: 400 });
   }
-  if (!isValidEmail(email)) {
+  /* ელფოსტა არჩევითია: ქვითარი და შეკვეთის ბმული SMS-ით მიდის. ჩაწერილი
+     კი სწორი უნდა იყოს, თორემ ქვითარი არარსებულ მისამართზე წავა. */
+  if (email && !isValidEmail(email)) {
     return NextResponse.json({ error: EMAIL_ERROR }, { status: 400 });
   }
 

@@ -827,6 +827,11 @@ async function scenarioContact({ customerToken, vendorId }) {
   const badEmail = await attempt("555000000", "vinme@meili");
   check("დომენი წერტილის გარეშე არ გადის", badEmail.status, 400);
 
+  /* ელფოსტა არჩევითია: ბევრ მშობელს ის არ აქვს, ქვითარი და ბმული კი
+     SMS-ით მიდის. ცარიელი ველი შეკვეთას არ უნდა აჩერებდეს. */
+  const noEmail = await attempt("555000000", "");
+  check("ელფოსტის გარეშე შეკვეთა გადის", noEmail.status, 200);
+
   /* პრეფიქსიანი და ჰარებიანი ნომერი უნდა გავიდეს: ადამიანი მას სწორედ ასე
      აკოპირებს, და ეს შეცდომა არ არის. */
   const pretty = await attempt("+995 555 00 00 00", "e2e@example.com");

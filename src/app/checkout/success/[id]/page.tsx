@@ -13,10 +13,12 @@ import { getOrderParts, type CustomerOrderPart } from "@/services/orders";
 import KidArt from "@/components/KidArt";
 import PushAsk from "@/components/pwa/PushAsk";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { Field } from "@/components/ui/Field";
+import { Field, Input } from "@/components/ui/Field";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Card, Container, Notice, Skeleton } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
+import { EMAIL_ERROR, isValidEmail } from "@/lib/email";
+import { orderLinkPath } from "@/lib/order-link";
 import type { Order } from "@/types";
 
 /* ბანკთან გადამოწმება: რამდენჯერ და რა ინტერვალით. ჯამში დაახლოებით
@@ -157,7 +159,7 @@ export default function OrderResultPage({
             : pending
               ? verifying
                 ? "ბანკს ვეკითხებით, დასრულდა თუ არა გადახდა. ეს რამდენიმე წამს გრძელდება."
-                : "ბანკს შედეგი ჯერ არ დაუდასტურებია. თუ თანხა ჩამოგეჭრათ, შეკვეთა ავტომატურად დადასტურდება და ქვითარს ელფოსტით მიიღებთ. განაახლეთ გვერდი ერთ წუთში."
+                : "ბანკს შედეგი ჯერ არ დაუდასტურებია. თუ თანხა ჩამოგეჭრათ, შეკვეთა ავტომატურად დადასტურდება და ქვითარს SMS-ით მიიღებთ. განაახლეთ გვერდი ერთ წუთში."
               : "თანხა არ ჩამოჭრილა და პროდუქტები მარაგში დაბრუნდა. შეგიძლიათ ხელახლა სცადოთ."}
         </p>
 
@@ -170,8 +172,22 @@ export default function OrderResultPage({
         {/* ანგარიშის შეთავაზება სწორედ აქ დგას და არა ყიდვამდე: ეს ის წამია,
             როცა ადამიანი კმაყოფილია და მოტივაცია მაქსიმალურია. ყიდვამდე
             იგივე თხოვნა მას უბრალოდ აბრკოლებდა. */}
+        {/* შეკვეთის პირადი ბმული პირველ ადგილას: სტუმრის სესია ამ
+            ბრაუზერშია და დაიკარგება, ბმული კი ყველგან იხსნება. ის SMS-შიც
+            მიდის, აქ კი იმისთვისაა, ვინც გვერდს ახლავე ინახავს. */}
+        {paid && order?.linkCode && (
+          <div className="flex w-full flex-col items-center gap-1.5">
+            <ButtonLink href={orderLinkPath(order.linkCode)} size="lg" variant="outline">
+              შეკვეთის გვერდი
+            </ButtonLink>
+            <p className="text-sm text-gray-500">
+              ეს ბმული SMS-შიც მოგივიდათ. მისით შეკვეთას ნებისმიერი ტელეფონიდან ნახავთ.
+            </p>
+          </div>
+        )}
+
         {paid && isGuest && order && (
-          <SaveAccountCard email={order.customerEmail} name={order.customerName} />
+          <SaveAccountCard email={order.customerEmail ?? ""} name={order.customerName} />
         )}
 
         {/* შეტყობინებების თხოვნა იმავე ლოგიკით, რითიც ანგარიშის შეთავაზება
@@ -294,8 +310,11 @@ export default function OrderResultPage({
  * პაროლის დაყენება ისტორიას ინახავს და არაფერი გადმოსატანი არ არის.
  *
  * ელფოსტა და სახელი შეკვეთიდან მოდის, ანუ ერთი ველი რჩება შესავსები.
+ * ელფოსტა შეკვეთაზე არჩევითია, ამიტომ თუ ის არ ჩაწერილა, აქ იკითხება:
+ * ანგარიში ელფოსტის გარეშე ვერ შეიქმნება.
  */
-function SaveAccountCard({ email, name }: { email: string; name: string }) {
+function SaveAccountCard({ email: known, name }: { email: string; name: string }) {
+  const [email, setEmail] = useState(known);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -304,9 +323,13 @@ function SaveAccountCard({ email, name }: { email: string; name: string }) {
   async function save(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (!isValidEmail(email)) {
+      setError(EMAIL_ERROR);
+      return;
+    }
     setBusy(true);
     try {
-      await saveGuestAccount(name, email, password);
+      await saveGuestAccount(name, email.trim(), password);
       setDone(true);
     } catch (caught) {
       setError(authErrorMessage(caught));
@@ -337,7 +360,18 @@ function SaveAccountCard({ email, name }: { email: string; name: string }) {
       </p>
 
       <form onSubmit={save} className="mt-4 flex flex-col gap-3">
-        <Field label="პაროლი" required hint={`ანგარიში: ${email}`}>
+        {!known && (
+          <Field label="ელფოსტა" required hint="ანგარიშში ამით შეხვალთ">
+            <Input
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </Field>
+        )}
+        <Field label="პაროლი" required hint={known ? `ანგარიში: ${known}` : undefined}>
           <PasswordInput
             required
             minLength={6}

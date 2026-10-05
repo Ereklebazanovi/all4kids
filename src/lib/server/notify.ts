@@ -31,12 +31,18 @@ import type { NotificationType, User, Vendor } from "@/types";
  * თავად ტექსტები `src/lib/sms/events.mjs`-შია.
  */
 export type SmsPayload =
-  | { event: "order_created" | "vendor_new_order"; orderId: string }
-  /* ორივეს მაღაზიის სახელი სჭირდება ერთი და იმავე მიზეზით: ერთი შეკვეთა
-     მაღაზიებზე იყოფა და ორივე მოვლენა თითო მაღაზიაზე ცალკე ხდება.
-     `shop` არჩევითია განზრახ: წაშლილ ვენდორზე ტექსტი ძველ ფორმას უბრუნდება
-     და შეტყობინება არ იკარგება. */
-  | { event: "order_shipped" | "order_cancelled"; orderId: string; shop?: string }
+  | { event: "vendor_new_order"; orderId: string }
+  /* `link` შეკვეთის პირადი ბმულის კოდია (`lib/order-link.ts`). არჩევითია:
+     მის გარეშე ტექსტი ძველ ფორმაზე რჩება, ანუ ბმულის ჩავარდნა SMS-ს არ
+     აჩერებს. */
+  | { event: "order_created"; orderId: string; link?: string | null }
+  /* გაგზავნასაც და გაუქმებასაც მაღაზიის სახელი სჭირდება ერთი და იმავე
+     მიზეზით: ერთი შეკვეთა მაღაზიებზე იყოფა და ორივე მოვლენა თითო მაღაზიაზე
+     ცალკე ხდება. `shop` არჩევითია განზრახ: წაშლილ ვენდორზე ტექსტი ძველ
+     ფორმას უბრუნდება და შეტყობინება არ იკარგება. გაუქმებას ბმული არ
+     აქვს: ის ტექსტი ისედაც 64 სიმბოლოა და ბმული მას ორ SMS-ად გაყოფდა. */
+  | { event: "order_shipped"; orderId: string; shop?: string; link?: string | null }
+  | { event: "order_cancelled"; orderId: string; shop?: string }
   /* `contact` მშობლის ნომერია, ანუ ტექსტის შიგთავსი, და არა მიმღების
      ნომერი: მიმღები `entry.phone`-შია. ორი სხვადასხვა ნომერია ერთ
      შეტყობინებაში და სწორედ ამიტომ ჰქვიათ სხვადასხვა სახელი. */
@@ -49,6 +55,8 @@ export interface NotifyEntry {
   title: string;
   body: string;
   href?: string;
+  /** წერილში ბმულის ტექსტი. ნაგულისხმევია „გახსენით საიტზე". */
+  linkLabel?: string;
   /**
    * ფოსტა პირდაპირ, ანგარიშის გვერდის ავლით.
    *
@@ -180,6 +188,7 @@ export async function notify(entries: NotifyEntry[]): Promise<void> {
         subject: entry.title,
         body: entry.body,
         href: entry.href,
+        linkLabel: entry.linkLabel,
         lines: entry.lines,
       }))
       .filter((post) => post.to.length > 0);

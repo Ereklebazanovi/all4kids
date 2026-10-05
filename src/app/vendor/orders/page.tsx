@@ -444,11 +444,19 @@ export default function VendorOrdersPage() {
                     )}
                   </div>
                 ) : order.cancelRequested ? (
-                  <div className="border-t border-gray-200 p-4">
+                  /* მყიდველის მოთხოვნაზე ვენდორს ერთი რამ უნდა ეწეროს: ნუ
+                     გააგზავნის. სერვერი გაგზავნას ისედაც აღარ გაატარებს. */
+                  <div className="flex flex-col gap-2 border-t border-gray-200 p-4">
                     <Notice tone="pending">
-                      გაუქმების მოთხოვნა გაგზავნილია. ადმინისტრატორი შეამოწმებს და
-                      მყიდველს თანხას დაუბრუნებს.
+                      {order.cancelRequestedBy === "buyer"
+                        ? "მყიდველმა გაუქმება მოითხოვა. ნუ გააგზავნით: ადმინისტრატორი გაატარებს გაუქმებას და მყიდველს თანხას დაუბრუნებს."
+                        : "გაუქმების მოთხოვნა გაგზავნილია. ადმინისტრატორი შეამოწმებს და მყიდველს თანხას დაუბრუნებს."}
                     </Notice>
+                    {order.cancelRequestedBy === "buyer" && order.cancelReason && (
+                      <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
+                        მიზეზი: {order.cancelReason}
+                      </p>
+                    )}
                   </div>
                 ) : (
                   (step || order.status !== "cancelled") && (

@@ -14,6 +14,8 @@ import {
   nextFulfillmentStatus,
 } from "@/lib/order-status";
 import { adminUids, notify } from "@/lib/server/notify";
+import { ensureOrderLink } from "@/lib/server/order-links";
+import { orderLinkPath } from "@/lib/order-link";
 import { TERMS_VERSION } from "@/content/legal/terms";
 import type {
   FulfillmentStatus,
@@ -60,6 +62,20 @@ export interface CheckoutInput {
 
 export class CheckoutError extends Error {}
 export class CancelError extends Error {}
+
+/**
+ * მყიდველის შეტყობინების ბმული: შეკვეთის პირადი გვერდი, ან სია.
+ *
+ * `/orders` მხოლოდ იმ ბრაუზერში მუშაობს, სადაც შეკვეთა გაფორმდა: სტუმრის
+ * სესია სხვაგან არ არსებობს, ხოლო სხვა ანგარიშით შესულს ის სხვის
+ * შეკვეთებს აჩვენებდა. ამიტომ პირადი ბმული ყოველთვის ჯობია, სია კი მხოლოდ
+ * მაშინ რჩება, როცა კოდი ვერ შეიქმნა.
+ */
+function buyerLink(code: string | null): { href: string; linkLabel?: string } {
+  return code
+    ? { href: orderLinkPath(code), linkLabel: "შეკვეთის ნახვა" }
+    : { href: "/orders" };
+}
 
 /**
  * რამდენ ხანს რჩება მარაგი დაჯავშნილი გადახდის მოლოდინში.
@@ -701,6 +717,10 @@ export async function applyPaymentResult(
      `email` და `phone` პირდაპირ მიდის სწორედ სტუმრის გამო: მისი `users/{uid}`
      დოკუმენტი არ არსებობს და ანგარიშიდან წაკითხვა ვერაფერს დააბრუნებდა.
      ზარი მას არც დასჭირდება, ის ისედაც არ შედის. */
+  /* ბმული ქვითარს მიჰყვება: SMS-შიც და წერილშიც. სტუმრად მყიდველს სხვა
+     გზა თავის შეკვეთამდე არ აქვს, იხ. `lib/order-link.ts`. მხოლოდ მაშინ
+     იქმნება, როცა ქვითარი ნამდვილად გადის. */
+  const link = receipts.length > 0 ? await ensureOrderLink(orderId) : null;
   await notify(
     receipts.map((paid) => ({
       uid: paid.uid,
@@ -708,11 +728,10 @@ export async function applyPaymentResult(
       phone: paid.phone,
       type: "order.paid" as const,
       title: "შეკვეთა მიღებულია",
-      body: "გადახდა დადასტურდა. მაღაზიები შეკვეთას დაადასტურებენ და გამოგზავნიან, სტატუსს ყოველ ეტაპზე შეგატყობინებთ.",
+      body: "გადახდა დადასტურდა. მაღაზიები შეკვეთას დაადასტურებენ და გამოგზავნიან, სტატუსს ყოველ ეტაპზე შეგატყობინებთ. გაგზავნამდე შეკვეთის გაუქმება ამ ბმულიდანაც შეგიძლიათ.",
       lines: paid.lines,
-      // ცალკე შეკვეთის გვერდი არ არსებობს, სია კი ორივესთვის იხსნება
-      href: "/orders",
-      sms: { event: "order_created" as const, orderId },
+      ...buyerLink(link),
+      sms: { event: "order_created" as const, orderId, link },
     }))
   );
 
@@ -868,12 +887,15 @@ export async function setSubOrderStatus(
      იხ. `shippedAt`-ის კომენტარი ქვემოთ. `=` და არა `||=`: ტრანზაქცია
      შეიძლება ხელახლა გაეშვას და დაგროვება ტყუილს დაწერდა. */
   let firstShipment = false;
+  // შეკვეთის პირადი ბმულის კოდი, თუ უკვე არსებობს: ზედმეტ წაკითხვას ზოგავს
+  let linkCode: string | null = null;
 
   await adminDb.runTransaction(async (tx) => {
     customerUid = null;
     customerEmail = "";
     customerPhone = "";
     firstShipment = false;
+    linkCode = null;
 
     const snap = await tx.get(subRef);
     if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
@@ -889,6 +911,17 @@ export async function setSubOrderStatus(
         expected
           ? `შეკვეთა ახლა „${FULFILLMENT_LABEL[sub.status]}" ეტაპზეა. შემდეგი ნაბიჯი „${FULFILLMENT_LABEL[expected]}"-ია.`
           : `შეკვეთა უკვე „${FULFILLMENT_LABEL[sub.status]}" ეტაპზეა და სტატუსი აღარ იცვლება.`
+      );
+    }
+
+    /* გაუქმების მოთხოვნაზე ამანათი არ უნდა გავიდეს. მყიდველს 9.1 მუხლი
+       გაგზავნამდე გაუქმების უფლებას აძლევს: თუ ვენდორი მოთხოვნის შემდეგ
+       მაინც გააგზავნიდა, მყიდველი ნივთს მიიღებდა, რომელიც აღარ სურს, ფულს
+       კი ადმინი მაინც დაუბრუნებდა, ანუ ვენდორი ორივეს კარგავდა. ადმინს
+       შეუძლია, რადგან ის მოთხოვნას ისედაც ხედავს. */
+    if (status === "shipped" && sub.cancelRequested && !asAdmin) {
+      throw new CancelError(
+        "ამ შეკვეთაზე გაუქმება მოთხოვნილია და ადმინისტრატორის გადაწყვეტილებას ელოდება. ნუ გააგზავნით, სანამ პასუხს არ მიიღებთ."
       );
     }
 
@@ -923,6 +956,7 @@ export async function setSubOrderStatus(
       customerUid = order.customerUid ?? null;
       customerEmail = order.customerEmail ?? "";
       customerPhone = order.customerPhone ?? "";
+      linkCode = order.linkCode ?? null;
     }
 
     tx.update(subRef, update);
@@ -958,6 +992,7 @@ export async function setSubOrderStatus(
 
      `firstShipment` და არა `status === "shipped"`: იხ. `shippedAt`. */
   if (customerUid) {
+    const link = await ensureOrderLink(orderId, linkCode);
     const said: Record<typeof status, string> = {
       new: "შეკვეთა მიღებულია",
       confirmed: "მაღაზიამ შეკვეთა დაადასტურა",
@@ -975,10 +1010,10 @@ export async function setSubOrderStatus(
         body:
           status === "delivered"
             ? "თუ რამე არ მოგერგოთ, დაბრუნება 14 დღის განმავლობაში შეგიძლიათ."
-            : "დეტალები თქვენს შეკვეთებშია.",
-        href: "/orders",
+            : "დეტალები შეკვეთის გვერდზეა.",
+        ...buyerLink(link),
         ...(firstShipment
-          ? { sms: { event: "order_shipped" as const, orderId, shop } }
+          ? { sms: { event: "order_shipped" as const, orderId, shop, link } }
           : {}),
       },
     ]);
@@ -1001,7 +1036,8 @@ export async function setSubOrderStatus(
 export async function requestReturn(
   orderId: string,
   vendorId: string,
-  customerUid: string,
+  /** `null`: მოთხოვნა შეკვეთის პირადი ბმულიდან მოდის, და ის უკვე შემოწმდა */
+  customerUid: string | null,
   reason: string
 ): Promise<void> {
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
@@ -1015,7 +1051,7 @@ export async function requestReturn(
     if (!orderSnap.exists) throw new CancelError("შეკვეთა ვერ მოიძებნა");
 
     const order = orderSnap.data() as Order;
-    if (order.customerUid !== customerUid) {
+    if (customerUid !== null && order.customerUid !== customerUid) {
       throw new CancelError("ეს შეკვეთა თქვენი არ არის");
     }
     if (order.paymentStatus !== "paid") {
@@ -1032,6 +1068,12 @@ export async function requestReturn(
     }
     if (sub.returnRequested) {
       throw new CancelError("მოთხოვნა უკვე გაგზავნილია და განხილვაშია");
+    }
+    /* გაუქმების მოთხოვნა და დაბრუნების მოთხოვნა ერთ ჩანაწერზე ერთად ადმინის
+       რიგში ორ მწკრივად ჩადგებოდა და ერთი გატარება მეორეს უაზროდ
+       დატოვებდა. */
+    if (sub.cancelRequested) {
+      throw new CancelError("ამ ნაწილზე გაუქმება უკვე მოთხოვნილია და განხილვაშია");
     }
     if (sub.status !== "delivered") {
       throw new CancelError(
@@ -1118,10 +1160,13 @@ export async function requestCancelBySeller(
       ? ((vendorSnap.data() as Vendor).businessName ?? "")
       : "";
 
+    const now = Date.now();
     tx.update(subRef, {
       cancelRequested: true,
       cancelReason: reason,
-      updatedAt: Date.now(),
+      cancelRequestedBy: "vendor",
+      cancelRequestedAt: now,
+      updatedAt: now,
     });
   });
 
@@ -1134,6 +1179,90 @@ export async function requestCancelBySeller(
       href: "/admin/orders",
     }))
   );
+}
+
+/**
+ * მყიდველის გაუქმების მოთხოვნა, ამანათის გაგზავნამდე.
+ *
+ * წესების 9.1: სანამ მაღაზია ამანათს გასაგზავნად არ ჩააბარებს, მყიდველს
+ * შეუძლია გაუქმება მოითხოვოს. აქამდე ამის ერთადერთი გზა ზარი იყო, თუმცა
+ * კალათაში ეწერა „გაგზავნამდე გაუქმება უფასოა": დაპირება იყო, ღილაკი არა.
+ *
+ * მოთხოვნაა და არა გაუქმება, ვენდორის მოთხოვნის მსგავსად: ფულს ადმინის
+ * დადასტურება აბრუნებს (`cancelWithRefund`). ერთი რიგი, ერთი წესი. მაგრამ
+ * ვენდორი მაშინვე იგებს და ამანათს ვეღარ გააგზავნის (`setSubOrderStatus`),
+ * თორემ მყიდველი ნივთსაც მიიღებდა, რომელიც აღარ სურს.
+ */
+export async function requestCancelByBuyer(
+  orderId: string,
+  vendorId: string,
+  /** `null`: მოთხოვნა შეკვეთის პირადი ბმულიდან მოდის, და ის უკვე შემოწმდა */
+  customerUid: string | null,
+  reason: string
+): Promise<void> {
+  const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
+  const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
+  // ადმინის შეტყობინებისთვის, იგივე მიზეზით, რაც `requestReturn`-ში
+  let buyerName = "";
+
+  await adminDb.runTransaction(async (tx) => {
+    buyerName = "";
+    const orderSnap = await tx.get(orderRef);
+    if (!orderSnap.exists) throw new CancelError("შეკვეთა ვერ მოიძებნა");
+
+    const order = orderSnap.data() as Order;
+    if (customerUid !== null && order.customerUid !== customerUid) {
+      throw new CancelError("ეს შეკვეთა თქვენი არ არის");
+    }
+    if (order.paymentStatus !== "paid") {
+      throw new CancelError("შეკვეთა გადახდილი არ არის, ანუ გასაუქმებელი არაფერია.");
+    }
+    buyerName = order.customerName?.trim() ?? "";
+
+    const subSnap = await tx.get(subRef);
+    if (!subSnap.exists) throw new CancelError("ეს ნაწილი ვერ მოიძებნა");
+
+    const sub = subSnap.data() as SubOrder;
+    if (sub.status === "cancelled") {
+      throw new CancelError("ეს ნაწილი უკვე გაუქმებულია");
+    }
+    if (sub.cancelRequested || sub.returnRequested) {
+      throw new CancelError("მოთხოვნა უკვე გაგზავნილია და განხილვაშია");
+    }
+    if (sub.status === "shipped" || sub.status === "delivered") {
+      throw new CancelError(
+        "ამანათი უკვე გზაშია, ამიტომ გაუქმება აღარ შეიძლება. როცა მიიღებთ, ნივთის დაბრუნება 14 დღის განმავლობაში შეგიძლიათ."
+      );
+    }
+
+    const now = Date.now();
+    tx.update(subRef, {
+      cancelRequested: true,
+      cancelReason: reason,
+      cancelRequestedBy: "buyer",
+      cancelRequestedAt: now,
+      updatedAt: now,
+    });
+  });
+
+  /* ვენდორს ერთი რამ უნდა ეწეროს: ნუ გააგზავნის. ადმინს კი ის, ვინ ითხოვს,
+     რადგან სწორედ მას უწევს თანხის დაბრუნება. */
+  await notify([
+    ...(await adminUids()).map((uid) => ({
+      uid,
+      type: "order.cancelRequested" as const,
+      title: "მყიდველი გაუქმებას ითხოვს",
+      body: buyerName ? `${buyerName}: ${reason}` : `მყიდველი: ${reason}`,
+      href: "/admin/orders",
+    })),
+    {
+      uid: vendorId,
+      type: "order.cancelRequested" as const,
+      title: "მყიდველი გაუქმებას ითხოვს",
+      body: `მიზეზი: ${reason}. ნუ გააგზავნით, სანამ ადმინისტრატორი არ გადაწყვეტს.`,
+      href: "/vendor/orders",
+    },
+  ]);
 }
 
 /**
@@ -1185,6 +1314,7 @@ export async function cancelSubOrder(
        სწორედ ის ადამიანი რჩებოდა უცნობში, ვინც ფული უკვე გადაიხადა. */
     email: string;
     phone: string;
+    linkCode: string | null;
   } | null = null;
 
   await adminDb.runTransaction(async (tx) => {
@@ -1281,6 +1411,7 @@ export async function cancelSubOrder(
       refunded: paid ? owed : 0,
       email: order.customerEmail ?? "",
       phone: order.customerPhone ?? "",
+      linkCode: order.linkCode ?? null,
     };
   });
 
@@ -1315,7 +1446,8 @@ export async function cancelSubOrder(
      გამეორება არ ემუქრება: ტრანზაქცია უკვე გაუქმებულ ქვე-შეკვეთაზე
      შეცდომას აგდებს, ანუ მეორე დაწკაპუნება აქამდე ვერ აღწევს. */
   if (cancelled) {
-    const { customerUid, refunded, email, phone } = cancelled;
+    const { customerUid, refunded, email, phone, linkCode } = cancelled;
+    const link = buyerLink(await ensureOrderLink(orderId, linkCode));
     await notify([
       refunded > 0
         ? {
@@ -1325,7 +1457,7 @@ export async function cancelSubOrder(
             type: "order.cancelled" as const,
             title: "შეკვეთის ნაწილი გაუქმდა",
             body: `${gel(refunded)} ბრუნდება იმ ბარათზე, საიდანაც გადაიხადეთ. ბარათზე თანხა ბანკის მიხედვით რამდენიმე სამუშაო დღეში გამოჩნდება.`,
-            href: "/orders",
+            ...link,
             sms: { event: "order_cancelled" as const, orderId, shop },
           }
         : {
@@ -1334,7 +1466,7 @@ export async function cancelSubOrder(
             type: "order.cancelled" as const,
             title: "შეკვეთის ნაწილი გაუქმდა",
             body: "შეკვეთა გადახდილი არ იყო, ამიტომ ბარათიდან არაფერი ჩამოგეჭრათ.",
-            href: "/orders",
+            ...link,
           },
       {
         uid: vendorId,

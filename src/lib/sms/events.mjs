@@ -79,6 +79,29 @@ export function shortName(name, limit) {
 }
 
 /**
+ * შეკვეთის პირადი ბმულის კოდის ფორმა, SMS-ის სიგრძის დასაცავად.
+ *
+ * სიგრძე `src/lib/order-link.ts`-შია (`ORDER_LINK_LENGTH`), ის კი TypeScript-ია
+ * და აქ ვერ შემოვა. ამიტომ `sms-check.mjs` იმ ფაილის ტექსტიდან კითხულობს
+ * რიცხვს და ამოწმებს, რომ ორივე ერთია: გრძელი კოდი ყოველ ქვითარს ორ SMS-ად
+ * გაყოფდა და ამას ბილდი ვერ დაინახავდა.
+ */
+export const LINK_CODE_LENGTH = 8;
+const LINK_PATTERN = new RegExp(`^[A-Za-z0-9]{${LINK_CODE_LENGTH}}$`);
+
+/**
+ * სად უნდა დააჭიროს მყიდველმა: შეკვეთის პირადი ბმული, ან საიტი.
+ *
+ * სქემის გარეშე (`https://`), იმავე მიზეზით, რაც დანარჩენ ტექსტებში:
+ * ტელეფონი `all4kids.ge/...`-ს ისედაც ბმულად ცნობს, რვა სიმბოლო კი SMS-ში
+ * ძვირია. უცნაური კოდი ბმულად არ იქცევა: ის ან ჩვენი შეცდომაა, ან ტექსტს
+ * ზღვარს გადაატარებდა.
+ */
+function destination(link) {
+  return LINK_PATTERN.test(String(link ?? "")) ? `all4kids.ge/o/${link}` : null;
+}
+
+/**
  * ტექსტი მოვლენისთვის, ან null.
  *
  * null ნიშნავს „ამ მოვლენაზე SMS არ იგზავნება" და ეს ნაგულისხმევი პასუხია:
@@ -115,8 +138,15 @@ export function smsText(sms) {
   if (!tag) return null;
 
   switch (sms.event) {
-    case "order_created":
-      return `თქვენი შეკვეთა #${tag} მიღებულია. დეტალები: all4kids.ge`;
+    case "order_created": {
+      /* ბმული აქ ყველაზე მეტად სჭირდება: სტუმრად მყიდველს ეს SMS
+         ერთადერთი კვალია, რაც შესყიდვისგან ტელეფონში რჩება, და ის აქედან
+         ხსნის შეკვეთას, აუქმებს ან აბრუნებს. */
+      const link = destination(sms.link);
+      return link
+        ? `თქვენი შეკვეთა #${tag} მიღებულია: ${link}`
+        : `თქვენი შეკვეთა #${tag} მიღებულია. დეტალები: all4kids.ge`;
+    }
     case "vendor_new_order":
       return `ახალი შეკვეთა #${tag} შემოვიდა. შეამოწმეთ all4kids.ge-ზე`;
     case "order_shipped": {
@@ -133,11 +163,12 @@ export function smsText(sms) {
          სახელს ამტვრევს („პატარა სამყარო-მა"), ლათინურზე კი საერთოდ უცხოა.
          ორწერტილს დაბოლოება არ სჭირდება და ორივეზე მუშაობს. */
       const shop = shortName(sms.shop, SHOP_LIMIT);
+      const where = destination(sms.link) ?? "all4kids.ge";
       return shop
-        ? `${shop}: შეკვეთა #${tag} გზაშია. all4kids.ge`
+        ? `${shop}: შეკვეთა #${tag} გზაშია. ${where}`
         : /* სახელის გარეშე ძველი ფორმა რჩება: წაშლილი ვენდორის დოკუმენტი
              შეტყობინებას არ უნდა კარგავდეს. */
-          `შეკვეთა #${tag} გამოგზავნილია და გზაშია. all4kids.ge`;
+          `შეკვეთა #${tag} გამოგზავნილია და გზაშია. ${where}`;
     }
     case "order_cancelled": {
       /* იგივე დუბლიკატის საფრთხე, რაც გაგზავნაზე, და აქ უფრო ხშირიც:

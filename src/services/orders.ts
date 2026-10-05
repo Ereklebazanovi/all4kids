@@ -154,6 +154,32 @@ export async function requestReturn(
   }
 }
 
+/**
+ * მყიდველის გაუქმების მოთხოვნა, ამანათის გაგზავნამდე.
+ *
+ * სერვერზე გადის იმავე მიზეზით, რაც დაბრუნება: სტატუსის შემოწმება და
+ * ვენდორის შეტყობინება ორივე სერვერისაა.
+ */
+export async function requestBuyerCancel(
+  orderId: string,
+  vendorId: string,
+  reason: string
+): Promise<void> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch(`/api/orders/${orderId}/cancel`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ vendorId, reason }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "მოთხოვნა ვერ გაიგზავნა");
+  }
+}
+
 /** რა შეიძლება კალათაში დაბრუნდეს და რა ვერა */
 export interface ReorderResult {
   items: CartItem[];

@@ -322,6 +322,36 @@ inside the catalog once a parent is selected.
   the filter misses fails at Resend with 401 and logs `email failed`, while a
   caught one logs `email skipped (test content)`, so the log counts leaks and
   delivers none.
+- **Every buyer message links to the order's private page, `/o/{code}`,
+  because `/orders` only works in the browser the order was placed in.** A
+  guest order belongs to an anonymous session; close the incognito window or
+  pick up another phone and the order is unreachable, and a person signed in
+  with another account sees that account's orders instead. The founder hit
+  exactly this on a live test. The link opens without signing in and offers
+  the buyer's two rights: a cancellation request before shipping (terms 9.1,
+  which the cart already promised with no button behind it) and a return
+  request within 14 days. Both land in the same admin queue and money still
+  moves only on the admin's confirmation. Four decisions hold it up.
+  **The link rides in the SMS, not just the email**, because parents live in
+  their phone and many never open the mailbox the form made them type;
+  `sms-check.mjs` proves both texts that carry it stay one message (receipt
+  58, worst-case shipment 66), and the cancellation SMS deliberately has no
+  link because it would split. **The code is random, never the order id**:
+  vendors, the bank and logs all see the id, so an id-keyed page would let a
+  vendor file a cancellation in the buyer's name. It lives in `orderLinks/
+  {code}`, closed to the client for reads too, since that collection is a
+  list of every order's key, and it is created lazily on the first message,
+  so older orders get one on their next notification. **The page shows no
+  address, phone or email**: a link can be forwarded, and those are exactly
+  the fields a forwarded link has no use for. A forwarded link can still file
+  a request, which is accepted on purpose: a refund only ever returns to the
+  card that paid. **Actions are POST behind a dialog**, because mail scanners
+  open links on their own. Matching guest orders to an account by email was
+  considered and rejected: registration does not verify addresses, so anyone
+  could sign up with a stranger's email and read their address and phone.
+  A pending cancellation also blocks the vendor from marking the parcel
+  shipped (`setSubOrderStatus`), or the buyer would receive an item they
+  cancelled while the money went back anyway.
 - **"Has a uid" and "has an account" are different questions, and `hasAccount`
   is where the difference lives.** Anonymous sign-in is deliberately on
   (`startGuestSession`), so a guest token is as real as any other and

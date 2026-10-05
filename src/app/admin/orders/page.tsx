@@ -745,7 +745,11 @@ function CancellationQueue() {
                   {/* ვინ ითხოვს, პირველ რიგში: ადმინის შემდეგი ნაბიჯი
                       სწორედ ამაზეა დამოკიდებული. */}
                   <Badge tone={isReturn ? "info" : "neutral"}>
-                    {isReturn ? "მყიდველის დაბრუნება" : "ვენდორის გაუქმება"}
+                    {isReturn
+                      ? "მყიდველის დაბრუნება"
+                      : row.requestedBy === "buyer"
+                        ? "მყიდველის გაუქმება"
+                        : "ვენდორის გაუქმება"}
                   </Badge>
                   <Badge tone={paid ? "success" : "pending"}>
                     {paymentMeta[row.paymentStatus].label}

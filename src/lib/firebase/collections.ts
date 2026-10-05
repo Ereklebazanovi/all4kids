@@ -12,6 +12,7 @@ export const COLLECTIONS = {
   reviews: "reviews",
   orders: "orders",
   subOrders: "subOrders", // subcollection: orders/{id}/subOrders
+  orderLinks: "orderLinks", // შეკვეთის პირადი ბმულის კოდი → შეკვეთა, იხ. server/order-links.ts
   bookingRequests: "bookingRequests",
   communityPosts: "communityPosts",
   contactViews: "contactViews", // ვინ რამდენი ნომერი ნახა დღეს

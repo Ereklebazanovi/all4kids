@@ -35,7 +35,9 @@ import {
   textProblem,
   toWire,
 } from "./src/lib/sms/wire.mjs";
+import { readFileSync } from "node:fs";
 import {
+  LINK_CODE_LENGTH,
   orderTag,
   SERVICE_LIMIT,
   SHOP_LIMIT,
@@ -182,6 +184,56 @@ const SILENT = [
 
 for (const sms of SILENT) {
   check(`${JSON.stringify(sms) ?? "undefined"} → null`, smsText(sms) === null);
+}
+
+/* ==========================================================================
+   2a. შეკვეთის პირადი ბმული
+
+   ბმული იმ SMS-ში ჯდება, რომელიც ისედაც მიდის, ანუ ის ფასს არ უნდა
+   ცვლიდეს. ზომა ყველაზე ცუდ შემთხვევაზე: ჭერის ზომის მაღაზიის სახელი და
+   ყველაზე განიერი ასოები.
+   ========================================================================== */
+
+console.log("--- შეკვეთის ბმული ---");
+{
+  /* სიგრძე ორ ფაილშია და ერთი უნდა იყოს. `order-link.ts` TypeScript-ია,
+     ამიტომ რიცხვი მისი ტექსტიდან იკითხება, იმავე ხერხით, რითაც
+     `bog-check.mjs` კითხულობს `ORDER_TTL_MS`-ს. */
+  const source = readFileSync(new URL("./src/lib/order-link.ts", import.meta.url), "utf8");
+  const match = source.match(/export const ORDER_LINK_LENGTH\s*=\s*(\d+);/);
+  check(
+    `კოდის სიგრძე ორივე ფაილში ერთია (${match?.[1] ?? "ვერ მოიძებნა"} და ${LINK_CODE_LENGTH})`,
+    Number(match?.[1]) === LINK_CODE_LENGTH
+  );
+
+  const CODE = "W".repeat(LINK_CODE_LENGTH);
+  const cases = [
+    smsText({ event: "order_created", orderId: WIDEST_ID, link: CODE }),
+    smsText({ event: "order_shipped", orderId: WIDEST_ID, shop: WIDEST_SHOP, link: CODE }),
+    smsText({ event: "order_shipped", orderId: WIDEST_ID, link: CODE }),
+  ];
+  for (const text of cases) {
+    const units = smsUnits(text);
+    check(`ბმულით ${units} სიმბოლოა, ჭერი ${SMS_LIMIT} (${SMS_LIMIT - units} მარაგი)`, units <= SMS_LIMIT);
+    check("ბმული ტექსტშია", text.includes(`all4kids.ge/o/${CODE}`));
+    check("შეკვეთის ნომერიც რჩება", text.includes(orderTag(WIDEST_ID)));
+    check("ტექსტი ვარგისია", textProblem(text) === null);
+    console.log(`  ${String(units).padStart(2)} სიმბოლო: ${text}`);
+  }
+
+  /* უცნაური კოდი ბმულად არ იქცევა: გრძელი ტექსტს ორ SMS-ად გაყოფდა,
+     ცარიელი კი გატეხილ ბმულს მისცემდა. ძველი ფორმა რჩება. */
+  for (const bad of [undefined, null, "", "short", "W".repeat(LINK_CODE_LENGTH + 4), "abc/../x"]) {
+    const text = smsText({ event: "order_created", orderId: "abcdefgh", link: bad });
+    check(
+      `${JSON.stringify(bad) ?? "undefined"} კოდზე ბმული არ ჩნდება`,
+      typeof text === "string" && !text.includes("/o/") && text.includes("all4kids.ge")
+    );
+  }
+  check(
+    "გაუქმების SMS ბმულს არ იღებს",
+    !smsText({ event: "order_cancelled", orderId: "abcdefgh", shop: "Baby Shop", link: CODE }).includes("/o/")
+  );
 }
 
 /* ==========================================================================

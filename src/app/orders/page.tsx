@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import {
   getCustomerOrders,
   reorderItems,
+  requestBuyerCancel,
   requestReturn,
   type CustomerOrder,
 } from "@/services/orders";
@@ -25,30 +26,21 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { formatDate, formatDateTime, gel } from "@/lib/format";
-import { isReturnWindowOpen } from "@/lib/order-status";
-import type {
-  BookingRequest,
-  BookingStatus,
-  FulfillmentStatus,
-  PaymentStatus,
-} from "@/types";
+import {
+  BUYER_PART_META,
+  BUYER_PAYMENT_META,
+  canBuyerRequestCancel,
+  isReturnWindowOpen,
+} from "@/lib/order-status";
+import type { BookingRequest, BookingStatus } from "@/types";
 
 /** ერთი ნაწილის გასაღები: შეკვეთა და ვენდორი ერთად */
 const partKey = (orderId: string, vendorId: string) => `${orderId}/${vendorId}`;
 
-/* სტატუსები მყიდველის ენაზე და არა სისტემისაზე.
-   ვენდორი ხედავს „ახალს", რადგან მისთვის ეს სამუშაოა. მყიდველისთვის იგივე
-   მდგომარეობა „მიღებულია", რადგან მისთვის ეს დადასტურებაა. */
-const partMeta: Record<
-  FulfillmentStatus,
-  { label: string; tone: "neutral" | "pending" | "success" | "info" }
-> = {
-  new: { label: "მიღებულია", tone: "info" },
-  confirmed: { label: "დადასტურებული", tone: "info" },
-  shipped: { label: "გზაშია", tone: "pending" },
-  delivered: { label: "მიწოდებული", tone: "success" },
-  cancelled: { label: "გაუქმებული", tone: "neutral" },
-};
+/* სტატუსები მყიდველის ენაზე და არა სისტემისაზე, იხ. `BUYER_PART_META`.
+   შეკვეთის პირადი ბმულის გვერდიც იმავეს კითხულობს. */
+const partMeta = BUYER_PART_META;
+const paymentMeta = BUYER_PAYMENT_META;
 
 /* ჯავშნის სტატუსი მყიდველის ენაზე. ვენდორი ხედავს „დაკავშირებულს", რადგან
    ეს მისი მოქმედებაა, მყიდველისთვის კი იგივე „დაგიკავშირდნენ"-ია. */
@@ -60,17 +52,6 @@ const bookingMeta: Record<
   contacted: { label: "დაგიკავშირდნენ", tone: "neutral" },
   completed: { label: "შესრულებულია", tone: "success" },
   cancelled: { label: "გაუქმებულია", tone: "danger" },
-};
-
-const paymentMeta: Record<
-  PaymentStatus,
-  { label: string; tone: "neutral" | "pending" | "success" | "danger" }
-> = {
-  pending: { label: "გადახდის მოლოდინში", tone: "pending" },
-  paid: { label: "გადახდილი", tone: "success" },
-  failed: { label: "გადახდა ვერ შესრულდა", tone: "danger" },
-  expired: { label: "ვადა ამოიწურა", tone: "neutral" },
-  refunded: { label: "თანხა დაბრუნებულია", tone: "neutral" },
 };
 
 export default function CustomerOrdersPage() {
@@ -86,6 +67,8 @@ export default function CustomerOrdersPage() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   /* რომელ ამანათზეა დაბრუნების ფანჯარა გახსნილი */
   const [returning, setReturning] = useState<{ orderId: string; vendorId: string } | null>(null);
+  /* რომელ ნაწილზეა გაუქმების ფანჯარა გახსნილი */
+  const [cancelling, setCancelling] = useState<{ orderId: string; vendorId: string } | null>(null);
   const addToCart = useCart((state) => state.add);
   const [notice, setNotice] = useState("");
 
@@ -191,6 +174,51 @@ export default function CustomerOrdersPage() {
       setNotice(
         error instanceof Error ? error.message : "მოთხოვნა ვერ გაიგზავნა"
       );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  /* გაუქმების მოთხოვნა გაგზავნამდე (წესების 9.1). იგივე ფორმა, რაც
+     დაბრუნებაზე: მიზეზი სავალდებულოა, ადმინი და მაღაზია მას კითხულობენ. */
+  async function askCancel(orderId: string, vendorId: string, reason: string) {
+    const key = partKey(orderId, vendorId);
+    setBusyKey(key);
+    setNotice("");
+    try {
+      await requestBuyerCancel(orderId, vendorId, reason.trim());
+      setData((previous) =>
+        previous === null
+          ? previous
+          : {
+              ...previous,
+              orders: previous.orders.map((order) =>
+                order.id !== orderId
+                  ? order
+                  : {
+                      ...order,
+                      parts: order.parts.map((part) =>
+                        part.sub.vendorId !== vendorId
+                          ? part
+                          : {
+                              ...part,
+                              sub: {
+                                ...part.sub,
+                                cancelRequested: true,
+                                cancelRequestedBy: "buyer" as const,
+                              },
+                            }
+                      ),
+                    }
+              ),
+            }
+      );
+      setCancelling(null);
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "მოთხოვნა ვერ გაიგზავნა"
+      );
+      setCancelling(null);
     } finally {
       setBusyKey(null);
     }
@@ -391,7 +419,31 @@ export default function CustomerOrdersPage() {
                       {/* დაბრუნება მხოლოდ ჩაბარებულზე და მხოლოდ ვადაში.
                           ღილაკის დამალვა თავაზიანობაა, ვადას სერვერი
                           ამოწმებს. */}
-                      {part.sub.returnRequested ? (
+                      {/* გაუქმება გაგზავნამდე, დაბრუნება ჩაბარების შემდეგ:
+                          ერთ ნაწილზე ორივე ერთად არასდროს ჩანს. ვენდორის
+                          საკუთარ მოთხოვნას მყიდველი აქ არ ხედავს, მას
+                          ადმინის გადაწყვეტილება შეატყობინებს. */}
+                      {part.sub.cancelRequested ? (
+                        part.sub.cancelRequestedBy === "buyer" && (
+                          <p className="text-sm text-gray-500">
+                            გაუქმების მოთხოვნა გაგზავნილია. დადასტურების შემდეგ
+                            თანხა იმ ბარათზე დაგიბრუნდებათ, საიდანაც გადაიხადეთ.
+                          </p>
+                        )
+                      ) : order.paymentStatus === "paid" &&
+                        canBuyerRequestCancel(part.sub.status) ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="w-fit"
+                          disabled={busyKey === partKey(order.id, part.sub.vendorId)}
+                          onClick={() => setCancelling({ orderId: order.id, vendorId: part.sub.vendorId })}
+                        >
+                          {busyKey === partKey(order.id, part.sub.vendorId)
+                            ? "იგზავნება"
+                            : "გაუქმების მოთხოვნა"}
+                        </Button>
+                      ) : part.sub.returnRequested ? (
                         <p className="text-sm text-gray-500">
                           დაბრუნების მოთხოვნა გაგზავნილია, დაგიკავშირდებით.
                         </p>
@@ -532,6 +584,28 @@ export default function CustomerOrdersPage() {
           returning && askReturn(returning.orderId, returning.vendorId, reason)
         }
         onCancel={() => setReturning(null)}
+      />
+
+      <ConfirmDialog
+        open={cancelling !== null}
+        title="შეკვეთის გაუქმება"
+        description="მოთხოვნას მაღაზიაც და ჩვენც მაშინვე მივიღებთ. მაღაზია ამანათს აღარ გააგზავნის, დადასტურების შემდეგ კი თანხა იმ ბარათზე დაგიბრუნდებათ, საიდანაც გადაიხადეთ."
+        prompt={{
+          label: "გაუქმების მიზეზი",
+          hint: "ამ ტექსტს ჩვენ და მაღაზია წავიკითხავთ",
+          placeholder: "მაგალითად: გადავიფიქრე",
+          required: true,
+        }}
+        confirmLabel="მოთხოვნის გაგზავნა"
+        cancelLabel="დახურვა"
+        busy={
+          cancelling !== null &&
+          busyKey === partKey(cancelling.orderId, cancelling.vendorId)
+        }
+        onConfirm={(reason) =>
+          cancelling && askCancel(cancelling.orderId, cancelling.vendorId, reason)
+        }
+        onCancel={() => setCancelling(null)}
       />
     </Container>
   );

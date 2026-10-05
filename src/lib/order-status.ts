@@ -1,4 +1,4 @@
-import type { FulfillmentStatus } from "@/types";
+import type { FulfillmentStatus, PaymentStatus } from "@/types";
 
 /** სტატუსი, რომელზეც ვენდორი მუშაობს. `cancelled` ადმინის ხელშია. */
 export type ProgressStatus = Exclude<FulfillmentStatus, "cancelled">;
@@ -65,3 +65,40 @@ export function isReturnWindowOpen(
   if (!deliveredAt) return false;
   return now <= deliveredAt + RETURN_WINDOW_MS;
 }
+
+/**
+ * შეუძლია თუ არა მყიდველს გაუქმების მოთხოვნა (წესების 9.1).
+ *
+ * მხოლოდ გაგზავნამდე: გზაში მყოფ ამანათს გაუქმება აღარ აჩერებს, იქ
+ * მყიდველს ჩაბარების შემდეგ დაბრუნება აქვს. სერვერი იმავე წესს ამოწმებს
+ * (`requestCancelByBuyer`), ეს ღილაკის საჩვენებლადაა.
+ */
+export function canBuyerRequestCancel(status: FulfillmentStatus): boolean {
+  return status === "new" || status === "confirmed";
+}
+
+type Tone = "neutral" | "pending" | "success" | "info" | "danger";
+
+/**
+ * ნაწილის სტატუსი მყიდველის ენაზე.
+ *
+ * ვენდორის იარლიყისგან (`FULFILLMENT_LABEL`) განსხვავდება: ვენდორი „ახალს"
+ * ხედავს, რადგან ეს მისი რიგია, მყიდველისთვის კი იგივე „მიღებულია".
+ * ორ გვერდს სჭირდება (`/orders` და შეკვეთის პირადი ბმული), ამიტომ აქაა.
+ */
+export const BUYER_PART_META: Record<FulfillmentStatus, { label: string; tone: Tone }> = {
+  new: { label: "მიღებულია", tone: "info" },
+  confirmed: { label: "დადასტურებული", tone: "info" },
+  shipped: { label: "გზაშია", tone: "pending" },
+  delivered: { label: "მიწოდებული", tone: "success" },
+  cancelled: { label: "გაუქმებული", tone: "neutral" },
+};
+
+/** გადახდის სტატუსი მყიდველის ენაზე, იგივე ორი გვერდისთვის */
+export const BUYER_PAYMENT_META: Record<PaymentStatus, { label: string; tone: Tone }> = {
+  pending: { label: "გადახდის მოლოდინში", tone: "pending" },
+  paid: { label: "გადახდილი", tone: "success" },
+  failed: { label: "გადახდა ვერ შესრულდა", tone: "danger" },
+  expired: { label: "ვადა ამოიწურა", tone: "neutral" },
+  refunded: { label: "თანხა დაბრუნებულია", tone: "neutral" },
+};

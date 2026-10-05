@@ -384,6 +384,9 @@ async function sweep(title) {
   const orders = await taggedDocs("orders", "customerName");
   for (const doc of orders) {
     await deleteSubcollection(doc.ref, "subOrders");
+    // ბმულის კოდი შეკვეთასთან ერთად: ობოლი კოდი არარსებულ შეკვეთაზე მიდის
+    const linkCode = doc.data().linkCode;
+    if (linkCode) await db.collection("orderLinks").doc(linkCode).delete();
     await doc.ref.delete();
   }
 
@@ -1350,7 +1353,13 @@ async function scenarioNotifications({
   const paidNotes = await inbox(customerUid);
   check("მყიდველს ქვითარი მისვლია", paidNotes[0]?.type, "order.paid");
   check("სათაური მყიდველის ენაზეა", paidNotes[0]?.title, "შეკვეთა მიღებულია");
-  check("ბმული შეკვეთებზეა", paidNotes[0]?.href, "/orders");
+  /* შეკვეთის პირად გვერდზე და არა `/orders`-ზე: სია მხოლოდ იმ ბრაუზერში
+     მუშაობს, სადაც შეკვეთა გაფორმდა (იხ. სცენარი 12). */
+  check(
+    "ბმული შეკვეთის პირად გვერდზეა",
+    /^\/o\/[A-Za-z0-9]{8}$/.test(paidNotes[0]?.href ?? ""),
+    true
+  );
   /* ნივთების სია მხოლოდ წერილშია და ბაზაში არ იწერება: ზარის ჩამონათვალში
      ის უადგილოა და დოკუმენტსაც ტყუილად ბერავს. */
   check("ნივთების სია ბაზაში არ ჩაწერილა", paidNotes[0]?.lines, undefined);
@@ -1510,6 +1519,170 @@ async function scenarioNotifications({
 
 /* ---------- გაშვება ---------- */
 
+async function scenarioOrderLink({ customerToken, customerUid, adminToken, vendorId }) {
+  console.log("\n12. შეკვეთის პირადი ბმული");
+
+  /* სტუმრად ნაყიდ შეკვეთამდე მყიდველს სხვა გზა არ აქვს: ბრაუზერის სესია
+     იკარგება, `/orders` კი სხვა ანგარიშის შეკვეთებს აჩვენებს. ამიტომ
+     ყველა შემოწმება აქ ტოკენის გარეშეა, ზუსტად ისე, როგორც ბმულს ხსნის
+     ადამიანი, ვინც არსად არ არის შესული. */
+  const productId = await makeProduct(vendorId, { stock: 3, price: 100 });
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  await pay(customerToken, data.orderId, true);
+
+  const orderRef = db.collection("orders").doc(data.orderId);
+  const subRef = orderRef.collection("subOrders").doc(vendorId);
+  const order = (await orderRef.get()).data();
+  const code = order.linkCode ?? "";
+  check("გადახდისას ბმულის კოდი შეიქმნა", /^[A-Za-z0-9]{8}$/.test(code), true);
+  check(
+    "კოდი ამ შეკვეთაზე მიდის",
+    (await db.collection("orderLinks").doc(code).get()).data()?.orderId,
+    data.orderId
+  );
+
+  const notesOf = async (type) =>
+    (
+      await db
+        .collection("users")
+        .doc(customerUid)
+        .collection("notifications")
+        .where("type", "==", type)
+        .get()
+    ).docs.map((d) => d.data());
+
+  const receipt = (await notesOf("order.paid")).find((note) => note.href?.includes(code));
+  check("ქვითრის ბმული შეკვეთის გვერდზე მიდის", receipt?.href, `/o/${code}`);
+
+  const page = await fetch(`${BASE_URL}/o/${code}`);
+  const html = await page.text();
+  check("გვერდი შესვლის გარეშე იხსნება", page.status, 200);
+  check("გვერდზე შეკვეთის ნომერია", html.includes(data.orderId.slice(0, 8)), true);
+  check("მყიდველის ტელეფონი გვერდზე არ ჩანს", html.includes(order.customerPhone), false);
+  check("მისამართი გვერდზე არ ჩანს", html.includes(order.deliveryAddress), false);
+  check("გვერდი საძიებოში არ ხვდება", html.includes("noindex"), true);
+  check("გაუქმების ღილაკი ჩანს", html.includes("გაუქმების მოთხოვნა"), true);
+
+  // შეკვეთის ნომერი ბმულად არ ვარგა: მას ვენდორიც და ბანკიც ხედავს
+  for (const [label, path] of [
+    ["არარსებული კოდი", "/o/AAAAAAAA"],
+    ["შეკვეთის ნომერი", `/o/${data.orderId}`],
+    ["ნაგავი", "/o/abc"],
+  ]) {
+    check(`${label}: 404`, (await fetch(`${BASE_URL}${path}`)).status, 404);
+  }
+  const unknown = await api("/api/o/AAAAAAAA", {
+    method: "POST",
+    body: { action: "cancel", vendorId, reason: "x" },
+  });
+  check("არარსებული კოდით მოთხოვნა არ გადის", unknown.status, 404);
+
+  const noReason = await api(`/api/o/${code}`, {
+    method: "POST",
+    body: { action: "cancel", vendorId, reason: "  " },
+  });
+  check("მიზეზის გარეშე არ გადის", noReason.status, 400);
+
+  const early = await api(`/api/o/${code}`, {
+    method: "POST",
+    body: { action: "return", vendorId, reason: `${TAG} ადრეული` },
+  });
+  check("ჩაბარებამდე დაბრუნება ბმულითაც არ გადის", early.status, 409);
+
+  const asked = await api(`/api/o/${code}`, {
+    method: "POST",
+    body: { action: "cancel", vendorId, reason: `${TAG} გადავიფიქრე` },
+  });
+  check("ბმულით გაუქმება მოითხოვა, შესვლის გარეშე", asked.status, 200);
+  const requested = (await subRef.get()).data();
+  check("მოთხოვნა ჩაიწერა", requested.cancelRequested, true);
+  check("მოთხოვნა მყიდველისაა", requested.cancelRequestedBy, "buyer");
+  check("სტატუსი ჯერ არ შეცვლილა", requested.status, "new");
+
+  const again = await api(`/api/o/${code}`, {
+    method: "POST",
+    body: { action: "cancel", vendorId, reason: `${TAG} მეორედ` },
+  });
+  check("მეორედ მოთხოვნა არ გადის", again.status, 409);
+
+  /* ვენდორს დადასტურება შეუძლია, გაგზავნა კი არა: მოთხოვნის შემდეგ
+     გაგზავნილი ამანათი მყიდველს მიუვიდოდა, ფული კი მაინც დაბრუნდებოდა. */
+  const vendorToken = await idTokenFor(vendorId);
+  const confirm = await api("/api/vendor/orders/status", {
+    token: vendorToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, status: "confirmed" },
+  });
+  check("დადასტურება მოთხოვნის დროსაც გადის", confirm.status, 200);
+  const ship = await api("/api/vendor/orders/status", {
+    token: vendorToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, status: "shipped" },
+  });
+  check("გაგზავნა მოთხოვნის დროს არ გადის", ship.status, 409);
+  check("ამანათი არ გასულა", (await subRef.get()).data().status, "confirmed");
+
+  const queue = await api("/api/admin/orders/cancellations", { token: adminToken });
+  const row = (queue.data.rows ?? []).find(
+    (item) => item.orderId === data.orderId && item.vendorId === vendorId
+  );
+  check("მოთხოვნა ადმინის რიგშია", row?.kind, "cancel");
+  check("რიგში მყიდველის მოთხოვნადაა", row?.requestedBy, "buyer");
+
+  const done = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, reason: row?.reason },
+  });
+  check("ადმინმა გაატარა", done.status, 200);
+  const settled = (await subRef.get()).data();
+  check("ნაწილი გაუქმდა", settled.status, "cancelled");
+  check("თანხის დაბრუნება ჩაიწერა", settled.refund?.method, "test");
+  check("მარაგი დაბრუნდა", (await readProduct(productId)).stock, 3);
+
+  const cancelNote = (await notesOf("order.cancelled")).find((note) => note.href === `/o/${code}`);
+  check("გაუქმების შეტყობინებაც ბმულზე მიდის", Boolean(cancelNote), true);
+
+  const after = await (await fetch(`${BASE_URL}/o/${code}`)).text();
+  check("გვერდი ამბობს, რომ თანხა დაბრუნდა", after.includes("თანხა დაბრუნდა"), true);
+  check("გაუქმების ღილაკი აღარ ჩანს", after.includes("გაუქმების მოთხოვნა"), false);
+
+  /* დაბრუნებაც ბმულით: მეორე შეკვეთა, ბოლომდე მიყვანილი. */
+  const second = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  await pay(customerToken, second.data.orderId, true);
+  const secondCode = (await db.collection("orders").doc(second.data.orderId).get()).data().linkCode;
+  check("ყოველ შეკვეთას თავისი კოდი აქვს", Boolean(secondCode) && secondCode !== code, true);
+  for (const step of ["confirmed", "shipped", "delivered"]) {
+    await api("/api/vendor/orders/status", {
+      token: vendorToken,
+      method: "POST",
+      body: { orderId: second.data.orderId, vendorId, status: step },
+    });
+  }
+  const statusNote = (await notesOf("order.status")).find((note) => note.href === `/o/${secondCode}`);
+  check("სტატუსის შეტყობინებაც ბმულზე მიდის", Boolean(statusNote), true);
+
+  const returned = await api(`/api/o/${secondCode}`, {
+    method: "POST",
+    body: { action: "return", vendorId, reason: `${TAG} ზომა არ მოერგო` },
+  });
+  check("ბმულით დაბრუნება მოითხოვა", returned.status, 200);
+  const secondSub = await db
+    .collection("orders")
+    .doc(second.data.orderId)
+    .collection("subOrders")
+    .doc(vendorId)
+    .get();
+  check("დაბრუნების მოთხოვნა ჩაიწერა", secondSub.data().returnRequested, true);
+
+  /* კოდი შეკვეთას ეკუთვნის და არა მყიდველს: სხვა ნაწილი მისით არ იხსნება. */
+  const foreign = await api(`/api/o/${code}`, {
+    method: "POST",
+    body: { action: "return", vendorId: "not-a-vendor", reason: `${TAG} სხვისი` },
+  });
+  check("კოდით სხვა ნაწილი არ იხსნება", foreign.status, 409);
+}
+
 async function main() {
   console.log(`შეკვეთის ნაკადის შემოწმება: ${BASE_URL}`);
 
@@ -1539,6 +1712,7 @@ async function main() {
   await scenarioPayoutDebt(context);
   await scenarioReturn(context);
   await scenarioNotifications(context);
+  await scenarioOrderLink(context);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

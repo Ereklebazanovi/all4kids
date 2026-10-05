@@ -30,6 +30,12 @@ export interface CancellationRow {
    */
   kind: "cancel" | "return";
   /**
+   * გაუქმებაზე: ვინ ითხოვს. მყიდველის მოთხოვნა (9.1) და ვენდორისა (9.2)
+   * ადმინისთვის ერთი ნაბიჯია, მაგრამ ზარისას სხვადასხვა კითხვაა: ერთს
+   * „რატომ გადაიფიქრეთ" ეკითხება, მეორეს „ნივთი რატომ არ გაქვთ".
+   */
+  requestedBy: "vendor" | "buyer";
+  /**
    * რამდენი უნდა დაუბრუნდეს მყიდველს.
    *
    * `vendorEarnings` ვენდორის წილია და აქ არასწორი ციფრია: მყიდველმა
@@ -166,9 +172,11 @@ export async function GET(request: Request) {
           /* რიგი მოთხოვნის დროზე დგება და არა შეკვეთის შექმნაზე: ადმინს
              ის აინტერესებს, ვინ უფრო დიდხანს ელოდება პასუხს. */
           createdAt:
-            (kind === "return" ? sub.returnRequestedAt : undefined) ??
+            (kind === "return" ? sub.returnRequestedAt : sub.cancelRequestedAt) ??
             sub.createdAt,
           kind,
+          requestedBy:
+            kind === "cancel" && sub.cancelRequestedBy === "buyer" ? "buyer" : "vendor",
           refundAmount: sub.itemsTotal + sub.deliveryFee,
           bankPaid: Boolean(order.bogOrderId),
           refundStarted: Boolean(sub.refundStartedAt),

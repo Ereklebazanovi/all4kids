@@ -210,31 +210,30 @@ export default function OrderLinkView({
                   </p>
                 )}
 
-                {canCancel && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-fit"
-                    onClick={() => {
-                      setError("");
-                      setAction({ kind: "cancel", vendorId: part.vendorId });
-                    }}
-                  >
-                    გაუქმების მოთხოვნა
-                  </Button>
-                )}
-                {canReturn && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-fit"
-                    onClick={() => {
-                      setError("");
-                      setAction({ kind: "return", vendorId: part.vendorId });
-                    }}
-                  >
-                    დაბრუნების მოთხოვნა
-                  </Button>
+                {/* მოქმედება ცალკე ზოლშია, ახსნით: მშობელმა ჯერ უნდა წაიკითხოს,
+                    რა უფლება აქვს და რა მოხდება, და მხოლოდ მერე დააჭიროს.
+                    ღილაკი outline-ია და არა წითელი: ეს მოთხოვნაა და არა
+                    წაშლა, წითელი კი ზედმეტად გააშინებდა. ადრე აქ ghost
+                    ღილაკი იდგა, და ის მიგდებულ ტექსტს ჰგავდა, არა ღილაკს. */}
+                {(canCancel || canReturn) && (
+                  <div className="mt-1 flex flex-col gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm leading-relaxed text-gray-600">
+                      {canCancel
+                        ? "გადაიფიქრეთ? სანამ მაღაზია ამანათს გააგზავნის, შეკვეთის გაუქმება შეგიძლიათ. თანხა იმ ბარათზე დაგიბრუნდებათ, საიდანაც გადაიხადეთ."
+                        : "რამე არ მოგერგოთ? ჩაბარებიდან 14 დღის განმავლობაში ნივთის დაბრუნება შეგიძლიათ."}
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0 self-start sm:self-auto"
+                      onClick={() => {
+                        setError("");
+                        setAction({ kind: canCancel ? "cancel" : "return", vendorId: part.vendorId });
+                      }}
+                    >
+                      {canCancel ? "შეკვეთის გაუქმება" : "ნივთის დაბრუნება"}
+                    </Button>
+                  </div>
                 )}
               </li>
             );

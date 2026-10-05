@@ -1566,7 +1566,7 @@ async function scenarioOrderLink({ customerToken, customerUid, adminToken, vendo
   check("მყიდველის ტელეფონი გვერდზე არ ჩანს", html.includes(order.customerPhone), false);
   check("მისამართი გვერდზე არ ჩანს", html.includes(order.deliveryAddress), false);
   check("გვერდი საძიებოში არ ხვდება", html.includes("noindex"), true);
-  check("გაუქმების ღილაკი ჩანს", html.includes("გაუქმების მოთხოვნა"), true);
+  check("გაუქმების ღილაკი ჩანს", html.includes("გადაიფიქრეთ?"), true);
 
   // შეკვეთის ნომერი ბმულად არ ვარგა: მას ვენდორიც და ბანკიც ხედავს
   for (const [label, path] of [
@@ -1650,7 +1650,7 @@ async function scenarioOrderLink({ customerToken, customerUid, adminToken, vendo
 
   const after = await (await fetch(`${BASE_URL}/o/${code}`)).text();
   check("გვერდი ამბობს, რომ თანხა დაბრუნდა", after.includes("თანხა დაბრუნდა"), true);
-  check("გაუქმების ღილაკი აღარ ჩანს", after.includes("გაუქმების მოთხოვნა"), false);
+  check("გაუქმების ღილაკი აღარ ჩანს", after.includes("გადაიფიქრეთ?"), false);
 
   /* დაბრუნებაც ბმულით: მეორე შეკვეთა, ბოლომდე მიყვანილი. */
   const second = await checkout(customerToken, [{ productId, quantity: 1 }]);

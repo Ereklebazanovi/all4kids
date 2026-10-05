@@ -364,7 +364,7 @@ export default function VendorProfilePage() {
                   ერთი და იმავე ვადის სამი ჩანაწერი გამოვიდოდა. */}
               <Field
                 label="ვადა თბილისში"
-                hint={`ცარიელი ველი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.tbilisi} სამუშაო დღე`}
+                hint={`ცარიელი ველი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.tbilisi} სამუშაო დღე. ცვლილება მხოლოდ ახალ შეკვეთებს ეხება.`}
               >
                 <Select
                   value={daysTbilisi}
@@ -384,7 +384,7 @@ export default function VendorProfilePage() {
 
               <Field
                 label="ვადა რეგიონებში"
-                hint={`ცარიელი ველი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.regions} სამუშაო დღე`}
+                hint={`ცარიელი ველი ნიშნავს პლატფორმის ვადას: ${PLATFORM_DELIVERY_DAYS.regions} სამუშაო დღე. ცვლილება მხოლოდ ახალ შეკვეთებს ეხება.`}
               >
                 <Select
                   value={daysRegions}

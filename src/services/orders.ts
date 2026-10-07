@@ -62,7 +62,12 @@ export async function getVendorOrders(vendorId: string): Promise<VendorOrder[]> 
     query(
       collectionGroup(db, COLLECTIONS.subOrders),
       where("vendorId", "==", vendorId),
-      where("paymentStatus", "==", "paid"),
+      /* `refunded`-იც, თორემ მთლიანად გაუქმებული შეკვეთა სიიდან ქრებოდა:
+         ბოლო მაღაზიის გაუქმება შეკვეთას `refunded`-ად აქცევს, და ვენდორი
+         ვეღარ ხედავდა, რომ ის გაუქმდა და თანხა აღარ ერიცხება. პანელს ამის
+         ადგილი ისედაც აქვს („დასრულებული", „გაუქმდა"). ინდექსი იგივეა:
+         `in` მასზე ტოლობასავით მუშაობს. */
+      where("paymentStatus", "in", ["paid", "refunded"]),
       orderBy("createdAt", "desc"),
       fsLimit(PANEL_LIMIT)
     )

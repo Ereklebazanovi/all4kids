@@ -35,7 +35,8 @@ export default function VendorHomePage() {
       setStats({
         products: products.length,
         pendingProducts: products.filter((item) => item.status === "pending").length,
-        orders: orders.length,
+        // გაუქმებული შეკვეთა სიაში ჩანს, მაგრამ რიცხვში არ ითვლება
+        orders: orders.filter((item) => item.status !== "cancelled").length,
         newOrders: orders.filter((item) => item.status === "new").length,
         balance: vendor?.pendingBalance ?? 0,
       })

@@ -89,6 +89,11 @@ async function loadLinkedOrder(code: string): Promise<LinkedOrder | null> {
       cancelRequested: Boolean(sub.cancelRequested),
       returnRequested: Boolean(sub.returnRequested),
       refunded: sub.status === "cancelled" && Boolean(sub.refund),
+      // ვენდორის საკუთარი მოთხოვნის უარი მყიდველის საქმე არ არის
+      rejected:
+        sub.rejectedRequest?.by === "buyer" && sub.status !== "cancelled"
+          ? { kind: sub.rejectedRequest.kind, reason: sub.rejectedRequest.reason }
+          : null,
     })),
   };
 }

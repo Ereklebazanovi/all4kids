@@ -1688,6 +1688,105 @@ async function scenarioOrderLink({ customerToken, customerUid, adminToken, vendo
   check("კოდით სხვა ნაწილი არ იხსნება", foreign.status, 409);
 }
 
+async function scenarioReject({ customerToken, customerUid, adminToken, vendorId }) {
+  console.log("\n13. მოთხოვნაზე უარი");
+
+  /* აქამდე ადმინს მხოლოდ „დადასტურება" ჰქონდა, ანუ უსაფუძვლო მოთხოვნა
+     რიგში სამუდამოდ რჩებოდა და ვენდორს გაგზავნა ებლოკებოდა. */
+  const productId = await makeProduct(vendorId, { stock: 3, price: 100 });
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  await pay(customerToken, data.orderId, true);
+
+  const orderRef = db.collection("orders").doc(data.orderId);
+  const subRef = orderRef.collection("subOrders").doc(vendorId);
+  const code = (await orderRef.get()).data().linkCode;
+  const reject = (body, token = adminToken) =>
+    api("/api/admin/orders/cancellations", {
+      token,
+      method: "POST",
+      body: { action: "reject", orderId: data.orderId, vendorId, ...body },
+    });
+
+  check("მოთხოვნის გარეშე უარი არ გადის", (await reject({ reason: `${TAG} არაფერი` })).status, 409);
+
+  const asked = await api(`/api/o/${code}`, {
+    method: "POST",
+    body: { action: "cancel", vendorId, reason: `${TAG} გადავიფიქრე` },
+  });
+  check("მყიდველმა გაუქმება მოითხოვა", asked.status, 200);
+
+  check("მყიდველს უარის თქმა არ შეუძლია", (await reject({ reason: `${TAG} x` }, customerToken)).status, 403);
+  check("მიზეზის გარეშე უარი არ გადის", (await reject({ reason: "  " })).status, 400);
+
+  /* ბანკისთვის უკვე გაგზავნილ დაბრუნებაზე უარი რიგიდან ამოიღებდა ერთადერთ
+     ჩანაწერს, რომელიც ამბობს, რომ ფული შეიძლება გზაშია. */
+  await subRef.update({ refundStartedAt: Date.now() });
+  check("ბანკში დაწყებულ დაბრუნებაზე უარი არ გადის", (await reject({ reason: `${TAG} გვიან` })).status, 409);
+  await subRef.update({ refundStartedAt: null });
+
+  const balanceBefore = await readVendorBalance(vendorId);
+  const rejected = await reject({ reason: `${TAG} ამანათი უკვე შეფუთულია` });
+  check("ადმინმა უარი თქვა", rejected.status, 200);
+
+  const after = (await subRef.get()).data();
+  check("მოთხოვნა დაიხურა", after.cancelRequested, false);
+  check("უარი ჩანაწერზე დარჩა", after.rejectedRequest?.kind, "cancel");
+  check("უარი მყიდველის მოთხოვნაზეა", after.rejectedRequest?.by, "buyer");
+  check("მიზეზი შეინახა", after.rejectedRequest?.reason, `${TAG} ამანათი უკვე შეფუთულია`);
+  check("შეკვეთა ცოცხალია", after.status, "new");
+  check("ფული არ შეხებია", await readVendorBalance(vendorId), balanceBefore);
+  check("მარაგი არ დაბრუნებულა", (await readProduct(productId)).stock, 2);
+
+  const queue = await api("/api/admin/orders/cancellations", { token: adminToken });
+  check(
+    "რიგიდან გაქრა",
+    (queue.data.rows ?? []).some((row) => row.orderId === data.orderId),
+    false
+  );
+
+  const notes = (
+    await db
+      .collection("users")
+      .doc(customerUid)
+      .collection("notifications")
+      .where("type", "==", "order.requestRejected")
+      .get()
+  ).docs.map((d) => d.data());
+  check("მყიდველს უარი ეცნობა", notes.some((note) => note.href === `/o/${code}`), true);
+
+  const page = await (await fetch(`${BASE_URL}/o/${code}`)).text();
+  check("უარი შეკვეთის გვერდზე ჩანს", page.includes("გაუქმების მოთხოვნა არ დაკმაყოფილდა"), true);
+
+  // ვენდორს გაგზავნა ისევ შეუძლია
+  const vendorToken = await idTokenFor(vendorId);
+  for (const step of ["confirmed", "shipped"]) {
+    const moved = await api("/api/vendor/orders/status", {
+      token: vendorToken,
+      method: "POST",
+      body: { orderId: data.orderId, vendorId, status: step },
+    });
+    check(`უარის შემდეგ „${step}" გადის`, moved.status, 200);
+  }
+
+  const late = await api(`/api/o/${code}`, {
+    method: "POST",
+    body: { action: "cancel", vendorId, reason: `${TAG} გვიან` },
+  });
+  check("გაგზავნის შემდეგ გაუქმება აღარ გადის", late.status, 409);
+
+  await api("/api/vendor/orders/status", {
+    token: vendorToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, status: "delivered" },
+  });
+  const returned = await api(`/api/o/${code}`, {
+    method: "POST",
+    body: { action: "return", vendorId, reason: `${TAG} ზომა` },
+  });
+  check("ახალი მოთხოვნა უარის შემდეგაც გადის", returned.status, 200);
+  check("ახალი მოთხოვნა ძველ უარს ასუფთავებს", (await subRef.get()).data().rejectedRequest, null);
+}
+
 async function main() {
   console.log(`შეკვეთის ნაკადის შემოწმება: ${BASE_URL}`);
 
@@ -1718,6 +1817,7 @@ async function main() {
   await scenarioReturn(context);
   await scenarioNotifications(context);
   await scenarioOrderLink(context);
+  await scenarioReject(context);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

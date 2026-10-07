@@ -17,6 +17,7 @@ import { adminUids, notify } from "@/lib/server/notify";
 import { ensureOrderLink } from "@/lib/server/order-links";
 import { orderLinkPath } from "@/lib/order-link";
 import { TERMS_VERSION } from "@/content/legal/terms";
+import { COMPANY } from "@/content/legal/company";
 import type {
   FulfillmentStatus,
   Order,
@@ -1093,6 +1094,7 @@ export async function requestReturn(
       returnRequested: true,
       returnReason: reason,
       returnRequestedAt: now,
+      rejectedRequest: null,
       updatedAt: now,
     });
   });
@@ -1167,6 +1169,7 @@ export async function requestCancelBySeller(
       cancelReason: reason,
       cancelRequestedBy: "vendor",
       cancelRequestedAt: now,
+      rejectedRequest: null,
       updatedAt: now,
     });
   });
@@ -1242,6 +1245,7 @@ export async function requestCancelByBuyer(
       cancelReason: reason,
       cancelRequestedBy: "buyer",
       cancelRequestedAt: now,
+      rejectedRequest: null,
       updatedAt: now,
     });
   });
@@ -1480,4 +1484,117 @@ export async function cancelSubOrder(
       },
     ]);
   }
+}
+
+/**
+ * გაუქმების ან დაბრუნების მოთხოვნის უარყოფა. მხოლოდ ადმინიდან.
+ *
+ * აქამდე რიგში მხოლოდ „დადასტურება" იყო: უსაფუძვლო მოთხოვნა (30 ლარამდე
+ * ნივთის უმიზეზო დაბრუნება, გამოყენებული ნივთი, ვენდორის დაუსაბუთებელი
+ * გაუქმება) რიგში სამუდამოდ რჩებოდა, მყიდველი პასუხს ვერ იღებდა, ვენდორს
+ * კი გაგზავნა ებლოკებოდა (`setSubOrderStatus`).
+ *
+ * ფული არ მოძრაობს: მოთხოვნა იხურება და მიზეზი ჩანაწერზე რჩება
+ * (`rejectedRequest`), რომ მყიდველმაც და ვენდორმაც გვერდზე დაინახონ და არა
+ * მხოლოდ შეტყობინებაში. ახალი მოთხოვნა ამ ჩანაწერს ასუფთავებს.
+ *
+ * **ბანკისთვის უკვე გაგზავნილ დაბრუნებაზე უარი არ შეიძლება.** თუ
+ * `refundStartedAt` წერია, ფული შეიძლება უკვე გზაშია, და უარი რიგიდან
+ * ამოიღებდა ერთადერთ ჩანაწერს, რომელიც ამას ამბობს.
+ */
+export async function rejectSubOrderRequest(
+  orderId: string,
+  vendorId: string,
+  reason: string
+): Promise<void> {
+  const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
+  const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
+
+  let outcome: {
+    kind: "cancel" | "return";
+    by: "vendor" | "buyer";
+    customerUid: string;
+    email: string;
+    linkCode: string | null;
+  } | null = null;
+
+  await adminDb.runTransaction(async (tx) => {
+    outcome = null;
+    const [orderSnap, subSnap] = await Promise.all([tx.get(orderRef), tx.get(subRef)]);
+    if (!orderSnap.exists || !subSnap.exists) {
+      throw new CancelError("შეკვეთა ვერ მოიძებნა");
+    }
+    const order = orderSnap.data() as Order;
+    const sub = subSnap.data() as SubOrder;
+
+    if (sub.status === "cancelled") {
+      throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია, უარის თქმა აღარ შეიძლება.");
+    }
+    if (sub.refundStartedAt) {
+      throw new CancelError(
+        "ამ შეკვეთის დაბრუნება ბანკს უკვე გაეგზავნა. ჯერ შეამოწმეთ manager.bog.ge-ზე: თუ თანხა დაბრუნდა, გაატარეთ გაუქმება."
+      );
+    }
+    const kind = sub.returnRequested ? "return" : sub.cancelRequested ? "cancel" : null;
+    if (!kind) {
+      throw new CancelError("ამ შეკვეთაზე მოთხოვნა აღარ არის. განაახლეთ გვერდი.");
+    }
+    const by = kind === "return" || sub.cancelRequestedBy === "buyer" ? "buyer" : "vendor";
+
+    const now = Date.now();
+    tx.update(subRef, {
+      cancelRequested: false,
+      returnRequested: false,
+      rejectedRequest: { kind, by, reason, at: now },
+      updatedAt: now,
+    });
+
+    outcome = {
+      kind,
+      by,
+      customerUid: order.customerUid,
+      email: order.customerEmail ?? "",
+      linkCode: order.linkCode ?? null,
+    };
+  });
+
+  if (!outcome) return;
+  const { kind, by, customerUid, email, linkCode } = outcome as {
+    kind: "cancel" | "return";
+    by: "vendor" | "buyer";
+    customerUid: string;
+    email: string;
+    linkCode: string | null;
+  };
+
+  /* SMS არ მიდის: ეს ფასიანი არხის ხუთ მოვლენაში არ შედის. მყიდველი
+     პასუხს მეილით, ზარით და შეკვეთის გვერდზე ხედავს, ადმინს კი რიგში
+     მყიდველის ნომერი უწერია, თუ მეილი არ აქვს. */
+  const subject = kind === "return" ? "დაბრუნების მოთხოვნა" : "გაუქმების მოთხოვნა";
+  await notify([
+    ...(by === "buyer"
+      ? [
+          {
+            uid: customerUid,
+            email,
+            type: "order.requestRejected" as const,
+            title: `${subject} არ დაკმაყოფილდა`,
+            body: `მიზეზი: ${reason}. კითხვა თუ გაქვთ, დაგვირეკეთ: ${COMPANY.phone}.`,
+            ...buyerLink(await ensureOrderLink(orderId, linkCode)),
+          },
+        ]
+      : []),
+    {
+      uid: vendorId,
+      type: "order.requestRejected" as const,
+      title: by === "buyer" ? `მყიდველის ${subject} არ დაკმაყოფილდა` : `${subject} არ დაკმაყოფილდა`,
+      body:
+        by === "vendor"
+          ? `მიზეზი: ${reason}. შეკვეთა უნდა შესრულდეს: დაადასტურეთ და გააგზავნეთ.`
+          : kind === "cancel"
+            ? `მიზეზი: ${reason}. შეკვეთა ჩვეულებრივ გააგრძელეთ: დაადასტურეთ და გააგზავნეთ.`
+            : `მიზეზი: ${reason}. ნივთი მყიდველთან რჩება, ბალანსი არ იცვლება.`,
+      href: "/vendor/orders",
+    },
+  ]);
 }

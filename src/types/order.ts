@@ -319,6 +319,18 @@ export interface SubOrder {
   refundStartedAt?: number | null;
   /** რა დაუბრუნდა მყიდველს და როგორ. იწერება გაუქმების ტრანზაქციაში. */
   refund?: SubOrderRefund | null;
+  /**
+   * ბოლო მოთხოვნა, რომელზეც ადმინმა უარი თქვა, მიზეზით.
+   *
+   * ჩანაწერზე რჩება და არა მხოლოდ შეტყობინებაში: მეილის გარეშე მყიდველი
+   * პასუხს მხოლოდ შეკვეთის გვერდზე დაინახავს. ახალი მოთხოვნა მას ასუფთავებს.
+   */
+  rejectedRequest?: {
+    kind: "cancel" | "return";
+    by: "vendor" | "buyer";
+    reason: string;
+    at: number;
+  } | null;
 
   createdAt: number;
   updatedAt: number;

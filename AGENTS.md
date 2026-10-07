@@ -286,7 +286,14 @@ inside the catalog once a parent is selected.
   without a refund record, and a buyer return cannot be settled until the
   admin confirms the item came back (`returnReceivedAt`), or the buyer keeps
   both the item and the money. An unpaid sub-order gets neither the "money
-  is on its way" text nor the paid SMS, since both would be false.
+  is on its way" text nor the paid SMS, since both would be false. The
+  queue can also **reject** a request (`rejectSubOrderRequest`): no money
+  moves, the request closes, and the reason is stored on the sub-order
+  (`rejectedRequest`) as well as notified, because a buyer without email
+  only ever sees it on the order page. Before this, an unfounded request sat
+  in the queue forever and kept the vendor from shipping. A request whose
+  refund already reached the bank (`refundStartedAt`) cannot be rejected,
+  since that would delete the one record saying money may be in flight.
 - **A write that somebody else must hear about belongs on the server.** Saving a
   product or a service puts it in the moderation queue, and the admin has to be
   told: writing a notification for another user is something the browser cannot

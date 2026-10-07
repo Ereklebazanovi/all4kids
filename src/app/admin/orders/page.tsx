@@ -628,6 +628,8 @@ function CancellationQueue() {
      ტესტზე ფანჯარა დაიხურა, სექცია გაქრა, და ადმინმა ვერ გაიგო, დაბრუნდა
      თუ არა ფული. */
   const [done, setDone] = useState("");
+  /* რომელ ჩანაწერზეა უარის ფანჯარა გახსნილი */
+  const [rejecting, setRejecting] = useState<CancellationRow | null>(null);
 
   /* ჩატვირთვის მდგომარეობა აქ განზრახ არ არის: ცარიელი რიგი ისედაც არაფერს
      ხატავს, ანუ სქელეტონს არაფრისგან უნდა დაეცვა თვალი. */
@@ -711,6 +713,56 @@ function CancellationQueue() {
     }
   }
 
+  /* უარი მოთხოვნაზე. ფული არ მოძრაობს: მოთხოვნა იხურება, მიზეზი კი
+     მყიდველს და ვენდორს მიდის და შეკვეთის გვერდზეც ჩანს. */
+  async function reject(row: CancellationRow, reason: string) {
+    if (!firebaseUser) return;
+    const key = `${row.orderId}:${row.vendorId}`;
+    setBusyKey(key);
+    setError("");
+    try {
+      const token = await firebaseUser.getIdToken();
+      const response = await withTimeout(
+        fetch("/api/admin/orders/cancellations", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            action: "reject",
+            orderId: row.orderId,
+            vendorId: row.vendorId,
+            reason,
+          }),
+        })
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(data.error ?? "ოპერაცია ვერ შესრულდა");
+        return;
+      }
+      setDone(
+        `#${row.orderId.slice(0, 8)}, ${row.vendorName}: მოთხოვნაზე უარი ითქვა, ფული არ მოძრაობს. ${
+          row.kind === "return" || row.requestedBy === "buyer"
+            ? "მყიდველს მეილით და შეკვეთის გვერდზე ეცნობა."
+            : "ვენდორს ეცნობა, რომ შეკვეთა უნდა შეასრულოს."
+        }`
+      );
+      setRows((previous) =>
+        previous.filter(
+          (item) =>
+            item.orderId !== row.orderId || item.vendorId !== row.vendorId
+        )
+      );
+      setRejecting(null);
+    } catch (caught) {
+      setError(actionError(caught));
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   if (rows.length === 0 && !done) return null;
 
   /* ფანჯრის ტექსტი იმაზეა დამოკიდებული, საიდან ბრუნდება ფული. ყოველი
@@ -744,7 +796,7 @@ function CancellationQueue() {
       <SectionHeading title="გაუქმება და დაბრუნება" />
 
       {done && <Notice tone="success">{done}</Notice>}
-      {error && !pending && <Notice>{error}</Notice>}
+      {error && !pending && !rejecting && <Notice>{error}</Notice>}
 
       <ul className="flex flex-col gap-3">
         {rows.map((row) => {
@@ -840,6 +892,21 @@ function CancellationQueue() {
                       ? "დაბრუნების გატარება"
                       : "გაუქმების დადასტურება"}
                 </Button>
+                {/* უარი ცალკე ღილაკია და არა ფანჯრის ვარიანტი: ორი
+                    საპირისპირო გადაწყვეტილება ერთ ფანჯარაში ერთი
+                    შემთხვევითი დაჭერით აირეოდა. */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busyKey === key}
+                  onClick={() => {
+                    setError("");
+                    setDone("");
+                    setRejecting(row);
+                  }}
+                >
+                  უარი
+                </Button>
                 <a
                   href={`tel:${row.customerPhone}`}
                   className="text-sm text-secondary-700 hover:underline"
@@ -932,6 +999,44 @@ function CancellationQueue() {
           </div>
         )}
       </ConfirmDialog>
+
+      <ConfirmDialog
+        open={rejecting !== null}
+        title={rejecting?.kind === "return" ? "დაბრუნებაზე უარი" : "გაუქმებაზე უარი"}
+        description={
+          rejecting
+            ? [
+                `#${rejecting.orderId.slice(0, 8)}, ${rejecting.vendorName}.`,
+                "ფული არ მოძრაობს და შეკვეთა ჩვეულებრივ გრძელდება.",
+                rejecting.kind === "return" || rejecting.requestedBy === "buyer"
+                  ? `მიზეზს მყიდველი მეილით და შეკვეთის გვერდზე ნახავს. SMS არ იგზავნება, ამიტომ თუ მეილი არ აქვს, დაურეკეთ: ${rejecting.customerPhone}.`
+                  : "მიზეზს ვენდორი ნახავს, და შეკვეთა მან უნდა შეასრულოს.",
+              ].join(" ")
+            : undefined
+        }
+        prompt={{
+          label: "უარის მიზეზი",
+          hint: "ამ ტექსტს მოთხოვნის ავტორი წაიკითხავს",
+          placeholder:
+            rejecting?.kind === "return"
+              ? "მაგალითად: 30 ლარამდე ნივთზე უმიზეზო დაბრუნება არ მოქმედებს"
+              : "მაგალითად: ამანათი უკვე კურიერს გადაეცა",
+          required: true,
+        }}
+        confirmLabel="უარის გაგზავნა"
+        cancelLabel="დახურვა"
+        busy={
+          rejecting !== null &&
+          busyKey === `${rejecting.orderId}:${rejecting.vendorId}`
+        }
+        busyLabel="იგზავნება"
+        error={rejecting && error ? error : undefined}
+        onConfirm={(reason) => rejecting && reject(rejecting, reason)}
+        onCancel={() => {
+          setRejecting(null);
+          setError("");
+        }}
+      />
     </section>
   );
 }

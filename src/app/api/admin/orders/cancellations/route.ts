@@ -3,7 +3,7 @@ import { getUidFromRequest } from "@/lib/server/auth";
 import { isSuperAdmin } from "@/lib/server/roles";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import { CancelError } from "@/lib/server/orders";
+import { CancelError, rejectSubOrderRequest } from "@/lib/server/orders";
 import { BogError } from "@/lib/server/bog";
 import { cancelWithRefund } from "@/lib/server/refunds";
 import type { Order, OrderItem, SubOrder, Vendor } from "@/types";
@@ -206,9 +206,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
   }
 
-  const { orderId, vendorId, reason, manualRefund, itemReturned } = (await request
+  const { action, orderId, vendorId, reason, manualRefund, itemReturned } = (await request
     .json()
     .catch(() => ({}))) as {
+    /** `reject`: უარი მოთხოვნაზე. სხვა ნებისმიერი მნიშვნელობა გატარებაა. */
+    action?: string;
     orderId?: string;
     vendorId?: string;
     reason?: string;
@@ -221,6 +223,25 @@ export async function POST(request: Request) {
       { error: "შეკვეთა ან ვენდორი მითითებული არ არის" },
       { status: 400 }
     );
+  }
+
+  /* უარი ფულს არ ეხება და მიზეზი სავალდებულოა: მას მყიდველი და ვენდორი
+     კითხულობენ, და მიზეზის გარეშე უარი ზარად იქცევა. */
+  if (action === "reject") {
+    const text = (reason ?? "").trim().slice(0, 500);
+    if (!text) {
+      return NextResponse.json({ error: "მიუთითეთ უარის მიზეზი" }, { status: 400 });
+    }
+    try {
+      await rejectSubOrderRequest(orderId, vendorId, text);
+      return NextResponse.json({ ok: true });
+    } catch (error) {
+      if (error instanceof CancelError) {
+        return NextResponse.json({ error: error.message }, { status: 409 });
+      }
+      console.error("rejectSubOrderRequest failed", error);
+      return NextResponse.json({ error: "ოპერაცია ვერ შესრულდა" }, { status: 500 });
+    }
   }
 
   try {

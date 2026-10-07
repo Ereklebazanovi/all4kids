@@ -461,6 +461,19 @@ export default function VendorOrdersPage() {
                 ) : (
                   (step || order.status !== "cancelled") && (
                     <div className="flex flex-col gap-3 border-t border-gray-200 p-4">
+                      {/* ადმინის უარი მოთხოვნაზე: ვენდორმა უნდა იცოდეს,
+                          რატომ გაიხსნა გაგზავნა ისევ და რომ შეკვეთა მან
+                          უნდა შეასრულოს. */}
+                      {order.rejectedRequest && order.status !== "cancelled" && (
+                        <Notice tone="pending">
+                          {order.rejectedRequest.by === "vendor"
+                            ? "გაუქმების მოთხოვნა არ დაკმაყოფილდა, შეკვეთა უნდა შესრულდეს."
+                            : order.rejectedRequest.kind === "return"
+                              ? "მყიდველის დაბრუნების მოთხოვნა არ დაკმაყოფილდა, ნივთი მასთან რჩება."
+                              : "მყიდველის გაუქმების მოთხოვნა არ დაკმაყოფილდა, შეკვეთა ჩვეულებრივ გააგრძელეთ."}{" "}
+                          მიზეზი: {order.rejectedRequest.reason}
+                        </Notice>
+                      )}
                       {/* ეტაპების ზოლი ღილაკის თავზე.
 
                           ადრე აქ მხოლოდ ერთი ცვალებადი ღილაკი იდგა და ის

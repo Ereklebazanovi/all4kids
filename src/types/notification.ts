@@ -10,6 +10,9 @@ export type NotificationType =
   | "order.cancelled"
   | "order.cancelRequested"
   | "order.returnRequested"
+  /* ადმინმა გაუქმების ან დაბრუნების მოთხოვნაზე უარი თქვა. ფული არ მოძრაობს,
+     მაგრამ მოთხოვნის ავტორი პასუხს ელოდება. */
+  | "order.requestRejected"
   | "vendor.applied"
   | "vendor.approved"
   | "vendor.suspended"

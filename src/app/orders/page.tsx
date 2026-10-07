@@ -419,6 +419,20 @@ export default function CustomerOrdersPage() {
                       {/* დაბრუნება მხოლოდ ჩაბარებულზე და მხოლოდ ვადაში.
                           ღილაკის დამალვა თავაზიანობაა, ვადას სერვერი
                           ამოწმებს. */}
+                      {/* ადმინის უარი, მიზეზით. ვენდორის საკუთარ მოთხოვნაზე
+                          თქმული უარი მყიდველს არ ეხება. */}
+                      {part.sub.rejectedRequest?.by === "buyer" &&
+                        part.sub.status !== "cancelled" &&
+                        !part.sub.cancelRequested &&
+                        !part.sub.returnRequested && (
+                          <Notice tone="pending">
+                            {part.sub.rejectedRequest.kind === "return"
+                              ? "დაბრუნების მოთხოვნა არ დაკმაყოფილდა."
+                              : "გაუქმების მოთხოვნა არ დაკმაყოფილდა."}{" "}
+                            მიზეზი: {part.sub.rejectedRequest.reason}
+                          </Notice>
+                        )}
+
                       {/* გაუქმება გაგზავნამდე, დაბრუნება ჩაბარების შემდეგ:
                           ერთ ნაწილზე ორივე ერთად არასდროს ჩანს. ვენდორის
                           საკუთარ მოთხოვნას მყიდველი აქ არ ხედავს, მას

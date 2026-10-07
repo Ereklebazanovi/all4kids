@@ -40,6 +40,8 @@ export interface LinkedOrder {
     cancelRequestedByBuyer: boolean;
     returnRequested: boolean;
     refunded: boolean;
+    /** მყიდველის ბოლო მოთხოვნა, რომელზეც უარი ითქვა, მიზეზით */
+    rejected: { kind: "cancel" | "return"; reason: string } | null;
   }[];
 }
 
@@ -83,8 +85,8 @@ export default function OrderLinkView({
           part.vendorId !== next.vendorId
             ? part
             : next.kind === "cancel"
-              ? { ...part, cancelRequested: true, cancelRequestedByBuyer: true }
-              : { ...part, returnRequested: true }
+              ? { ...part, cancelRequested: true, cancelRequestedByBuyer: true, rejected: null }
+              : { ...part, returnRequested: true, rejected: null }
         ),
       }));
       setDone(
@@ -191,6 +193,17 @@ export default function OrderLinkView({
                 {/* მდგომარეობა მყიდველის ენაზე. ვენდორის საკუთარ
                     მოთხოვნას მყიდველი აქ არ ხედავს: ის მისი საქმე არ არის,
                     შედეგს კი ადმინის გადაწყვეტილება შეატყობინებს. */}
+                {/* უარი გვერდზეც ჩანს და არა მხოლოდ წერილში: მეილის გარეშე
+                    მყიდველი პასუხს მხოლოდ აქ ნახავს. ახალი მოთხოვნის
+                    გაგზავნისას ის ქრება. */}
+                {part.rejected && !part.cancelRequested && !part.returnRequested && (
+                  <Notice tone="pending">
+                    {part.rejected.kind === "return"
+                      ? "დაბრუნების მოთხოვნა არ დაკმაყოფილდა."
+                      : "გაუქმების მოთხოვნა არ დაკმაყოფილდა."}{" "}
+                    მიზეზი: {part.rejected.reason}
+                  </Notice>
+                )}
                 {part.refunded && (
                   <p className="text-sm text-gray-500">
                     თანხა დაბრუნდა იმ ბარათზე, საიდანაც გადაიხადეთ. ბარათზე ის

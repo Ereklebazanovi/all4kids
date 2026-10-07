@@ -47,6 +47,12 @@ export interface ConfirmDialogProps {
   tone?: "primary" | "danger";
   busy?: boolean;
   /**
+   * რა ეწეროს ღილაკზე მუშაობისას. ნაგულისხმევია „მუშავდება", მაგრამ ბანკთან
+   * საუბარი რამდენიმე წამს გრძელდება, და ზოგადი სიტყვა ადამიანს ტოვებდა
+   * კითხვაში, რა ხდება და რატომ ჩაქრა „დახურვა".
+   */
+  busyLabel?: string;
+  /**
    * მოქმედების შეცდომა, ფანჯრის შიგნით.
    *
    * ფანჯარა მოდალურია და ზედა შრეში დგას, ანუ გვერდზე ნაჩვენები შეცდომა
@@ -74,6 +80,7 @@ export default function ConfirmDialog({
   cancelLabel = "გაუქმება",
   tone = "primary",
   busy = false,
+  busyLabel = "მუშავდება",
   error,
   children,
   confirmDisabled = false,
@@ -156,7 +163,7 @@ export default function ConfirmDialog({
             variant={tone === "danger" ? "danger" : "primary"}
             disabled={busy || confirmDisabled || (prompt?.required && !value.trim())}
           >
-            {busy ? "მუშავდება" : confirmLabel}
+            {busy ? busyLabel : confirmLabel}
           </Button>
         </div>
       </form>

@@ -623,6 +623,11 @@ function CancellationQueue() {
      ჩანაწერზე მონიშნული „ნივთი დაბრუნდა" სხვა ჩანაწერზე ტყუილი იქნებოდა. */
   const [itemReturned, setItemReturned] = useState(false);
   const [manualRefund, setManualRefund] = useState(false);
+  /* რა მოხდა ბოლო გატარებაზე. რიგი ხშირად სწორედ ამ ჩანაწერით ცარიელდება
+     და სექცია ქრება, ანუ დადასტურება სხვაგან ვერ გამოჩნდებოდა: ცოცხალ
+     ტესტზე ფანჯარა დაიხურა, სექცია გაქრა, და ადმინმა ვერ გაიგო, დაბრუნდა
+     თუ არა ფული. */
+  const [done, setDone] = useState("");
 
   /* ჩატვირთვის მდგომარეობა აქ განზრახ არ არის: ცარიელი რიგი ისედაც არაფერს
      ხატავს, ანუ სქელეტონს არაფრისგან უნდა დაეცვა თვალი. */
@@ -638,6 +643,7 @@ function CancellationQueue() {
     setItemReturned(false);
     setManualRefund(false);
     setError("");
+    setDone("");
     setPending(row);
   }
 
@@ -680,6 +686,17 @@ function CancellationQueue() {
         }
         return;
       }
+      const refund = (data as { refund?: { method?: string } | null }).refund;
+      const tag = `#${row.orderId.slice(0, 8)}, ${row.vendorName}`;
+      setDone(
+        refund?.method === "bank"
+          ? `${tag}: გაუქმდა. ბანკმა მყიდველს ${gel(row.refundAmount)} დაუბრუნა. ბარათზე თანხა ბანკის მიხედვით რამდენიმე სამუშაო დღეში გამოჩნდება.`
+          : refund?.method === "manual"
+            ? `${tag}: გაუქმდა. ჩაიწერა, რომ ${gel(row.refundAmount)} manager.bog.ge-ზე ხელით დააბრუნეთ.`
+            : refund?.method === "test"
+              ? `${tag}: გაუქმდა. სატესტო გადახდა იყო, ბანკში ფული არ მოძრაობს.`
+              : `${tag}: გაუქმდა, მარაგი დაბრუნდა.`
+      );
       setRows((previous) =>
         previous.filter(
           (item) =>
@@ -694,13 +711,20 @@ function CancellationQueue() {
     }
   }
 
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && !done) return null;
 
   /* ფანჯრის ტექსტი იმაზეა დამოკიდებული, საიდან ბრუნდება ფული. ყოველი
      ვარიანტი ზუსტად ამბობს, რა მოხდება დაჭერისას, რადგან ბანკში დაწყებული
      დაბრუნება უკან აღარ ბრუნდება. */
   const pendingPaid = pending?.paymentStatus === "paid";
   const auto = pendingPaid && pending?.bankPaid && !manualRefund;
+  const pendingBusy =
+    pending !== null && busyKey === `${pending.orderId}:${pending.vendorId}`;
+  /* „ხელით დავაბრუნე" მხოლოდ მაშინ, როცა ავტომატური გზა არ არსებობს ან
+     ბანკმა უკვე უარი თქვა. ჩვეულებრივ შემთხვევაში ის მხოლოდ აბნევდა: ცოცხალ
+     ტესტზე ადმინმა ვერ გაიგო, რომელს უნდა დაეჭირა. */
+  const offerManual =
+    pendingPaid && pending !== null && (!pending.bankPaid || pending.refundStarted);
   const description = pending
     ? [
         `#${pending.orderId.slice(0, 8)}, ${pending.vendorName}.`,
@@ -719,6 +743,7 @@ function CancellationQueue() {
     <section className="mb-8 flex flex-col gap-4">
       <SectionHeading title="გაუქმება და დაბრუნება" />
 
+      {done && <Notice tone="success">{done}</Notice>}
       {error && !pending && <Notice>{error}</Notice>}
 
       <ul className="flex flex-col gap-3">
@@ -855,10 +880,8 @@ function CancellationQueue() {
         }
         cancelLabel="დახურვა"
         tone="danger"
-        busy={
-          pending !== null &&
-          busyKey === `${pending.orderId}:${pending.vendorId}`
-        }
+        busy={pendingBusy}
+        busyLabel={auto ? "ბანკს ვუგზავნით" : "ინახება"}
         confirmDisabled={pending?.kind === "return" && !itemReturned}
         error={pending && error ? error : undefined}
         onConfirm={() => pending && confirm(pending)}
@@ -878,6 +901,13 @@ function CancellationQueue() {
               </Checkbox>
             )}
 
+            {pendingBusy && auto && (
+              <Notice tone="info">
+                ბანკს ვუგზავნით დაბრუნებას. ეს რამდენიმე წამს გრძელდება,
+                ფანჯარას ნუ დახურავთ.
+              </Notice>
+            )}
+
             {pendingPaid && pending.refundStarted && (
               <Notice tone="pending">
                 ბანკს ეს დაბრუნება უკვე გაეგზავნა, ჩაწერა კი ვერ მოხერხდა.
@@ -886,7 +916,7 @@ function CancellationQueue() {
               </Notice>
             )}
 
-            {pendingPaid && (
+            {offerManual && (
               <Checkbox
                 checked={manualRefund}
                 onChange={(event) => setManualRefund(event.target.checked)}

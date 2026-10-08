@@ -825,6 +825,54 @@ async function rulesScenario(ctx, productId) {
   check("სხვისი მარაგი დახურულია", strangerStock, 403);
 }
 
+/**
+ * შეჩერებული მაღაზია ვერაფერს აქვეყნებს, მიზეზი კი ჩანაწერზე რჩება.
+ *
+ * შეჩერებულს პანელი ახლა ღია აქვს (შეკვეთები, ფინანსები, ჯავშნები), ანუ
+ * გამოქვეყნების ბარიერი მხოლოდ სერვერზეა. ეს შემოწმება ამტკიცებს, რომ
+ * პანელის გახსნამ ის ბარიერი არ მოხსნა (j6-flows F4).
+ */
+async function suspendedScenario(ctx) {
+  console.log("\n10. შეჩერებული მაღაზია");
+
+  const reason = `${TAG} დოკუმენტები გადასამოწმებელია`;
+  const suspended = await api("/api/admin/vendors/status", {
+    token: ctx.adminToken,
+    method: "POST",
+    body: { vendorId: ctx.otherVendorId, status: "suspended", reason },
+  });
+  check("ადმინმა შეაჩერა", suspended.status, 200);
+
+  const vendor = (await db.collection("vendors").doc(ctx.otherVendorId).get()).data();
+  check("მიზეზი მაღაზიაზე ჩაიწერა", vendor.statusReason, reason);
+  check(
+    "შეტყობინება პანელზე მიდის",
+    (await lastNotification(ctx.otherVendorId))?.href,
+    "/vendor"
+  );
+
+  const blocked = await api("/api/vendor/products", {
+    token: ctx.otherVendorToken,
+    method: "POST",
+    body: productBody(ctx),
+  });
+  check("შეჩერებული პროდუქტს ვერ ამატებს", blocked.status, 400);
+  check(
+    "მიზეზში შეჩერება წერია",
+    blocked.data.error?.includes("შეჩერებული"),
+    true
+  );
+
+  const restored = await api("/api/admin/vendors/status", {
+    token: ctx.adminToken,
+    method: "POST",
+    body: { vendorId: ctx.otherVendorId, status: "approved" },
+  });
+  check("ადმინმა აღადგინა", restored.status, 200);
+  const after = (await db.collection("vendors").doc(ctx.otherVendorId).get()).data();
+  check("აღდგენისას მიზეზი წაიშალა", after.statusReason ?? null, null);
+}
+
 /* ---------- გაშვება ---------- */
 
 async function main() {
@@ -844,6 +892,7 @@ async function main() {
   await serviceScenario(ctx);
   await categoryRequestScenario(ctx);
   await rulesScenario(ctx, productId);
+  await suspendedScenario(ctx);
 
   console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
 }

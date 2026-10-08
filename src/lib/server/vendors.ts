@@ -268,6 +268,8 @@ export async function approveVendor(vendorId: string): Promise<ListingCounts> {
   const batch = adminDb.batch();
   batch.update(ref, {
     status: "approved",
+    // შეჩერების მიზეზი აღდგენასთან ერთად ქრება, თორემ პანელში დარჩებოდა
+    statusReason: null,
     ...(vendor.slugLockedAt ? {} : { slug, slugLockedAt: now }),
     updatedAt: now,
   });
@@ -319,7 +321,7 @@ export async function setVendorStatus(
   const vendor = snap.data() as Vendor;
   const ownerUid = vendor.ownerUid ?? vendorId;
 
-  await ref.update({ status, updatedAt: Date.now() });
+  await ref.update({ status, statusReason: reason || null, updatedAt: Date.now() });
   const hidden = await moveListings(vendorId, "approved", "suspended");
   const hiddenText = listingSummary(hidden);
 
@@ -340,7 +342,10 @@ export async function setVendorStatus(
         : hiddenText
           ? `${hiddenText} საიტიდან დროებით მოიხსნა. დაგვიკავშირდით დეტალებისთვის.`
           : "დაგვიკავშირდით დეტალებისთვის.",
-      href: "/vendor/profile",
+      /* შეჩერებულს პანელის თავში ზოლი ხვდება: მიზეზი და რა გააკეთოს
+         უკვე გადახდილ შეკვეთებზე. ადრე აქ `/vendor/profile` იყო, და ის
+         ჩაკეტილ ეკრანზე მიდიოდა. უარყოფილი იქვე მიზეზს ხედავს. */
+      href: "/vendor",
     },
   ]);
 

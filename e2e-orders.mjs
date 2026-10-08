@@ -1194,6 +1194,61 @@ async function scenarioPayoutDebt({ customerToken, adminToken }) {
 }
 
 /**
+ * შეჩერება ახალ გაყიდვას აჩერებს და არა უკვე აღებულ ვალდებულებას.
+ *
+ * ადრე შეჩერება ვენდორის მთელ პანელს კეტავდა: მყიდველის გადახდილი შეკვეთა
+ * გზაში იყო, ვენდორი კი მას ვეღარ ხედავდა (j6-flows F4). სერვერი გაგზავნას
+ * მაშინაც უშვებდა; ეს შემოწმება იმას იცავს, რომ ასე დარჩეს.
+ */
+async function scenarioSuspendedFulfils({ customerToken, adminToken }) {
+  console.log("\n15. შეჩერებული მაღაზია გადახდილ შეკვეთას ასრულებს");
+
+  const vendorId = await makeVendor({ deliveryFee: 0 });
+  const productId = await makeProduct(vendorId, { stock: 2, price: 100 });
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  await pay(customerToken, data.orderId, true);
+
+  const reason = `${TAG} შემოწმება`;
+  const suspended = await api("/api/admin/vendors/status", {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId, status: "suspended", reason },
+  });
+  check("ადმინმა შეაჩერა მიზეზით", suspended.status, 200);
+  check(
+    "მიზეზი მაღაზიაზე ინახება",
+    (await db.collection("vendors").doc(vendorId).get()).data().statusReason,
+    reason
+  );
+
+  const vendorToken = await idTokenFor(vendorId);
+  for (const step of ["confirmed", "shipped", "delivered"]) {
+    const moved = await api("/api/vendor/orders/status", {
+      token: vendorToken,
+      method: "POST",
+      body: { orderId: data.orderId, vendorId, status: step },
+    });
+    check(`შეჩერებულს შეუძლია: ${step}`, moved.status, 200);
+  }
+
+  const money = await api("/api/vendor/payout-summary", { token: vendorToken });
+  check("შეჩერებული ფინანსებს ხედავს", money.status, 200);
+  check("ფული მას ისევ ეკუთვნის", money.data.maturing, 90);
+
+  const restored = await api("/api/admin/vendors/status", {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId, status: "approved" },
+  });
+  check("აღდგა", restored.status, 200);
+  check(
+    "აღდგენისას მიზეზი წაიშალა",
+    (await db.collection("vendors").doc(vendorId).get()).data().statusReason ?? null,
+    null
+  );
+}
+
+/**
  * ორი მაღაზიის შეკვეთა, ჯერ ერთის გაუქმება, მერე მეორის.
  *
  * შეკვეთაზე `refundedAmount` ყოველ გადახდილ გაუქმებაზე უნდა გაიზარდოს,
@@ -1901,6 +1956,7 @@ async function main() {
   await scenarioOrderLink(context);
   await scenarioReject(context);
   await scenarioPartialRefund(context);
+  await scenarioSuspendedFulfils(context);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

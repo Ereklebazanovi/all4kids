@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import { doc, onSnapshot } from "firebase/firestore";
 import {
   CalendarClock,
@@ -23,7 +24,8 @@ import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
 import PanelShell, { type PanelNavItem } from "@/components/panel/PanelShell";
 import { ButtonLink } from "@/components/ui/Button";
-import { Container, EmptyState, Skeleton } from "@/components/ui/Surface";
+import { Container, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
+import { COMPANY } from "@/content/legal/company";
 import type { Vendor } from "@/types";
 
 const navItems: PanelNavItem[] = [
@@ -36,6 +38,25 @@ const navItems: PanelNavItem[] = [
   { href: "/vendor/finance", label: "ფინანსები", icon: Wallet },
   { href: "/vendor/profile", label: "პროფილი", icon: Store },
 ];
+
+/* შეჩერებული მაღაზიის პანელი.
+
+   შეჩერება ახალ გაყიდვას აჩერებს და არა უკვე აღებულ ვალდებულებას. ადრე
+   ის მთელ პანელს კეტავდა: მყიდველის გადახდილი შეკვეთა გზაში იყო, ვენდორი
+   კი ვერც მას ხედავდა, ვერც ბალანსს და ვერც შეჩერების მიზეზს (j6-flows F4).
+   ახლა რჩება ყველაფერი, რაც არსებულ შეკვეთებს, ჯავშნებსა და ფულს ეხება,
+   და იმალება ის, რაც საიტზე რამეს აქვეყნებს. ბარიერი ამ უკანასკნელზე
+   სერვერზეცაა (`approvedVendor`, მარაგი `firestore.rules`-ში), აქ მხოლოდ
+   ეკრანია. */
+const LISTING_ROUTES = ["/vendor/products", "/vendor/services"];
+
+function isListingRoute(pathname: string): boolean {
+  return LISTING_ROUTES.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`)
+  );
+}
+
+const suspendedNavItems = navItems.filter((item) => !isListingRoute(item.href));
 
 /* მაღაზია უკვე წაკითხულია აქ და ცოცხლადაც ახლდება, ამიტომ ქვემოთ მდგარი
    გვერდები მას კონტექსტიდან იღებენ. ცალკე წაკითხვა თითო გვერდზე იმავე
@@ -53,6 +74,7 @@ export function useVendor(): Vendor {
 
 export default function VendorLayout({ children }: { children: ReactNode }) {
   const { firebaseUser, loading } = useAuth();
+  const pathname = usePathname();
   const uid = firebaseUser?.uid ?? null;
 
   /* პასუხი იმ uid-თან ერთად ინახება, რომელსაც ის ეკუთვნის.
@@ -99,7 +121,9 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!firebaseUser || !vendor || vendor.status !== "approved") {
+  const suspended = vendor?.status === "suspended";
+
+  if (!firebaseUser || !vendor || (vendor.status !== "approved" && !suspended)) {
     const state = !firebaseUser
       ? {
           title: "ვენდორის პანელი",
@@ -123,7 +147,9 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
             }
           : {
               title: "წვდომა შეზღუდულია",
-              text: "თქვენს ანგარიშს პანელზე წვდომა ამჟამად არ აქვს. დაგვიკავშირდით დეტალებისთვის.",
+              text: `თქვენს ანგარიშს პანელზე წვდომა ამჟამად არ აქვს.${
+                vendor.statusReason ? ` მიზეზი: ${vendor.statusReason}.` : ""
+              } დაგვიკავშირდით დეტალებისთვის: ${COMPANY.phone}.`,
               href: "/",
               cta: "მთავარ გვერდზე",
             };
@@ -144,10 +170,30 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
       <PanelShell
         eyebrow="ვენდორის პანელი"
         title={vendor.businessName}
-        items={navItems}
+        items={suspended ? suspendedNavItems : navItems}
         accent="primary"
       >
-        {children}
+        {suspended && (
+          <div className="mb-6">
+            <Notice tone="pending">
+              <strong>მაღაზია შეჩერებულია.</strong>{" "}
+              {vendor.statusReason ? `მიზეზი: ${vendor.statusReason}. ` : ""}
+              თქვენი პროდუქტები და სერვისები საიტზე დროებით არ ჩანს და ახალს
+              ვერ დაამატებთ. უკვე გადახდილი შეკვეთები გააგზავნეთ ჩვეულებრივ,
+              ჯავშნებს უპასუხეთ, და თანხა ჩვეულებრივ გადაირიცხება. აღდგენის
+              თაობაზე დაგვიკავშირდით: {COMPANY.phone}.
+            </Notice>
+          </div>
+        )}
+        {suspended && isListingRoute(pathname) ? (
+          <EmptyState
+            title="შეჩერების დროს დამალულია"
+            description="პროდუქტები და სერვისები წაშლილი არ არის. მაღაზიის აღდგენისას ისინი საიტზე ავტომატურად დაბრუნდება."
+            action={<ButtonLink href="/vendor/orders">შეკვეთების ნახვა</ButtonLink>}
+          />
+        ) : (
+          children
+        )}
       </PanelShell>
     </VendorContext.Provider>
   );

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { useVendor } from "@/app/vendor/layout";
 import { getVendorProducts } from "@/services/products";
 import { getVendorOrders } from "@/services/orders";
 import { getVendorPayoutSummary, type VendorPayoutSummary } from "@/services/finance";
@@ -31,6 +32,9 @@ function nextPayoutHint(money: VendorPayoutSummary | null): string {
 
 export default function VendorHomePage() {
   const { firebaseUser, profile } = useAuth();
+  /* შეჩერებულს გამოქვეყნების მოწოდება არ ეკუთვნის: ის ამას ვერ შეძლებს,
+     და ღილაკი, რომელიც შეცდომით მთავრდება, ზოლის ახსნას ეწინააღმდეგება. */
+  const suspended = useVendor().status === "suspended";
   const [stats, setStats] = useState<Stats | null>(null);
 
   useEffect(() => {
@@ -59,7 +63,7 @@ export default function VendorHomePage() {
         description="აქ ტვირთავთ პროდუქტებს, ამუშავებთ შეკვეთებს და თვალს ადევნებთ ფინანსებს."
       />
 
-      <ReadinessGate />
+      {!suspended && <ReadinessGate />}
 
       {/* ვენდორისთვის ეს ყველაზე ღირებული არხია: ახალი შეკვეთის ან
           ჯავშნის დაგვიანებით გაგება პირდაპირ დაკარგული გაყიდვაა. ფოსტა
@@ -110,7 +114,7 @@ export default function VendorHomePage() {
             />
           </div>
 
-          {stats.products === 0 && (
+          {stats.products === 0 && !suspended && (
             <EmptyState
               title="ჯერ პროდუქტი არ გაქვთ"
               description="დაამატეთ პირველი პროდუქტი. გამოქვეყნებამდე ის მოდერაციას გაივლის."

@@ -212,7 +212,15 @@ export default function AdminVendorsPage() {
                       {vendor.description}
                     </p>
                   )}
-                  {vendor.status === "approved" && vendor.pendingBalance > 0 && (
+                  {/* შეჩერებულსაც: მას უკვე გადახდილი შეკვეთები აქვს და თანხა
+                      ჩვეულებრივ ერიცხება, ანუ ადმინმა ბალანსი უნდა ხედავდეს. */}
+                  {vendor.status === "suspended" && vendor.statusReason && (
+                    <p className="mt-1 text-xs text-gray-600">
+                      შეჩერების მიზეზი: {vendor.statusReason}
+                    </p>
+                  )}
+                  {(vendor.status === "approved" || vendor.status === "suspended") &&
+                    vendor.pendingBalance > 0 && (
                     <p className="tnum mt-1 text-xs text-mint-700">
                       დასარიცხი ბალანსი {gel(vendor.pendingBalance)}
                     </p>

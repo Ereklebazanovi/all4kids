@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import {
   getVendorOrders,
   requestCancel,
+  withdrawCancel,
   setSubOrderStatus,
   type VendorOrder,
 } from "@/services/orders";
@@ -209,11 +210,32 @@ export default function VendorOrdersPage() {
       setOrders((previous) =>
         previous.map((item) =>
           item.orderId === order.orderId
-            ? { ...item, cancelRequested: true }
+            ? { ...item, cancelRequested: true, cancelRequestedBy: "vendor" as const }
             : item
         )
       );
       setCancelling(null);
+    } catch (error) {
+      setFailed({ orderId: order.orderId, message: actionError(error) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /* გადაფიქრება ვენდორის ხელშია: ადმინი მაღაზიის მოთხოვნაზე უარს ვეღარ
+     ამბობს, რადგან ნივთის გაგზავნას ვერ დააძალებს. */
+  async function takeBack(order: VendorOrder) {
+    setBusyId(order.orderId);
+    setFailed(null);
+    try {
+      await withTimeout(withdrawCancel(order.orderId, order.vendorId));
+      setOrders((previous) =>
+        previous.map((item) =>
+          item.orderId === order.orderId
+            ? { ...item, cancelRequested: false, cancelRequestedBy: undefined }
+            : item
+        )
+      );
     } catch (error) {
       setFailed({ orderId: order.orderId, message: actionError(error) });
     } finally {
@@ -432,10 +454,13 @@ export default function VendorOrdersPage() {
                     ვენდორისთვის უბრალოდ დაკარგული ფულია. */}
                 {order.returnRequested ? (
                   <div className="flex flex-col gap-2 border-t border-gray-200 p-4">
+                    {/* შედეგს არ ჰპირდება: ადმინს მყიდველის მოთხოვნაზე
+                        უარის თქმაც შეუძლია (j6-flows F9). */}
                     <Notice tone="info">
                       მყიდველმა დაბრუნება მოითხოვა 14-დღიანი ვადის ფარგლებში.
-                      დაელოდეთ ნივთის დაბრუნებას. ადმინისტრატორი დაბრუნებას
-                      გაატარებს და თანხა თქვენს ბალანსს დააკლდება.
+                      მოთხოვნას ადმინისტრატორი განიხილავს. თუ დაკმაყოფილდა,
+                      ნივთი თქვენთან დაბრუნდება და თანხა ბალანსს მხოლოდ ამის
+                      შემდეგ დააკლდება. შედეგს შეტყობინებით გაიგებთ.
                     </Notice>
                     {order.returnReason && (
                       <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
@@ -447,11 +472,29 @@ export default function VendorOrdersPage() {
                   /* მყიდველის მოთხოვნაზე ვენდორს ერთი რამ უნდა ეწეროს: ნუ
                      გააგზავნის. სერვერი გაგზავნას ისედაც აღარ გაატარებს. */
                   <div className="flex flex-col gap-2 border-t border-gray-200 p-4">
+                    {/* მყიდველის მოთხოვნაზე შედეგს არ ვჰპირდებით: ადმინს უარის
+                        თქმაც შეუძლია (j6-flows F9). საკუთარ მოთხოვნაზე კი
+                        შედეგი ცნობილია: ადმინი მაღაზიის გაუქმებაზე უარს არ
+                        ამბობს, ანუ ტექსტი ზუსტად ასახელებს, რა მოხდება, და
+                        გადაფიქრების გზასაც აჩვენებს. */}
                     <Notice tone="pending">
                       {order.cancelRequestedBy === "buyer"
-                        ? "მყიდველმა გაუქმება მოითხოვა. ნუ გააგზავნით: ადმინისტრატორი გაატარებს გაუქმებას და მყიდველს თანხას დაუბრუნებს."
-                        : "გაუქმების მოთხოვნა გაგზავნილია. ადმინისტრატორი შეამოწმებს და მყიდველს თანხას დაუბრუნებს."}
+                        ? "მყიდველმა გაუქმება მოითხოვა. სანამ ადმინისტრატორი მოთხოვნას განიხილავს, ნუ გააგზავნით. თუ უარი ითქვა, გაგზავნა ისევ გაიხსნება; შედეგს შეტყობინებით გაიგებთ."
+                        : `გაუქმების მოთხოვნა გაგზავნილია. მყიდველს ეცნობა, რომ ამ ნაწილს ვერ მიიღებს. ადმინისტრატორი მას თანხას დაუბრუნებს, მარაგი დაგიბრუნდებათ და ბალანსს ${gel(order.vendorEarnings)} დააკლდება.`}
                     </Notice>
+                    {order.cancelRequestedBy !== "buyer" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-fit"
+                        disabled={busyId === order.orderId}
+                        onClick={() => takeBack(order)}
+                      >
+                        {busyId === order.orderId
+                          ? "მუშავდება"
+                          : "მოთხოვნის მოხსნა, შეკვეთას გავაგზავნი"}
+                      </Button>
+                    )}
                     {order.cancelRequestedBy === "buyer" && order.cancelReason && (
                       <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
                         მიზეზი: {order.cancelReason}
@@ -592,7 +635,7 @@ export default function VendorOrdersPage() {
         title="შეკვეთის გაუქმების მოთხოვნა"
         description={
           cancelling
-            ? `#${cancelling.orderId.slice(0, 8)}. მოთხოვნას ადმინისტრატორი განიხილავს: გაუქმებისას მარაგი დაბრუნდება, მყიდველს თანხა უკან მიუვა და თქვენს ბალანსს ${gel(cancelling.vendorEarnings)} დააკლდება.`
+            ? `#${cancelling.orderId.slice(0, 8)}. მყიდველს მაშინვე ეცნობება, რომ ამ ნაწილს ვერ მიიღებს, და ადმინისტრატორი მას თანხას დაუბრუნებს. მარაგი დაგიბრუნდებათ, ბალანსს ${gel(cancelling.vendorEarnings)} დააკლდება. ხშირი გაუქმება მაღაზიის შეჩერების საფუძველია (წესები, 15.1).`
             : undefined
         }
         prompt={{

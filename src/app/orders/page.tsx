@@ -18,7 +18,11 @@ import { useCart } from "@/lib/cartStore";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RequestActionBox from "@/components/orders/RequestActionBox";
-import OrderTotals, { RefundNote, sumRefunds } from "@/components/orders/OrderTotals";
+import OrderTotals, {
+  RefundNote,
+  ShopCancelNote,
+  sumRefunds,
+} from "@/components/orders/OrderTotals";
 import {
   Badge,
   Card,
@@ -440,15 +444,17 @@ export default function CustomerOrdersPage() {
                         )}
 
                       {/* გაუქმება გაგზავნამდე, დაბრუნება ჩაბარების შემდეგ:
-                          ერთ ნაწილზე ორივე ერთად არასდროს ჩანს. ვენდორის
-                          საკუთარ მოთხოვნას მყიდველი აქ არ ხედავს, მას
-                          ადმინის გადაწყვეტილება შეატყობინებს. */}
+                          ერთ ნაწილზე ორივე ერთად არასდროს ჩანს. მაღაზიის
+                          გაუქმებას მყიდველი ხედავს (ShopCancelNote), მის
+                          მიზეზს კი არა: ის ადმინისთვის იწერება. */}
                       {part.sub.cancelRequested ? (
-                        part.sub.cancelRequestedBy === "buyer" && (
+                        part.sub.cancelRequestedBy === "buyer" ? (
                           <p className="text-sm text-gray-500">
                             გაუქმების მოთხოვნა გაგზავნილია. დადასტურების შემდეგ
                             თანხა იმ ბარათზე დაგიბრუნდებათ, საიდანაც გადაიხადეთ.
                           </p>
+                        ) : (
+                          part.sub.status !== "cancelled" && <ShopCancelNote />
                         )
                       ) : order.paymentStatus === "paid" &&
                         canBuyerRequestCancel(part.sub.status) ? (

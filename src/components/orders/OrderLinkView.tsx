@@ -4,7 +4,11 @@ import { useState } from "react";
 import { Phone } from "lucide-react";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RequestActionBox from "@/components/orders/RequestActionBox";
-import OrderTotals, { RefundNote, sumRefunds } from "@/components/orders/OrderTotals";
+import OrderTotals, {
+  RefundNote,
+  ShopCancelNote,
+  sumRefunds,
+} from "@/components/orders/OrderTotals";
 import { Badge, Card, Container, Notice } from "@/components/ui/Surface";
 import { COMPANY } from "@/content/legal/company";
 import { formatDateTime, gel } from "@/lib/format";
@@ -39,6 +43,8 @@ export interface LinkedOrder {
     returnWindowOpen: boolean;
     cancelRequested: boolean;
     cancelRequestedByBuyer: boolean;
+    /** მაღაზიამ თქვა, რომ ამ ნაწილს ვერ გამოგზავნის. მიზეზი აქ განზრახ არ შემოდის. */
+    cancelRequestedByShop: boolean;
     returnRequested: boolean;
     /** რამდენი დაუბრუნდა ამ მაღაზიის ნაწილიდან. ნული, თუ არაფერი. */
     refundedAmount: number;
@@ -192,9 +198,9 @@ export default function OrderLinkView({
                   </a>
                 )}
 
-                {/* მდგომარეობა მყიდველის ენაზე. ვენდორის საკუთარ
-                    მოთხოვნას მყიდველი აქ არ ხედავს: ის მისი საქმე არ არის,
-                    შედეგს კი ადმინის გადაწყვეტილება შეატყობინებს. */}
+                {/* მდგომარეობა მყიდველის ენაზე. მაღაზიის გაუქმებას
+                    მყიდველი ხედავს (ShopCancelNote), მაღაზიის მიზეზს კი არა:
+                    ის ადმინისთვის იწერება. */}
                 {/* უარი გვერდზეც ჩანს და არა მხოლოდ წერილში: მეილის გარეშე
                     მყიდველი პასუხს მხოლოდ აქ ნახავს. ახალი მოთხოვნის
                     გაგზავნისას ის ქრება. */}
@@ -207,6 +213,9 @@ export default function OrderLinkView({
                   </Notice>
                 )}
                 {part.refundedAmount > 0 && <RefundNote amount={part.refundedAmount} />}
+                {part.cancelRequestedByShop && part.status !== "cancelled" && (
+                  <ShopCancelNote />
+                )}
                 {part.cancelRequestedByBuyer && part.status !== "cancelled" && (
                   <p className="text-sm text-gray-500">
                     გაუქმების მოთხოვნა გაგზავნილია. დადასტურების შემდეგ თანხა იმ

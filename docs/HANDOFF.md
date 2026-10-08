@@ -113,8 +113,9 @@ propose a short plan for task 1 only and begin once the user agrees.
 
 - **J3 company phone**: `COMPANY.phone` in `src/content/legal/company.ts` is the
   developer's own number and shows in the footer, /about, all legal documents
-  and the order page. Remind the user every session until they bring Mariam's
-  or the company's number. One line to change.
+  and the order page. **Do not remind the user about it**: they know, and
+  asked on 8 Oct not to be reminded while working. When they bring Mariam's
+  or the company's number, it is one line to change.
 - **J5** card statements show "LTD INNOVAHELIX", which buyers may not recognise.
   Mariam should ask BOG whether the descriptor can read "ALL4KIDS.GE".
 - **BOG secret**: it appeared in a screenshot in chat once. Recommend rotating

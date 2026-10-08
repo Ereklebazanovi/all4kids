@@ -1136,17 +1136,20 @@ export async function requestCancelBySeller(
   vendorId: string,
   reason: string
 ): Promise<void> {
-  const subRef = adminDb
-    .collection(COLLECTIONS.orders)
-    .doc(orderId)
-    .collection(COLLECTIONS.subOrders)
-    .doc(vendorId);
+  const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
+  const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
 
   let vendorName = "";
+  /* მყიდველისთვის. ფოსტა და ბმული შეკვეთიდან, სტუმრის გამო. */
+  let buyer: { uid: string; email: string; linkCode: string | null } | null = null;
 
   await adminDb.runTransaction(async (tx) => {
-    const snap = await tx.get(subRef);
-    if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
+    buyer = null;
+    const [orderSnap, snap] = await Promise.all([tx.get(orderRef), tx.get(subRef)]);
+    if (!snap.exists || !orderSnap.exists) {
+      throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
+    }
+    const order = orderSnap.data() as Order;
 
     const sub = snap.data() as SubOrder;
     if (sub.status === "cancelled") {
@@ -1172,17 +1175,138 @@ export async function requestCancelBySeller(
       rejectedRequest: null,
       updatedAt: now,
     });
+
+    // გადაუხდელ შეკვეთაზე მყიდველს დასაბრუნებელი არაფერი აქვს და არც ელის
+    if (order.paymentStatus === "paid") {
+      buyer = {
+        uid: order.customerUid,
+        email: order.customerEmail ?? "",
+        linkCode: order.linkCode ?? null,
+      };
+    }
   });
 
-  await notify(
-    (await adminUids()).map((uid) => ({
+  /* მყიდველი მაშინვე იგებს და არა ადმინის დადასტურების შემდეგ. ადრე მისი
+     გაუქმების ღილაკი უბრალოდ ქრებოდა, ახსნის გარეშე (j6-flows F5).
+     მაღაზიის გაუქმება ფაქტობრივად საბოლოოა: ადმინი ვენდორს გაგზავნას ვერ
+     დააძალებს, ანუ ტექსტი შედეგს ასახელებს და არა „განხილვას". ვენდორის
+     მიზეზი აქ არ წერია: ის ადმინისთვის იწერება (ფორმაზეც ასე აწერია) და
+     შინაგანი ტექსტი მყიდველთან არ უნდა მოხვდეს. SMS არ მიდის: თანხის
+     დაბრუნებისას გაუქმების SMS ისედაც გავა. */
+  const target = buyer as { uid: string; email: string; linkCode: string | null } | null;
+  await notify([
+    ...(await adminUids()).map((uid) => ({
       uid,
       type: "order.cancelRequested" as const,
       title: "გაუქმების მოთხოვნა",
       body: `${vendorName || "ვენდორი"}: ${reason}`,
       href: "/admin/orders",
-    }))
-  );
+    })),
+    ...(target
+      ? [
+          {
+            uid: target.uid,
+            email: target.email,
+            type: "order.cancelRequested" as const,
+            title: "მაღაზია ამ ნაწილს ვერ გამოგიგზავნით",
+            body: `${vendorName ? `„${vendorName}" ` : "მაღაზია "}შეკვეთის თავის ნაწილს ვერ შეასრულებს. თანხა იმ ბარათზე დაგიბრუნდებათ, საიდანაც გადაიხადეთ; დაბრუნებას ჩვეულებრივ ერთ სამუშაო დღეში ვიწყებთ.`,
+            ...buyerLink(await ensureOrderLink(orderId, target.linkCode)),
+          },
+        ]
+      : []),
+  ]);
+}
+
+/**
+ * მაღაზია საკუთარ გაუქმების მოთხოვნას ხსნის: გადაიფიქრა ან შეცდომით
+ * გაგზავნა, და შეკვეთას მაინც გააგზავნის.
+ *
+ * ეს ვენდორის ხელშია და არა ადმინის: ადმინს მაღაზიის მოთხოვნაზე უარის
+ * თქმა აღარ შეუძლია (`rejectSubOrderRequest`), რადგან ნივთს ის ვერ
+ * გააჩენს. ბანკისთვის უკვე გაგზავნილ დაბრუნებაზე მოხსნა აღარ გადის:
+ * ფული შეიძლება უკვე გზაშია.
+ */
+export async function withdrawCancelBySeller(
+  orderId: string,
+  vendorId: string
+): Promise<void> {
+  const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
+  const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
+
+  let vendorName = "";
+  let buyer: { uid: string; email: string; linkCode: string | null } | null = null;
+
+  await adminDb.runTransaction(async (tx) => {
+    buyer = null;
+    const [orderSnap, subSnap, vendorSnap] = await Promise.all([
+      tx.get(orderRef),
+      tx.get(subRef),
+      tx.get(adminDb.collection(COLLECTIONS.vendors).doc(vendorId)),
+    ]);
+    if (!orderSnap.exists || !subSnap.exists) {
+      throw new CancelError("შეკვეთა ვერ მოიძებნა");
+    }
+    const order = orderSnap.data() as Order;
+    const sub = subSnap.data() as SubOrder;
+
+    if (sub.status === "cancelled") {
+      throw new CancelError("შეკვეთა უკვე გაუქმდა. მოთხოვნის მოხსნა აღარ შეიძლება.");
+    }
+    if (!sub.cancelRequested || sub.cancelRequestedBy !== "vendor") {
+      throw new CancelError("ამ შეკვეთაზე თქვენი გაუქმების მოთხოვნა აღარ არის. განაახლეთ გვერდი.");
+    }
+    if (sub.refundStartedAt) {
+      throw new CancelError(
+        "მყიდველს თანხის დაბრუნება უკვე დაიწყო, ამიტომ მოთხოვნის მოხსნა აღარ შეიძლება. დაგვიკავშირდით."
+      );
+    }
+
+    vendorName = vendorSnap.exists
+      ? ((vendorSnap.data() as Vendor).businessName ?? "")
+      : "";
+
+    const now = Date.now();
+    tx.update(subRef, {
+      cancelRequested: false,
+      cancelReason: null,
+      cancelRequestedBy: null,
+      cancelRequestedAt: null,
+      updatedAt: now,
+    });
+
+    if (order.paymentStatus === "paid") {
+      buyer = {
+        uid: order.customerUid,
+        email: order.customerEmail ?? "",
+        linkCode: order.linkCode ?? null,
+      };
+    }
+  });
+
+  /* მყიდველმა უკვე წაიკითხა „ვერ გამოგიგზავნით", ანუ ახლა საპირისპირო
+     უნდა გაიგოს, თორემ ამანათი მოულოდნელად მოვა, ან თანხას დაელოდება. */
+  const target = buyer as { uid: string; email: string; linkCode: string | null } | null;
+  await notify([
+    ...(await adminUids()).map((uid) => ({
+      uid,
+      type: "order.cancelRequested" as const,
+      title: "გაუქმების მოთხოვნა მოიხსნა",
+      body: `${vendorName || "ვენდორი"} შეკვეთას მაინც გააგზავნის. რიგში გასატარებელი აღარაფერია.`,
+      href: "/admin/orders",
+    })),
+    ...(target
+      ? [
+          {
+            uid: target.uid,
+            email: target.email,
+            type: "order.status" as const,
+            title: "შეკვეთა გრძელდება",
+            body: `${vendorName ? `„${vendorName}" ` : "მაღაზია "}შეკვეთას მაინც გამოგიგზავნით. თანხა არ ბრუნდება, რადგან ნივთს მიიღებთ.`,
+            ...buyerLink(await ensureOrderLink(orderId, target.linkCode)),
+          },
+        ]
+      : []),
+  ]);
 }
 
 /**
@@ -1386,11 +1510,18 @@ export async function cancelSubOrder(
        ამიტომ სხვაობა ვალად იწერება და მომდევნო გადარიცხვას გამოაკლდება
        (ვენდორის წესები, 11.6). ადრე ასეთ გაუქმებაზე კოდი უბრალოდ უარს
        ამბობდა და ადმინს „ხელით მოაგვარეთ" ეუბნებოდა. */
-    if (paid) {
+    /* მაღაზიის ინიციატივით გაუქმებული შეკვეთები ითვლება: ვენდორის წესების
+       15.1 სისტემატურ გაუქმებას შეჩერების საფუძვლად ასახელებს, და ადმინს
+       ამისთვის რიცხვი სჭირდება და არა მეხსიერება. */
+    const byVendor = sub.cancelRequested && sub.cancelRequestedBy === "vendor";
+    if (paid || byVendor) {
       tx.update(adminDb.collection(COLLECTIONS.vendors).doc(vendorId), {
-        ...(sub.paidOutAt !== null
-          ? { payoutDebt: FieldValue.increment(sub.vendorEarnings) }
-          : { pendingBalance: FieldValue.increment(-sub.vendorEarnings) }),
+        ...(!paid
+          ? {}
+          : sub.paidOutAt !== null
+            ? { payoutDebt: FieldValue.increment(sub.vendorEarnings) }
+            : { pendingBalance: FieldValue.increment(-sub.vendorEarnings) }),
+        ...(byVendor ? { cancelCount: FieldValue.increment(1) } : {}),
         updatedAt: now,
       });
     }
@@ -1557,6 +1688,16 @@ export async function rejectSubOrderRequest(
       throw new CancelError("ამ შეკვეთაზე მოთხოვნა აღარ არის. განაახლეთ გვერდი.");
     }
     const by = kind === "return" || sub.cancelRequestedBy === "buyer" ? "buyer" : "vendor";
+    /* მაღაზიის გაუქმებაზე უარი აზრს მოკლებულია: ადმინი ვენდორს გაგზავნას
+       ვერ დააძალებს, და თუ ნივთი აღარ აქვს, უარი მხოლოდ მყიდველის ფულს
+       აყოვნებს. ბოროტად გამოყენების ბერკეტი გაფრთხილება და შეჩერებაა
+       (ვენდორის წესები 15.1), რისთვისაც `cancelCount` ითვლება. თუ ვენდორი
+       გადაიფიქრებს, მოთხოვნას თავად მოხსნის (`withdrawCancelBySeller`). */
+    if (by === "vendor") {
+      throw new CancelError(
+        "მაღაზიის გაუქმების მოთხოვნაზე უარი არ ითქმება: ნივთის გაგზავნას ვერ დავაძალებთ. თუ მაღაზია გადაიფიქრებს, მოთხოვნას პანელიდან თავად მოხსნის."
+      );
+    }
 
     const now = Date.now();
     tx.update(subRef, {

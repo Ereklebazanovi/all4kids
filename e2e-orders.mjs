@@ -1924,6 +1924,99 @@ async function scenarioReject({ customerToken, customerUid, adminToken, vendorId
   check("ახალი მოთხოვნა ძველ უარს ასუფთავებს", (await subRef.get()).data().rejectedRequest, null);
 }
 
+/**
+ * მაღაზია გაუქმებას ითხოვს: მყიდველი მაშინვე იგებს, ადმინი უარს ვერ ამბობს,
+ * გადაფიქრება კი ვენდორის ხელშია (j6-flows F5).
+ *
+ * ადრე მყიდველს მისი გაუქმების ღილაკი უბრალოდ უქრებოდა, ადმინს კი უარის
+ * თქმა შეეძლო, თუმცა ნივთის გაგზავნას ვენდორს ვერ დააძალებდა.
+ */
+async function scenarioShopCancels({ customerToken, customerUid, adminToken }) {
+  console.log("\n16. მაღაზიის გაუქმება: მყიდველი იგებს, გადაფიქრება ვენდორისაა");
+
+  const vendorId = await makeVendor({ deliveryFee: 0 });
+  const productId = await makeProduct(vendorId, { stock: 3, price: 100 });
+  const vendorToken = await idTokenFor(vendorId);
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  await pay(customerToken, data.orderId, true);
+
+  const orderRef = db.collection("orders").doc(data.orderId);
+  const subRef = orderRef.collection("subOrders").doc(vendorId);
+  const code = (await orderRef.get()).data().linkCode;
+  const buyerNotes = async (type) =>
+    (
+      await db
+        .collection("users")
+        .doc(customerUid)
+        .collection("notifications")
+        .where("type", "==", type)
+        .get()
+    ).docs
+      .map((d) => d.data())
+      .filter((note) => note.href === `/o/${code}`);
+  const ask = () =>
+    api("/api/vendor/orders/cancel-request", {
+      token: vendorToken,
+      method: "POST",
+      body: { orderId: data.orderId, vendorId, reason: `${TAG} შინაგანი მიზეზი` },
+    });
+  const takeBack = () =>
+    api("/api/vendor/orders/cancel-request", {
+      token: vendorToken,
+      method: "DELETE",
+      body: { orderId: data.orderId, vendorId },
+    });
+
+  check("მაღაზიამ გაუქმება მოითხოვა", (await ask()).status, 200);
+  check("მყიდველს მაშინვე ეცნობა", (await buyerNotes("order.cancelRequested")).length, 1);
+
+  const page = await (await fetch(`${BASE_URL}/o/${code}`)).text();
+  check("შეკვეთის გვერდზე ჩანს", page.includes("მაღაზია ამ ნაწილს ვერ გამოგიგზავნით"), true);
+  check("მაღაზიის მიზეზი მყიდველს არ უჩანს", page.includes("შინაგანი მიზეზი"), false);
+
+  const rejected = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { action: "reject", orderId: data.orderId, vendorId, reason: `${TAG} არა` },
+  });
+  check("მაღაზიის მოთხოვნაზე უარი არ გადის", rejected.status, 409);
+  check("მოთხოვნა ადგილზეა", (await subRef.get()).data().cancelRequested, true);
+
+  check("სხვას მოხსნა არ შეუძლია", (
+    await api("/api/vendor/orders/cancel-request", {
+      token: customerToken,
+      method: "DELETE",
+      body: { orderId: data.orderId, vendorId },
+    })
+  ).status, 403);
+
+  check("ვენდორმა მოთხოვნა მოხსნა", (await takeBack()).status, 200);
+  const open = (await subRef.get()).data();
+  check("მოთხოვნა დაიხურა", open.cancelRequested, false);
+  check("ვინ ითხოვდა, წაიშალა", open.cancelRequestedBy ?? null, null);
+  check(
+    "მყიდველს ეცნობა, რომ შეკვეთა გრძელდება",
+    (await buyerNotes("order.status")).some((note) => note.title === "შეკვეთა გრძელდება"),
+    true
+  );
+  check("მეორედ მოხსნა აღარ გადის", (await takeBack()).status, 409);
+
+  // მეორე მოთხოვნა, ამჯერად ადმინი ადასტურებს: მრიცხველი იზრდება
+  check("ხელახლა მოითხოვა", (await ask()).status, 200);
+  const done = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId },
+  });
+  check("ადმინმა დაადასტურა", done.status, 200);
+  check(
+    "მაღაზიის გაუქმება დაითვალა",
+    (await db.collection("vendors").doc(vendorId).get()).data().cancelCount,
+    1
+  );
+  check("გაუქმებულზე მოხსნა აღარ გადის", (await takeBack()).status, 409);
+}
+
 async function main() {
   console.log(`შეკვეთის ნაკადის შემოწმება: ${BASE_URL}`);
 
@@ -1957,6 +2050,7 @@ async function main() {
   await scenarioReject(context);
   await scenarioPartialRefund(context);
   await scenarioSuspendedFulfils(context);
+  await scenarioShopCancels(context);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

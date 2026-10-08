@@ -801,6 +801,12 @@ function CancellationQueue() {
                   {row.refundStarted && (
                     <Badge tone="pending">ბანკს უკვე გაეგზავნა</Badge>
                   )}
+                  {/* 15.1-ის საფუძველი: რამდენჯერ გააუქმა ამ მაღაზიამ აქამდე */}
+                  {!isReturn && row.requestedBy === "vendor" && row.vendorCancelCount > 0 && (
+                    <Badge tone={row.vendorCancelCount >= 3 ? "pending" : "neutral"}>
+                      მაღაზიას აქამდე {row.vendorCancelCount} გაუქმება აქვს
+                    </Badge>
+                  )}
                 </div>
               </div>
 
@@ -861,19 +867,25 @@ function CancellationQueue() {
                 </Button>
                 {/* უარი ცალკე ღილაკია და არა ფანჯრის ვარიანტი: ორი
                     საპირისპირო გადაწყვეტილება ერთ ფანჯარაში ერთი
-                    შემთხვევითი დაჭერით აირეოდა. */}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busyKey === key}
-                  onClick={() => {
-                    setError("");
-                    setDone("");
-                    setRejecting(row);
-                  }}
-                >
-                  უარი
-                </Button>
+                    შემთხვევითი დაჭერით აირეოდა.
+
+                    მაღაზიის გაუქმებაზე უარი არ არსებობს: ადმინი ვენდორს
+                    გაგზავნას ვერ დააძალებს, და უარი მხოლოდ მყიდველის ფულს
+                    დააყოვნებდა. სერვერიც ასევე ამბობს უარს. */}
+                {(isReturn || row.requestedBy === "buyer") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busyKey === key}
+                    onClick={() => {
+                      setError("");
+                      setDone("");
+                      setRejecting(row);
+                    }}
+                  >
+                    უარი
+                  </Button>
+                )}
                 <a
                   href={`tel:${row.customerPhone}`}
                   className="text-sm text-secondary-700 hover:underline"

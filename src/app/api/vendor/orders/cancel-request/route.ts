@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { getUidFromRequest } from "@/lib/server/auth";
 import { isSuperAdmin } from "@/lib/server/roles";
-import { CancelError, requestCancelBySeller } from "@/lib/server/orders";
+import {
+  CancelError,
+  requestCancelBySeller,
+  withdrawCancelBySeller,
+} from "@/lib/server/orders";
 
 /** მიზეზის ჭერი: ადმინი მას რიგში კითხულობს */
 const MAX_REASON = 500;
@@ -55,6 +59,45 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     console.error("requestCancelBySeller failed", error);
+    return NextResponse.json({ error: "ოპერაცია ვერ შესრულდა" }, { status: 500 });
+  }
+}
+
+/**
+ * ვენდორი საკუთარ მოთხოვნას ხსნის და შეკვეთას მაინც გააგზავნის.
+ *
+ * ადმინს მაღაზიის მოთხოვნაზე უარი აღარ შეუძლია, ანუ გადაფიქრების გზა
+ * ვენდორის ხელშია. მყიდველს, რომელსაც უკვე ეცნობა „ვერ გამოგიგზავნით",
+ * `withdrawCancelBySeller` საპირისპიროს ატყობინებს.
+ */
+export async function DELETE(request: Request) {
+  const uid = await getUidFromRequest(request);
+  if (!uid) {
+    return NextResponse.json({ error: "ავტორიზაცია საჭიროა" }, { status: 401 });
+  }
+
+  const { orderId, vendorId } = (await request.json().catch(() => ({}))) as {
+    orderId?: string;
+    vendorId?: string;
+  };
+  if (!orderId || !vendorId) {
+    return NextResponse.json(
+      { error: "შეკვეთა მითითებული არ არის" },
+      { status: 400 }
+    );
+  }
+  if (uid !== vendorId && !(await isSuperAdmin(uid))) {
+    return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
+  }
+
+  try {
+    await withdrawCancelBySeller(orderId, vendorId);
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CancelError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    console.error("withdrawCancelBySeller failed", error);
     return NextResponse.json({ error: "ოპერაცია ვერ შესრულდა" }, { status: 500 });
   }
 }

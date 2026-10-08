@@ -133,6 +133,23 @@ export async function requestCancel(
   }
 }
 
+/** ვენდორი საკუთარ გაუქმების მოთხოვნას ხსნის და შეკვეთას გააგზავნის */
+export async function withdrawCancel(orderId: string, vendorId: string): Promise<void> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/vendor/orders/cancel-request", {
+    method: "DELETE",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ orderId, vendorId }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "მოთხოვნის მოხსნა ვერ მოხერხდა. სცადეთ ხელახლა.");
+  }
+}
+
 /**
  * მყიდველის დაბრუნების მოთხოვნა.
  *

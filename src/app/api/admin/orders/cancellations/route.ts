@@ -58,6 +58,13 @@ export interface CancellationRow {
    * უკვე წასული იყოს და ხელით მეორედ დაბრუნდეს.
    */
   refundStarted: boolean;
+  /**
+   * მაღაზიის ინიციატივით რამდენი შეკვეთა გაუქმდა აქამდე (`cancelCount`).
+   * ვენდორის წესების 15.1 სისტემატურ გაუქმებას შეჩერების საფუძვლად
+   * ასახელებს, და ადმინმა ეს რიცხვი სწორედ დადასტურების მომენტში უნდა
+   * დაინახოს.
+   */
+  vendorCancelCount: number;
 }
 
 /**
@@ -152,6 +159,11 @@ export async function GET(request: Request) {
         .filter((s) => s.exists)
         .map((s) => [s.id, (s.data() as Vendor).businessName])
     );
+    const vendorCancels = new Map(
+      vendorSnaps
+        .filter((s) => s.exists)
+        .map((s) => [s.id, (s.data() as Vendor).cancelCount ?? 0])
+    );
 
     const rows: CancellationRow[] = subs
       .map((sub) => {
@@ -180,6 +192,7 @@ export async function GET(request: Request) {
           refundAmount: sub.itemsTotal + sub.deliveryFee,
           bankPaid: Boolean(order.bogOrderId),
           refundStarted: Boolean(sub.refundStartedAt),
+          vendorCancelCount: vendorCancels.get(sub.vendorId) ?? 0,
         };
       })
       .filter((row): row is CancellationRow => row !== null)

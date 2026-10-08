@@ -597,6 +597,8 @@ async function scenarioCancel({ customerToken, adminToken, vendorId }) {
 
   const order = await db.collection("orders").doc(data.orderId).get();
   check("შეკვეთა `refunded` გახდა", order.data().paymentStatus, "refunded");
+  // ბოლო მაღაზიის გაუქმებაც ითვლება: 200 + მიტანა 5
+  check("შეკვეთაზე დაბრუნებულის ჯამი ჩაიწერა", order.data().refundedAmount, 205);
   check(
     "დაბრუნება ქვე-შეკვეთაზე ჩაიწერა",
     (await subRef.get()).data().refund?.method,
@@ -1132,13 +1134,38 @@ async function scenarioPayoutDebt({ customerToken, adminToken }) {
 
   const vendorSnap = await db.collection("vendors").doc(vendorId).get();
   check("დავალიანება დაფიქსირდა", vendorSnap.data().payoutDebt, 90);
+  check(
+    "გატარებული შეკვეთის დაბრუნებაც შეკვეთაზე ჩაიწერა",
+    (await db.collection("orders").doc(first.data.orderId).get()).data().refundedAmount,
+    100
+  );
+
+  /* ვენდორის პანელი იმავე ფუნქციით ითვლის, რითაც ადმინის სია. ადრე
+     ვენდორი აქ `pendingBalance`-ს ხედავდა: მოუმწიფებელს, ვალის გარეშე. */
+  const vendorToken = await idTokenFor(vendorId);
+  const summary = async () =>
+    (await api("/api/vendor/payout-summary", { token: vendorToken })).data;
+  const afterCancel = await summary();
+  check("ვენდორი ვალს ხედავს", afterCancel.debt, 90);
+  check("ვენდორს შემდეგი გადარიცხვა ნული აქვს", afterCancel.nextPayout, 0);
   check("ბალანსი მინუსში არ წასულა", vendorSnap.data().pendingBalance, 0);
   check("მარაგი დაბრუნდა", (await readProduct(productId)).stock, 5);
 
   // 3. მეორე შეკვეთა: დავალიანება გატარებას უნდა გამოაკლდეს
   const second = await checkout(customerToken, [{ productId, quantity: 2 }]);
   await pay(customerToken, second.data.orderId, true);
+
+  const unripe = await summary();
+  check("მოუმწიფებელი ცალკე ჩანს", unripe.maturing, 180);
+  check("მოუმწიფებელი გადარიცხვაში არ ითვლება", unripe.nextPayout, 0);
+
   await mature(second.data.orderId);
+
+  const ripe = await summary();
+  check("ვენდორი ვადადამდგარს ხედავს", ripe.matured, 180);
+  check("ვენდორისთვის ვალი გამოაკლდა", ripe.debtApplied, 90);
+  check("ვენდორის შემდეგი გადარიცხვა 90-ია", ripe.nextPayout, 90);
+  check("ვენდორის მოლოდინში აღარაფერია", ripe.maturing, 0);
 
   const listed = await api("/api/admin/payouts", { token: adminToken });
   const row = (listed.data.previews ?? []).find(
@@ -1147,6 +1174,7 @@ async function scenarioPayoutDebt({ customerToken, adminToken }) {
   check("სიაში მომწიფებული თანხა ჩანს", row?.amount, 180);
   check("დავალიანება სიაშივე ჩანს", row?.debt, 90);
   check("გასაგზავნი თანხა შემცირებულია", row?.payable, 90);
+  check("ვენდორი და ადმინი ერთსა და იმავეს ხედავენ", ripe.nextPayout, row?.payable);
 
   const settled = await api("/api/admin/payouts", {
     token: adminToken,
@@ -1160,6 +1188,54 @@ async function scenarioPayoutDebt({ customerToken, adminToken }) {
   const afterAll = await db.collection("vendors").doc(vendorId).get();
   check("დავალიანება დაიფარა", afterAll.data().payoutDebt, 0);
   check("ბალანსი ისევ ნულია", afterAll.data().pendingBalance, 0);
+  const cleared = await summary();
+  check("გატარების შემდეგ ვენდორს ვალი აღარ აქვს", cleared.debt, 0);
+  check("გატარების შემდეგ გადასარიცხი ნულია", cleared.nextPayout, 0);
+}
+
+/**
+ * ორი მაღაზიის შეკვეთა, ჯერ ერთის გაუქმება, მერე მეორის.
+ *
+ * შეკვეთაზე `refundedAmount` ყოველ გადახდილ გაუქმებაზე უნდა გაიზარდოს,
+ * ბოლოზეც: ადმინის ბრუნვა „გადახდილს გამოკლებული დაბრუნებულია", და ადრე
+ * ნაწილობრივი დაბრუნება ბრუნვიდან არ აკლდებოდა (j6-flows F1).
+ */
+async function scenarioPartialRefund({ customerToken, adminToken }) {
+  console.log("\n14. ნაწილობრივი დაბრუნება: შეკვეთაზე დაბრუნებულის ჯამი");
+
+  const vendorA = await makeVendor({ deliveryFee: 5 });
+  const vendorB = await makeVendor({ deliveryFee: 7 });
+  const productA = await makeProduct(vendorA, { stock: 2, price: 100 });
+  const productB = await makeProduct(vendorB, { stock: 2, price: 40 });
+
+  const { data } = await checkout(customerToken, [
+    { productId: productA, quantity: 1 },
+    { productId: productB, quantity: 1 },
+  ]);
+  await pay(customerToken, data.orderId, true);
+  const orderRef = db.collection("orders").doc(data.orderId);
+  check("ორი მაღაზია, 100 + 5 + 40 + 7", data.totalAmount, 152);
+
+  const cancelA = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId: vendorA, reason: `${TAG} ნაწილობრივი` },
+  });
+  check("პირველი მაღაზიის გაუქმება გავიდა", cancelA.status, 200);
+  const partial = (await orderRef.get()).data();
+  check("შეკვეთა გადახდილი რჩება", partial.paymentStatus, "paid");
+  check("თავდაპირველი ჯამი უცვლელია", partial.totalAmount, 152);
+  check("დაბრუნებული 105 შეკვეთაზე ჩაიწერა", partial.refundedAmount, 105);
+
+  const cancelB = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId: vendorB, reason: `${TAG} დანარჩენი` },
+  });
+  check("მეორე მაღაზიის გაუქმება გავიდა", cancelB.status, 200);
+  const full = (await orderRef.get()).data();
+  check("ბოლო მაღაზიის შემდეგ შეკვეთა `refunded`-ია", full.paymentStatus, "refunded");
+  check("დაბრუნებულის ჯამი მთელი თანხაა", full.refundedAmount, 152);
 }
 
 /**
@@ -1652,7 +1728,10 @@ async function scenarioOrderLink({ customerToken, customerUid, adminToken, vendo
   check("გაუქმების შეტყობინებაც ბმულზე მიდის", Boolean(cancelNote), true);
 
   const after = await (await fetch(`${BASE_URL}/o/${code}`)).text();
-  check("გვერდი ამბობს, რომ თანხა დაბრუნდა", after.includes("თანხა დაბრუნდა"), true);
+  check("გვერდი ამბობს, რომ თანხა დაბრუნდა", after.includes("დაბრუნდა იმ ბარათზე"), true);
+  // ჯამიც ამბობს: გადახდილი, დაბრუნებული, საბოლოოდ გადახდილი (j6-flows F7)
+  check("ჯამში დაბრუნებული ცალკე ჩანს", after.includes("დაბრუნდა ბარათზე"), true);
+  check("ჯამში დარჩენილი ჩანს", after.includes("საბოლოოდ გადახდილი"), true);
   check("გაუქმების ღილაკი აღარ ჩანს", after.includes("გადაიფიქრეთ?"), false);
 
   /* დაბრუნებაც ბმულით: მეორე შეკვეთა, ბოლომდე მიყვანილი. */
@@ -1821,6 +1900,7 @@ async function main() {
   await scenarioNotifications(context);
   await scenarioOrderLink(context);
   await scenarioReject(context);
+  await scenarioPartialRefund(context);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

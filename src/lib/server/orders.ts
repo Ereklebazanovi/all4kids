@@ -1313,6 +1313,8 @@ export async function cancelSubOrder(
     customerUid: string;
     /** რამდენი დაუბრუნდა. ნული, თუ შეკვეთა გადახდილი არ იყო. */
     refunded: number;
+    /** ვენდორის რა წილი ჩაიწერა ვალად: თანხა მას უკვე გადარიცხული ჰქონდა */
+    debt: number;
     /* ფოსტა და ნომერი შეკვეთიდან და არა ანგარიშიდან, სტუმრის გამო: მას
        `users/{uid}` დოკუმენტი არ აქვს. ეს ველები აქ თავიდან არ იყო და
        სტუმარი გაუქმებას საერთოდ ვერ იგებდა: არც წერილი და არც ზარი.
@@ -1399,21 +1401,29 @@ export async function cancelSubOrder(
     const stillActive = allSubs.some(
       (other) => other.vendorId !== vendorId && other.status !== "cancelled"
     );
+    /* რამდენი დაუბრუნდა მყიდველს, შეკვეთაზე დაგროვებით. ყოველ გადახდილ
+       გაუქმებაზე, ბოლო მაღაზიის ჩათვლითაც: ასე ველი ყოველთვის სიმართლეს
+       ამბობს და ბრუნვის ფორმულას გამონაკლისი არ სჭირდება. ადრე ნაწილობრივი
+       დაბრუნება შეკვეთაზე არსად ჩანდა და ადმინის ბრუნვაში რჩებოდა. */
+    const refundedTotal =
+      paid && refund ? { refundedAmount: FieldValue.increment(refund.amount) } : {};
     if (paid && !stillActive) {
       writePaymentStatus(
         tx,
         orderRef,
         allSubs.map((other) => other.vendorId),
         "refunded",
-        now
+        now,
+        refundedTotal
       );
     } else {
-      tx.update(orderRef, { updatedAt: now });
+      tx.update(orderRef, { updatedAt: now, ...refundedTotal });
     }
 
     cancelled = {
       customerUid: order.customerUid,
       refunded: paid ? owed : 0,
+      debt: paid && sub.paidOutAt !== null ? sub.vendorEarnings : 0,
       email: order.customerEmail ?? "",
       phone: order.customerPhone ?? "",
       linkCode: order.linkCode ?? null,
@@ -1451,7 +1461,7 @@ export async function cancelSubOrder(
      გამეორება არ ემუქრება: ტრანზაქცია უკვე გაუქმებულ ქვე-შეკვეთაზე
      შეცდომას აგდებს, ანუ მეორე დაწკაპუნება აქამდე ვერ აღწევს. */
   if (cancelled) {
-    const { customerUid, refunded, email, phone, linkCode } = cancelled;
+    const { customerUid, refunded, debt, email, phone, linkCode } = cancelled;
     const link = buyerLink(await ensureOrderLink(orderId, linkCode));
     await notify([
       refunded > 0
@@ -1477,8 +1487,15 @@ export async function cancelSubOrder(
         uid: vendorId,
         type: "order.cancelled" as const,
         title: "შეკვეთა გაუქმდა",
+        /* ვალი სიტყვებით: ბალანსი ამ დროს არ იცვლება (თანხა უკვე
+           გადარიცხული იყო), ანუ „ბალანსი შესწორდა" ტყუილი იქნებოდა, და
+           ვენდორი შემდეგ გადარიცხვაზე ნაკლებ თანხას მიზეზის გარეშე ნახავდა. */
         body: `${reason ? `მიზეზი: ${reason}. ` : ""}${
-          refunded > 0 ? "მარაგი დაბრუნდა, ბალანსი შესწორდა." : "მარაგი დაბრუნდა."
+          debt > 0
+            ? `მარაგი დაბრუნდა. ამ შეკვეთის ${gel(debt)} უკვე გადარიცხული გქონდათ, ამიტომ ის დავალიანებად ჩაიწერა და მომდევნო გადარიცხვას გამოაკლდება.`
+            : refunded > 0
+              ? "მარაგი დაბრუნდა, ბალანსი შესწორდა."
+              : "მარაგი დაბრუნდა."
         }`,
         href: "/vendor/orders",
       },

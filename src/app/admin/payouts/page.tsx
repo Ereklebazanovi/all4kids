@@ -132,8 +132,16 @@ export default function AdminPayoutsPage() {
         setError(data.error ?? "ოპერაცია ვერ შესრულდა");
         return;
       }
+      /* თანხა სერვერის პასუხიდან და არა სიიდან. სიის `amount` ვალის
+         გამოკლებამდე თანხაა: ადრე აქ ეწერა „180 გადარიცხული", ჩაიწერა კი 90,
+         და ადმინს შეეძლო ბანკიდან ორმაგი გადაერიცხა. */
+      const recorded = data.payout as { amount: number; debtApplied?: number };
       setMessage(
-        `„${preview.businessName}" დაფიქსირდა: ${gel(preview.amount)} გადარიცხული.`
+        `„${preview.businessName}" დაფიქსირდა: ${gel(recorded.amount)} გადარიცხული.${
+          recorded.debtApplied
+            ? ` კიდევ ${gel(recorded.debtApplied)} დავალიანების დასაფარად ჩაითვალა.`
+            : ""
+        }`
       );
       setPreviews((previous) =>
         previous.filter((item) => item.vendorId !== preview.vendorId)

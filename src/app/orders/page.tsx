@@ -18,6 +18,7 @@ import { useCart } from "@/lib/cartStore";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RequestActionBox from "@/components/orders/RequestActionBox";
+import OrderTotals, { RefundNote, sumRefunds } from "@/components/orders/OrderTotals";
 import {
   Badge,
   Card,
@@ -404,6 +405,9 @@ export default function CustomerOrdersPage() {
                       {/* გაუქმებულზე მყიდველს გამოსავალი უნდა ჰქონდეს:
                           თუ ნივთი ისევ იყიდება, კალათაში ერთი დაჭერით
                           ბრუნდება, მიმდინარე ფასით. */}
+                      {part.sub.status === "cancelled" && part.sub.refund && (
+                        <RefundNote amount={part.sub.refund.amount} />
+                      )}
                       {part.sub.status === "cancelled" && (
                         <Button
                           variant="outline"
@@ -485,14 +489,14 @@ export default function CustomerOrdersPage() {
                 })}
               </ul>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-gray-50 p-4">
-                <span className="text-sm text-gray-600">
-                  სულ, მიტანის ჩათვლით
-                </span>
-                <span className="tnum text-lg font-bold text-gray-900">
-                  {gel(order.totalAmount)}
-                </span>
-              </div>
+              <OrderTotals
+                total={order.totalAmount}
+                refunded={sumRefunds(
+                  order.parts.map((part) =>
+                    part.sub.status === "cancelled" ? part.sub.refund?.amount : 0
+                  )
+                )}
+              />
 
               {canStillPay && (
                 <div className="border-t border-gray-200 p-4">

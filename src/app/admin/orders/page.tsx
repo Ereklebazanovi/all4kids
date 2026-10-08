@@ -4,17 +4,13 @@ import { Fragment, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   collection,
-  count,
   doc,
-  getAggregateFromServer,
-  getCountFromServer,
   getDoc,
   getDocs,
   limit,
   orderBy,
   query,
   startAfter,
-  sum,
   where,
 } from "firebase/firestore";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
@@ -22,6 +18,7 @@ import type { User as FirebaseUser } from "firebase/auth";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
+import { getOrderStats, type OrderStats } from "@/services/admin";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -65,36 +62,6 @@ const paymentMeta: Record<
 
 /** ერთ გვერდზე რამდენი შეკვეთა ჩამოდის */
 const PAGE_SIZE = 50;
-
-interface OrderStats {
-  total: number;
-  paid: number;
-  revenue: number;
-}
-
-/**
- * ჯამები აგრეგაციით და არა დათვლით.
- *
- * ადრე ეს გვერდი მთელ კოლექციას კითხულობდა და ჯამებს მეხსიერებაში თვლიდა:
- * ხუთი ათასი შეკვეთა ხუთი ათასი წაკითხვა იყო გვერდის ყოველ გახსნაზე.
- * აგრეგაცია ათას დოკუმენტამდე ერთ წაკითხვად ითვლება, ანუ იგივე სამი რიცხვი
- * ახლა თითქმის უფასოა.
- */
-async function loadStats(): Promise<OrderStats> {
-  const orders = collection(db, COLLECTIONS.orders);
-  const [totalSnap, paidSnap] = await Promise.all([
-    getCountFromServer(orders),
-    getAggregateFromServer(query(orders, where("paymentStatus", "==", "paid")), {
-      paid: count(),
-      revenue: sum("totalAmount"),
-    }),
-  ]);
-  return {
-    total: totalSnap.data().count,
-    paid: paidSnap.data().paid,
-    revenue: paidSnap.data().revenue ?? 0,
-  };
-}
 
 /** ერთი შეკვეთის შიგთავსი: ვისგან რა მოდის და რა სტადიაზეა */
 interface OrderDetail {
@@ -214,7 +181,7 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     /* დროშა მხოლოდ პასუხის მოსვლისას იწერება და არა ეფექტის სხეულში:
        ეფექტში სინქრონული `setState` ლინტის წესს არღვევს. */
-    Promise.all([loadOrders(undefined, showAll), loadStats()])
+    Promise.all([loadOrders(undefined, showAll), getOrderStats()])
       .then(([page, counts]) => {
         setOrders(page.orders);
         setCursor(page.cursor);

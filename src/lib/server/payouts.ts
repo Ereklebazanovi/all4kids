@@ -1,6 +1,6 @@
 import "server-only";
 
-import { FieldValue } from "firebase-admin/firestore";
+import { AggregateField, FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { formatDate, gel } from "@/lib/format";
@@ -91,6 +91,93 @@ interface VendorTotals {
   orderCount: number;
 }
 
+/**
+ * მომწიფებული თანხიდან დავალიანების გამოკლება. ერთადერთი ადგილი, სადაც ეს
+ * ფორმულა წერია.
+ *
+ * ადმინის სია, გატარება და ვენდორის პანელი სამივე ამას იძახებს. ადრე
+ * ვენდორის პანელს საკუთარი ფორმულა ჰქონდა (უბრალოდ `pendingBalance`), და
+ * ვენდორი 180-ს ხედავდა, როცა ადმინი 90-ს გზავნიდა: ვალი ერთ მხარეს
+ * ითვლებოდა, მეორეზე კი არა.
+ */
+export function settleDebt(
+  matured: number,
+  debt: number
+): { debtApplied: number; payable: number; debtLeft: number } {
+  const debtApplied = money(Math.min(Math.max(debt, 0), Math.max(matured, 0)));
+  return {
+    debtApplied,
+    payable: money(Math.max(matured, 0) - debtApplied),
+    debtLeft: money(Math.max(debt, 0) - debtApplied),
+  };
+}
+
+/**
+ * გადასარიცხი ჩანაწერები: გადაურიცხავი და ვადადამდგარი. ადმინის სიაც და
+ * ვენდორის პანელიც ზუსტად ამ პირობით ითვლის, რომ ორი ციფრი ვერ დაშორდეს.
+ */
+function maturedQuery(now: number, vendorId?: string) {
+  let query: FirebaseFirestore.Query = adminDb.collectionGroup(COLLECTIONS.subOrders);
+  if (vendorId) query = query.where("vendorId", "==", vendorId);
+  return query
+    .where("awaitingPayout", "==", true)
+    .where("payoutEligibleAt", "<=", now);
+}
+
+export interface VendorPayoutSummary {
+  /** ვადადამდგარი თანხა, დავალიანების გამოკლებამდე */
+  matured: number;
+  /** მთელი დავალიანება ახლა */
+  debt: number;
+  /** რამდენი დავალიანება გამოაკლდება შემდეგ გადარიცხვას */
+  debtApplied: number;
+  /** შემდეგი გადარიცხვა: ზუსტად ის, რასაც ადმინი სიაში ხედავს */
+  nextPayout: number;
+  /** რამდენი დავალიანება დარჩება შემდეგი გადარიცხვის შემდეგ */
+  debtLeft: number;
+  /** ვენდორს ეკუთვნის, მაგრამ ვადა ჯერ არ დამდგარა (ან ჯერ არ ჩაბარებულა) */
+  maturing: number;
+}
+
+/**
+ * ვენდორის ფინანსების ჯამი, იმავე წესით, რითაც ადმინის გადარიცხვების სია.
+ *
+ * ჩანაწერები არ იკითხება: ორი აგრეგაციაა, ანუ ათას ჩანაწერამდე თითო
+ * წაკითხვა, რამდენი შეკვეთაც არ უნდა ელოდებოდეს. `pendingBalance` აქ
+ * განზრახ არ გამოიყენება: მასში მოუმწიფებელი თანხაც ზის, და სწორედ ამ
+ * ციფრის „მისაღებად" ჩვენებამ აჩვენა ვენდორს ის, რაც არ გადაერიცხებოდა.
+ */
+export async function getVendorPayoutSummary(
+  vendorId: string
+): Promise<VendorPayoutSummary> {
+  const now = Date.now();
+  const earnings = { total: AggregateField.sum("vendorEarnings") };
+  const [maturedSnap, maturingSnap, vendorSnap] = await Promise.all([
+    maturedQuery(now, vendorId).aggregate(earnings).get(),
+    adminDb
+      .collectionGroup(COLLECTIONS.subOrders)
+      .where("vendorId", "==", vendorId)
+      .where("awaitingPayout", "==", true)
+      .where("payoutEligibleAt", ">", now)
+      .aggregate(earnings)
+      .get(),
+    adminDb.collection(COLLECTIONS.vendors).doc(vendorId).get(),
+  ]);
+
+  const matured = money(maturedSnap.data().total ?? 0);
+  const debt = vendorSnap.exists ? ((vendorSnap.data() as Vendor).payoutDebt ?? 0) : 0;
+  const { debtApplied, payable, debtLeft } = settleDebt(matured, debt);
+
+  return {
+    matured,
+    debt: money(debt),
+    debtApplied,
+    nextPayout: payable,
+    debtLeft,
+    maturing: money(maturingSnap.data().total ?? 0),
+  };
+}
+
 async function readVendors(ids: string[]): Promise<Map<string, Vendor>> {
   const vendors = new Map<string, Vendor>();
   for (let index = 0; index < ids.length; index += READ_CHUNK) {
@@ -110,10 +197,7 @@ export async function getPayoutPreviews(): Promise<PayoutOverview> {
   /* ერთი collection group მოთხოვნა ყველა ვენდორზე ერთად, და არა თითო
      ვენდორზე თითო მოთხოვნა. ერთით მეტს ვითხოვთ, რომ ჭერზე მიღწევა
      ცალსახად გაირკვეს. */
-  const snap = await adminDb
-    .collectionGroup(COLLECTIONS.subOrders)
-    .where("awaitingPayout", "==", true)
-    .where("payoutEligibleAt", "<=", Date.now())
+  const snap = await maturedQuery(Date.now())
     .limit(PREVIEW_LIMIT + 1)
     .get();
 
@@ -151,7 +235,7 @@ export async function getPayoutPreviews(): Promise<PayoutOverview> {
       businessName: vendor?.businessName ?? "წაშლილი გამყიდველი",
       amount: entry.amount,
       debt,
-      payable: money(Math.max(0, entry.amount - debt)),
+      payable: settleDebt(entry.amount, debt).payable,
       grossSales: entry.grossSales,
       commissionAmount: entry.commissionAmount,
       orderCount: entry.orderCount,
@@ -209,12 +293,7 @@ export async function recordPayout(
 
     // ერთი მიზნობრივი მოთხოვნა მხოლოდ ამ ვენდორის მომწიფებულ გადასარიცხებზე
     const subSnaps = await tx.get(
-      adminDb
-        .collectionGroup(COLLECTIONS.subOrders)
-        .where("vendorId", "==", vendorId)
-        .where("awaitingPayout", "==", true)
-        .where("payoutEligibleAt", "<=", Date.now())
-        .limit(PAYOUT_BATCH)
+      maturedQuery(Date.now(), vendorId).limit(PAYOUT_BATCH)
     );
 
     let grossSales = 0;
@@ -233,9 +312,10 @@ export async function recordPayout(
     /* დავალიანება ჯერ იფარება და მხოლოდ ნაშთი მიდის ვენდორთან. თუ ვალი
        მთელ თანხას შთანთქავს, გატარება მაინც ხდება: ჩანაწერები იხურება,
        ვალი მცირდება, ჟურნალში კი ნული ეწერება და მიზეზიც იქვე ჩანს. */
-    const debt = vendor.payoutDebt ?? 0;
-    const debtApplied = money(Math.min(debt, matured));
-    const amount = money(matured - debtApplied);
+    const { debtApplied, payable: amount } = settleDebt(
+      matured,
+      vendor.payoutDebt ?? 0
+    );
 
     const now = Date.now();
     const payout: PayoutRecord = {

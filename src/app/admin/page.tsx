@@ -1,14 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { collection, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase/clientApp";
-import { COLLECTIONS } from "@/lib/firebase/collections";
-import { getAllVendors, getPendingProducts } from "@/services/admin";
+import { getAllVendors, getOrderStats, getPendingProducts } from "@/services/admin";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Skeleton } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
-import type { Order } from "@/types";
 
 interface Overview {
   pendingVendors: number;
@@ -25,18 +21,17 @@ export default function AdminHomePage() {
     Promise.all([
       getAllVendors(),
       getPendingProducts(),
-      getDocs(collection(db, COLLECTIONS.orders)),
-    ]).then(([vendors, products, ordersSnap]) => {
-      const paid = ordersSnap.docs
-        .map((doc) => doc.data() as Order)
-        .filter((order) => order.paymentStatus === "paid");
-
+      /* ადრე აქ მთელი `orders` კოლექცია იკითხებოდა ყოველ გახსნაზე, და
+         ბრუნვაში ნაწილობრივ დაბრუნებული შეკვეთა სრული თანხით ითვლებოდა.
+         ახლა იგივე აგრეგაციაა, რაც შეკვეთების გვერდზე. */
+      getOrderStats(),
+    ]).then(([vendors, products, orders]) => {
       setOverview({
         pendingVendors: vendors.filter((item) => item.status === "pending").length,
         activeVendors: vendors.filter((item) => item.status === "approved").length,
         pendingProducts: products.length,
-        paidRevenue: paid.reduce((sum, order) => sum + order.totalAmount, 0),
-        paidOrders: paid.length,
+        paidRevenue: orders.revenue,
+        paidOrders: orders.paid,
       });
     });
   }, []);

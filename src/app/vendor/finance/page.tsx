@@ -3,12 +3,17 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { getVendorOrders, type VendorOrder } from "@/services/orders";
-import { getVendorPayouts, getVendorProfile } from "@/services/finance";
+import {
+  getVendorPayoutSummary,
+  getVendorPayouts,
+  type VendorPayoutSummary,
+} from "@/services/finance";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import {
   Badge,
   Card,
   EmptyState,
+  Notice,
   SectionHeading,
   Skeleton,
 } from "@/components/ui/Surface";
@@ -19,7 +24,8 @@ export default function VendorFinancePage() {
   const { firebaseUser } = useAuth();
   const [orders, setOrders] = useState<VendorOrder[]>([]);
   const [payouts, setPayouts] = useState<PayoutRecord[]>([]);
-  const [balance, setBalance] = useState<number | null>(null);
+  const [money, setMoney] = useState<VendorPayoutSummary | null>(null);
+  const [moneyError, setMoneyError] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -28,12 +34,15 @@ export default function VendorFinancePage() {
     Promise.all([
       getVendorOrders(uid),
       getVendorPayouts(uid),
-      getVendorProfile(uid),
+      getVendorPayoutSummary(firebaseUser).catch((error: Error) => {
+        setMoneyError(error.message);
+        return null;
+      }),
     ])
-      .then(([vendorOrders, vendorPayouts, vendor]) => {
+      .then(([vendorOrders, vendorPayouts, summary]) => {
         setOrders(vendorOrders);
         setPayouts(vendorPayouts);
-        setBalance(vendor?.pendingBalance ?? 0);
+        setMoney(summary);
       })
       .finally(() => setLoading(false));
   }, [firebaseUser]);
@@ -63,15 +72,47 @@ export default function VendorFinancePage() {
       />
 
       <div className="flex flex-col gap-8">
-        <div className="grid gap-4 sm:grid-cols-3">
-          {/* ვენდორის კითხვა „როდის მივიღებ" არის და არა „როგორ ჰქვია ამ
-              ბალანსს". „მომდევნო ანგარიშსწორებისას" თარიღს არ ასახელებდა და
-              არც წესს ხსნიდა. ვადა `PAYOUT_HOLD_MS`-ია: ჩაბარებიდან 14 დღე. */}
+        {moneyError && <Notice>{moneyError}</Notice>}
+
+        {/* ვალი ცალკე და სიტყვებით: ვენდორი ხედავს, რომ შემდეგი გადარიცხვა
+            გაყიდვებზე ნაკლებია, და მიზეზი აქვე უნდა ეწეროს. ადრე ვალი
+            ბაზაში იწერებოდა, მაგრამ არცერთ ეკრანზე არ ჩანდა. */}
+        {money && money.debt > 0 && (
+          <Notice tone="pending">
+            დავალიანება: {gel(money.debt)}. ეს ის თანხაა, რომელიც უკვე
+            გადარიცხულ შეკვეთაზე მყიდველს დავუბრუნეთ. ის თქვენს მომდევნო
+            გადარიცხვებს გამოაკლდება
+            {money.debtApplied > 0
+              ? `: შემდეგს ${gel(money.debtApplied)}${
+                  money.debtLeft > 0 ? `, დარჩება ${gel(money.debtLeft)}` : ""
+                }.`
+              : "."}
+          </Notice>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {/* ვენდორის კითხვა „როდის და რამდენს მივიღებ" არის. ეს ციფრი
+              სერვერზე იმავე ფუნქციით ითვლება, რითაც ადმინის გადარიცხვების
+              სია, ანუ აქ ზუსტად ის წერია, რასაც ადმინი გადარიცხავს. ადრე აქ
+              `pendingBalance` იყო: მოუმწიფებელი თანხით და ვალის გარეშე. */}
           <StatTile
-            label="მისაღები თანხა"
-            value={gel(balance ?? 0)}
+            label="შემდეგი გადარიცხვა"
+            value={money ? gel(money.nextPayout) : "..."}
             tone="success"
-            hint="ჩაბარებიდან 14 დღეში გადაირიცხება"
+            hint={
+              !money
+                ? undefined
+                : money.debtApplied > 0
+                  ? `ვადადამდგარი ${gel(money.matured)}, დავალიანება −${gel(money.debtApplied)}`
+                  : money.matured > 0
+                    ? "ვადა დამდგარია, გადაირიცხება უახლოეს ანგარიშსწორებაზე"
+                    : "ჯერ არაფრის ვადა არ დამდგარა"
+            }
+          />
+          <StatTile
+            label="მოლოდინში"
+            value={money ? gel(money.maturing) : "..."}
+            hint="გადაირიცხება ჩაბარებიდან 14 დღის შემდეგ"
           />
           <StatTile
             label="სულ გაყიდვები"

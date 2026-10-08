@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Phone } from "lucide-react";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RequestActionBox from "@/components/orders/RequestActionBox";
+import OrderTotals, { RefundNote, sumRefunds } from "@/components/orders/OrderTotals";
 import { Badge, Card, Container, Notice } from "@/components/ui/Surface";
 import { COMPANY } from "@/content/legal/company";
 import { formatDateTime, gel } from "@/lib/format";
@@ -39,7 +40,8 @@ export interface LinkedOrder {
     cancelRequested: boolean;
     cancelRequestedByBuyer: boolean;
     returnRequested: boolean;
-    refunded: boolean;
+    /** რამდენი დაუბრუნდა ამ მაღაზიის ნაწილიდან. ნული, თუ არაფერი. */
+    refundedAmount: number;
     /** მყიდველის ბოლო მოთხოვნა, რომელზეც უარი ითქვა, მიზეზით */
     rejected: { kind: "cancel" | "return"; reason: string } | null;
   }[];
@@ -204,12 +206,7 @@ export default function OrderLinkView({
                     მიზეზი: {part.rejected.reason}
                   </Notice>
                 )}
-                {part.refunded && (
-                  <p className="text-sm text-gray-500">
-                    თანხა დაბრუნდა იმ ბარათზე, საიდანაც გადაიხადეთ. ბარათზე ის
-                    ბანკის მიხედვით რამდენიმე სამუშაო დღეში ჩანს.
-                  </p>
-                )}
+                {part.refundedAmount > 0 && <RefundNote amount={part.refundedAmount} />}
                 {part.cancelRequestedByBuyer && part.status !== "cancelled" && (
                   <p className="text-sm text-gray-500">
                     გაუქმების მოთხოვნა გაგზავნილია. დადასტურების შემდეგ თანხა იმ
@@ -242,12 +239,10 @@ export default function OrderLinkView({
           })}
         </ul>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-gray-50 p-4">
-          <span className="text-sm text-gray-600">სულ, მიტანის ჩათვლით</span>
-          <span className="tnum text-lg font-bold text-gray-900">
-            {gel(order.totalAmount)}
-          </span>
-        </div>
+        <OrderTotals
+          total={order.totalAmount}
+          refunded={sumRefunds(order.parts.map((part) => part.refundedAmount))}
+        />
       </Card>
 
       {/* ზარი ყოველთვის ჩანს: ზოგს ღილაკს ზარი ურჩევნია, და ის, ვისაც

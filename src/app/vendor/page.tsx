@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { getVendorProducts } from "@/services/products";
 import { getVendorOrders } from "@/services/orders";
-import { getVendorProfile } from "@/services/finance";
+import { getVendorPayoutSummary, type VendorPayoutSummary } from "@/services/finance";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import ReadinessGate from "@/components/vendor/ReadinessGate";
 import PushAsk from "@/components/pwa/PushAsk";
@@ -17,7 +17,16 @@ interface Stats {
   pendingProducts: number;
   orders: number;
   newOrders: number;
-  balance: number;
+  /** null: ფინანსები ვერ ჩაიტვირთა. დანარჩენი ფილები მაინც ჩანს. */
+  money: VendorPayoutSummary | null;
+}
+
+/** ფილის ქვეწარწერა: ჯერ ვალი, რადგან ის ციფრს ამცირებს და ახსნა სჭირდება */
+function nextPayoutHint(money: VendorPayoutSummary | null): string {
+  if (!money) return "ფინანსები ვერ ჩაიტვირთა, ნახეთ ფინანსების გვერდი";
+  if (money.debt > 0) return `დავალიანება ${gel(money.debt)} იქვითება`;
+  if (money.maturing > 0) return `მოლოდინში კიდევ ${gel(money.maturing)}`;
+  return "ჩაბარებიდან 14 დღეში";
 }
 
 export default function VendorHomePage() {
@@ -30,15 +39,15 @@ export default function VendorHomePage() {
     Promise.all([
       getVendorProducts(uid),
       getVendorOrders(uid),
-      getVendorProfile(uid),
-    ]).then(([products, orders, vendor]) =>
+      getVendorPayoutSummary(firebaseUser).catch(() => null),
+    ]).then(([products, orders, money]) =>
       setStats({
         products: products.length,
         pendingProducts: products.filter((item) => item.status === "pending").length,
         // გაუქმებული შეკვეთა სიაში ჩანს, მაგრამ რიცხვში არ ითვლება
         orders: orders.filter((item) => item.status !== "cancelled").length,
         newOrders: orders.filter((item) => item.status === "new").length,
-        balance: vendor?.pendingBalance ?? 0,
+        money,
       })
     );
   }, [firebaseUser]);
@@ -89,11 +98,14 @@ export default function VendorHomePage() {
               }
               href="/vendor/orders"
             />
+            {/* იგივე ციფრი, რასაც ადმინი გადარიცხვისას ხედავს. ადრე აქ
+                `pendingBalance` ეწერა: მასში მოუმწიფებელი თანხაც ზის და ვალი
+                არ აკლდება, ანუ ვენდორი 180-ს ელოდა, 90 კი მოდიოდა. */}
             <StatTile
-              label="მისაღები თანხა"
-              value={gel(stats.balance)}
-              tone="success"
-              hint="ჩაბარებიდან 14 დღეში"
+              label="შემდეგი გადარიცხვა"
+              value={stats.money ? gel(stats.money.nextPayout) : "..."}
+              tone={stats.money && stats.money.debt > 0 ? "warning" : "success"}
+              hint={nextPayoutHint(stats.money)}
               href="/vendor/finance"
             />
           </div>

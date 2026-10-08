@@ -88,7 +88,7 @@ async function loadLinkedOrder(code: string): Promise<LinkedOrder | null> {
       cancelRequestedByBuyer: Boolean(sub.cancelRequested) && sub.cancelRequestedBy === "buyer",
       cancelRequested: Boolean(sub.cancelRequested),
       returnRequested: Boolean(sub.returnRequested),
-      refunded: sub.status === "cancelled" && Boolean(sub.refund),
+      refundedAmount: sub.status === "cancelled" ? (sub.refund?.amount ?? 0) : 0,
       // ვენდორის საკუთარი მოთხოვნის უარი მყიდველის საქმე არ არის
       rejected:
         sub.rejectedRequest?.by === "buyer" && sub.status !== "cancelled"

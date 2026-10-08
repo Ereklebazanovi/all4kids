@@ -1,12 +1,16 @@
 import {
   collection,
+  count,
   doc,
   documentId,
+  getAggregateFromServer,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
   orderBy,
   query,
+  sum,
   updateDoc,
   where,
 } from "firebase/firestore";
@@ -22,6 +26,45 @@ import type {
   Vendor,
   VendorStatus,
 } from "@/types";
+
+export interface OrderStats {
+  /** ყველა შეკვეთა, გადაუხდელის ჩათვლით */
+  total: number;
+  /** გადახდილი შეკვეთები, ნაწილობრივ დაბრუნებულის ჩათვლით */
+  paid: number;
+  /** ბრუნვა: გადახდილს გამოკლებული დაბრუნებული */
+  revenue: number;
+}
+
+/**
+ * შეკვეთების ჯამები ადმინის ორივე გვერდისთვის. ერთადერთი ადგილი, სადაც
+ * ბრუნვა ითვლება.
+ *
+ * ადრე ორი გვერდი ორი ფორმულით ითვლიდა, და მთავარი გვერდი მთელ `orders`
+ * კოლექციას კითხულობდა ყოველ გახსნაზე. ახლა სამივე რიცხვი აგრეგაციაა:
+ * ათას შეკვეთამდე თითო წაკითხვა.
+ *
+ * დაბრუნებულის ჯამი ცალკე მოთხოვნაა და არა იმავეში: Firestore-ის ინდექსში
+ * მხოლოდ ის დოკუმენტი ხვდება, რომელსაც ყველა ველი აქვს, ანუ ერთად დათვლისას
+ * `refundedAmount`-ის გარეშე შეკვეთები `totalAmount`-ის ჯამიდანაც გავარდებოდა.
+ * მთლიანად დაბრუნებული შეკვეთა `refunded` სტატუსშია და აქ საერთოდ არ ითვლება.
+ */
+export async function getOrderStats(): Promise<OrderStats> {
+  const orders = collection(db, COLLECTIONS.orders);
+  const paidOrders = query(orders, where("paymentStatus", "==", "paid"));
+  const [totalSnap, paidSnap, refundSnap] = await Promise.all([
+    getCountFromServer(orders),
+    getAggregateFromServer(paidOrders, { paid: count(), gross: sum("totalAmount") }),
+    getAggregateFromServer(paidOrders, { refunded: sum("refundedAmount") }),
+  ]);
+  const gross = paidSnap.data().gross ?? 0;
+  const refunded = refundSnap.data().refunded ?? 0;
+  return {
+    total: totalSnap.data().count,
+    paid: paidSnap.data().paid,
+    revenue: Math.round((gross - refunded) * 100) / 100,
+  };
+}
 
 /**
  * ვენდორები, pending-ები პირველ ადგილას.

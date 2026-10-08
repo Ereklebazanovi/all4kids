@@ -217,6 +217,15 @@ export default function AdminVendorsPage() {
                       დასარიცხი ბალანსი {gel(vendor.pendingBalance)}
                     </p>
                   )}
+                  {/* ვალი ბალანსისგან ცალკე ჩანს: ბალანსი ამბობს, რამდენი
+                      გვმართებს, ვალი კი იმას, რამდენი გვმართებს პირიქით.
+                      მომდევნო გადარიცხვას ავტომატურად აკლდება. */}
+                  {(vendor.payoutDebt ?? 0) > 0 && (
+                    <p className="tnum mt-1 text-xs text-sale-700">
+                      დავალიანება {gel(vendor.payoutDebt ?? 0)}, მომდევნო
+                      გადარიცხვას გამოაკლდება
+                    </p>
+                  )}
 
                   {vendor.status === "approved" && (
                     <VendorBookings vendor={vendor} />

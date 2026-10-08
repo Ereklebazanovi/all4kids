@@ -17,6 +17,7 @@ import ReviewForm from "@/components/reviews/ReviewForm";
 import { useCart } from "@/lib/cartStore";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import RequestActionBox from "@/components/orders/RequestActionBox";
 import {
   Badge,
   Card,
@@ -69,6 +70,10 @@ export default function CustomerOrdersPage() {
   const [returning, setReturning] = useState<{ orderId: string; vendorId: string } | null>(null);
   /* რომელ ნაწილზეა გაუქმების ფანჯარა გახსნილი */
   const [cancelling, setCancelling] = useState<{ orderId: string; vendorId: string } | null>(null);
+  /* მოთხოვნის შეცდომა ფანჯრის შიგნით. ადრე ის გვერდის თავში იწერებოდა,
+     ღია ფანჯრის უკან, და მყიდველი ვერ ხვდებოდა, გაიგზავნა თუ არა მოთხოვნა
+     (J6, 1). გვერდის შეტყობინება კალათის ბმულით კალათისთვისაა. */
+  const [requestError, setRequestError] = useState("");
   const addToCart = useCart((state) => state.add);
   const [notice, setNotice] = useState("");
 
@@ -142,7 +147,7 @@ export default function CustomerOrdersPage() {
   async function askReturn(orderId: string, vendorId: string, reason: string) {
     const key = partKey(orderId, vendorId);
     setBusyKey(key);
-    setNotice("");
+    setRequestError("");
     try {
       await requestReturn(orderId, vendorId, reason.trim());
       setData((previous) =>
@@ -169,10 +174,8 @@ export default function CustomerOrdersPage() {
       );
       setReturning(null);
     } catch (error) {
-      /* შეცდომა გვერდზე და არა `alert()`-ში: ტექსტი იმავე ადგილას რჩება,
-         სადაც დანარჩენი შეტყობინებები, და კოპირებადიცაა. */
-      setNotice(
-        error instanceof Error ? error.message : "მოთხოვნა ვერ გაიგზავნა"
+      setRequestError(
+        error instanceof Error ? error.message : "მოთხოვნა ვერ გაიგზავნა. სცადეთ ხელახლა ან დაგვირეკეთ."
       );
     } finally {
       setBusyKey(null);
@@ -184,7 +187,7 @@ export default function CustomerOrdersPage() {
   async function askCancel(orderId: string, vendorId: string, reason: string) {
     const key = partKey(orderId, vendorId);
     setBusyKey(key);
-    setNotice("");
+    setRequestError("");
     try {
       await requestBuyerCancel(orderId, vendorId, reason.trim());
       setData((previous) =>
@@ -215,10 +218,9 @@ export default function CustomerOrdersPage() {
       );
       setCancelling(null);
     } catch (error) {
-      setNotice(
-        error instanceof Error ? error.message : "მოთხოვნა ვერ გაიგზავნა"
+      setRequestError(
+        error instanceof Error ? error.message : "მოთხოვნა ვერ გაიგზავნა. სცადეთ ხელახლა ან დაგვირეკეთ."
       );
-      setCancelling(null);
     } finally {
       setBusyKey(null);
     }
@@ -446,34 +448,36 @@ export default function CustomerOrdersPage() {
                         )
                       ) : order.paymentStatus === "paid" &&
                         canBuyerRequestCancel(part.sub.status) ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="w-fit"
-                          disabled={busyKey === partKey(order.id, part.sub.vendorId)}
-                          onClick={() => setCancelling({ orderId: order.id, vendorId: part.sub.vendorId })}
-                        >
-                          {busyKey === partKey(order.id, part.sub.vendorId)
-                            ? "იგზავნება"
-                            : "გაუქმების მოთხოვნა"}
-                        </Button>
-                      ) : part.sub.returnRequested ? (
+                        <RequestActionBox
+                          kind="cancel"
+                          busy={busyKey === partKey(order.id, part.sub.vendorId)}
+                          onClick={() => {
+                            setRequestError("");
+                            setCancelling({ orderId: order.id, vendorId: part.sub.vendorId });
+                          }}
+                        />
+                      ) : part.sub.returnRequested && part.sub.status !== "cancelled" ? (
                         <p className="text-sm text-gray-500">
-                          დაბრუნების მოთხოვნა გაგზავნილია, დაგიკავშირდებით.
+                          დაბრუნების მოთხოვნა გაგზავნილია. ნივთის მაღაზიაში
+                          დაბრუნების შემდეგ თანხა ბარათზე დაგიბრუნდებათ.
                         </p>
                       ) : (
+                        /* დაბრუნება მხოლოდ გადახდილ, ჩაბარებულ და ვადაში მყოფ
+                           ნაწილზე. ადრე პირობა მხოლოდ ვადას ამოწმებდა, ანუ უკვე
+                           დაბრუნებულ და ანაზღაურებულ შეკვეთაზეც ჩანდა, და
+                           სერვერი უარს ამბობდა (J6, 2). წესი იგივეა, რაც
+                           შეკვეთის პირად გვერდზე. */
+                        order.paymentStatus === "paid" &&
+                        part.sub.status === "delivered" &&
                         isReturnWindowOpen(part.sub.deliveredAt, at) && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="w-fit"
-                            disabled={busyKey === partKey(order.id, part.sub.vendorId)}
-                            onClick={() => setReturning({ orderId: order.id, vendorId: part.sub.vendorId })}
-                          >
-                            {busyKey === partKey(order.id, part.sub.vendorId)
-                              ? "იგზავნება"
-                              : "დაბრუნების მოთხოვნა"}
-                          </Button>
+                          <RequestActionBox
+                            kind="return"
+                            busy={busyKey === partKey(order.id, part.sub.vendorId)}
+                            onClick={() => {
+                              setRequestError("");
+                              setReturning({ orderId: order.id, vendorId: part.sub.vendorId });
+                            }}
+                          />
                         )
                       )}
                     </li>
@@ -594,10 +598,14 @@ export default function CustomerOrdersPage() {
           returning !== null &&
           busyKey === partKey(returning.orderId, returning.vendorId)
         }
+        error={returning && requestError ? requestError : undefined}
         onConfirm={(reason) =>
           returning && askReturn(returning.orderId, returning.vendorId, reason)
         }
-        onCancel={() => setReturning(null)}
+        onCancel={() => {
+          setReturning(null);
+          setRequestError("");
+        }}
       />
 
       <ConfirmDialog
@@ -616,10 +624,14 @@ export default function CustomerOrdersPage() {
           cancelling !== null &&
           busyKey === partKey(cancelling.orderId, cancelling.vendorId)
         }
+        error={cancelling && requestError ? requestError : undefined}
         onConfirm={(reason) =>
           cancelling && askCancel(cancelling.orderId, cancelling.vendorId, reason)
         }
-        onCancel={() => setCancelling(null)}
+        onCancel={() => {
+          setCancelling(null);
+          setRequestError("");
+        }}
       />
     </Container>
   );

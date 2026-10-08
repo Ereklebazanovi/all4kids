@@ -1566,6 +1566,9 @@ async function scenarioOrderLink({ customerToken, customerUid, adminToken, vendo
   check("მყიდველის ტელეფონი გვერდზე არ ჩანს", html.includes(order.customerPhone), false);
   check("მისამართი გვერდზე არ ჩანს", html.includes(order.deliveryAddress), false);
   check("გვერდი საძიებოში არ ხვდება", html.includes("noindex"), true);
+  /* თარიღი ბრაუზერზე და სერვერის სარტყელზე დამოუკიდებელი ფორმატით (J6, 8):
+     ka-GE ყველა ბრაუზერს არ აქვს, Vercel კი UTC-ზე დგას. */
+  check("თარიღი დდ.თთ.წწწწ, სს:წწ ფორმატშია", /\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}/.test(html), true);
   check("გაუქმების ღილაკი ჩანს", html.includes("გადაიფიქრეთ?"), true);
 
   // შეკვეთის ნომერი ბმულად არ ვარგა: მას ვენდორიც და ბანკიც ხედავს

@@ -3,7 +3,7 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import { gel } from "@/lib/format";
+import { formatDate, gel } from "@/lib/format";
 import { notify } from "@/lib/server/notify";
 import type { PayoutRecord, SubOrder, Vendor } from "@/types";
 
@@ -317,7 +317,8 @@ export async function recordPayout(
  */
 function payoutStatement(payout: PayoutRecord, iban: string): string[] {
   const lines = [
-    `თარიღი: ${new Date(payout.createdAt).toLocaleDateString("ka-GE")}`,
+    // თბილისის დროით, სერვერის UTC-ზე და ka-GE-ს არსებობაზე დამოუკიდებლად
+    `თარიღი: ${formatDate(payout.createdAt)}`,
     `დახურული შეკვეთები: ${payout.orderCount ?? 0}`,
     `გაყიდვები: ${gel(payout.grossSales)}`,
     `პლატფორმის საკომისიო: ${gel(-payout.commissionAmount)}`,

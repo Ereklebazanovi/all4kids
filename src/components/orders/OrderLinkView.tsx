@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { Phone } from "lucide-react";
-import { Button } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import RequestActionBox from "@/components/orders/RequestActionBox";
 import { Badge, Card, Container, Notice } from "@/components/ui/Surface";
 import { COMPANY } from "@/content/legal/company";
 import { formatDateTime, gel } from "@/lib/format";
@@ -229,24 +229,13 @@ export default function OrderLinkView({
                     წაშლა, წითელი კი ზედმეტად გააშინებდა. ადრე აქ ghost
                     ღილაკი იდგა, და ის მიგდებულ ტექსტს ჰგავდა, არა ღილაკს. */}
                 {(canCancel || canReturn) && (
-                  <div className="mt-1 flex flex-col gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-sm leading-relaxed text-gray-600">
-                      {canCancel
-                        ? "გადაიფიქრეთ? სანამ მაღაზია ამანათს გააგზავნის, შეკვეთის გაუქმება შეგიძლიათ. თანხა იმ ბარათზე დაგიბრუნდებათ, საიდანაც გადაიხადეთ."
-                        : "რამე არ მოგერგოთ? ჩაბარებიდან 14 დღის განმავლობაში ნივთის დაბრუნება შეგიძლიათ."}
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0 self-start sm:self-auto"
-                      onClick={() => {
-                        setError("");
-                        setAction({ kind: canCancel ? "cancel" : "return", vendorId: part.vendorId });
-                      }}
-                    >
-                      {canCancel ? "შეკვეთის გაუქმება" : "ნივთის დაბრუნება"}
-                    </Button>
-                  </div>
+                  <RequestActionBox
+                    kind={canCancel ? "cancel" : "return"}
+                    onClick={() => {
+                      setError("");
+                      setAction({ kind: canCancel ? "cancel" : "return", vendorId: part.vendorId });
+                    }}
+                  />
                 )}
               </li>
             );

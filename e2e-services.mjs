@@ -511,6 +511,7 @@ async function bookingScenario(ctx, serviceId) {
      მოთხოვნისგან რჩება. */
   const customerNote = await lastNotification(ctx.customerUid);
   check("მშობელს დასტური მივიდა", customerNote?.type, "booking.status");
+  check("დასტური კონკრეტულ ჯავშანზე მიდის", customerNote?.href, `/orders#booking-${created.data.id}`);
   check(
     "სერვისის სახელი დასტურშია",
     customerNote.body.includes(TAG),
@@ -567,6 +568,9 @@ async function statusScenario(ctx, bookingId) {
 
   const note = await lastNotification(ctx.customerUid);
   check("მშობელს შეტყობინება მივიდა", note?.type, "booking.status");
+  check("დაკავშირების სათაური შესრულებულ მოქმედებას ამბობს", note?.title, "შემსრულებელი დაგიკავშირდათ");
+  check("დაკავშირების ტექსტი მომავალ ზარს არ ჰპირდება", note?.body.includes("დაგიკავშირდებათ"), false);
+  check("დაკავშირების ბმული კონკრეტულ ჯავშანზე მიდის", note?.href, `/orders#booking-${bookingId}`);
   check("მრიცხველი გაიზარდა", await unreadCount(ctx.customerUid), before + 1);
 
   const byOther = await api("/api/vendor/bookings/status", {
@@ -598,6 +602,9 @@ async function statusScenario(ctx, bookingId) {
   });
   check("დასრულება გადის", done.status, 200);
   check("სტატუსი completed", (await readBooking(bookingId)).status, "completed");
+  const completedNote = await lastNotification(ctx.customerUid);
+  check("დასრულების შეტყობინება შესრულებულ მოქმედებას ამბობს", completedNote?.title, "ჯავშანი დასრულებულად აღინიშნა");
+  check("დასრულების ბმული კონკრეტულ ჯავშანზე მიდის", completedNote?.href, `/orders#booking-${bookingId}`);
 }
 
 async function rulesScenario(ctx, serviceId) {
@@ -674,5 +681,5 @@ main()
     await sweep("სატესტო მონაცემების წაშლა").catch((error) =>
       console.error("გასუფთავება ვერ დასრულდა:", error)
     );
-    process.exit(failed > 0 ? 1 : 0);
+    process.exitCode = failed > 0 ? 1 : 0;
   });

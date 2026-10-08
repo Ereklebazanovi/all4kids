@@ -1255,7 +1255,7 @@ async function scenarioSuspendedFulfils({ customerToken, adminToken }) {
  * ბოლოზეც: ადმინის ბრუნვა „გადახდილს გამოკლებული დაბრუნებულია", და ადრე
  * ნაწილობრივი დაბრუნება ბრუნვიდან არ აკლდებოდა (j6-flows F1).
  */
-async function scenarioPartialRefund({ customerToken, adminToken }) {
+async function scenarioPartialRefund({ customerToken, adminToken, customerUid }) {
   console.log("\n14. ნაწილობრივი დაბრუნება: შეკვეთაზე დაბრუნებულის ჯამი");
 
   const vendorA = await makeVendor({ deliveryFee: 5 });
@@ -1269,6 +1269,14 @@ async function scenarioPartialRefund({ customerToken, adminToken }) {
   ]);
   await pay(customerToken, data.orderId, true);
   const orderRef = db.collection("orders").doc(data.orderId);
+  const cancelNotice = async () => {
+    const linkCode = (await orderRef.get()).data().linkCode;
+    const snap = await db.collection("users").doc(customerUid)
+      .collection("notifications").where("type", "==", "order.cancelled").get();
+    return snap.docs.map((doc) => doc.data())
+      .filter((note) => note.href === `/o/${linkCode}`)
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+  };
   check("ორი მაღაზია, 100 + 5 + 40 + 7", data.totalAmount, 152);
 
   const cancelA = await api("/api/admin/orders/cancellations", {
@@ -1281,6 +1289,9 @@ async function scenarioPartialRefund({ customerToken, adminToken }) {
   check("შეკვეთა გადახდილი რჩება", partial.paymentStatus, "paid");
   check("თავდაპირველი ჯამი უცვლელია", partial.totalAmount, 152);
   check("დაბრუნებული 105 შეკვეთაზე ჩაიწერა", partial.refundedAmount, 105);
+  const partialNotice = await cancelNotice();
+  check("ნაწილობრივ გაუქმებას თავისი სათაური აქვს", partialNotice?.title, `შეკვეთის ნაწილი გაუქმდა #${data.orderId.slice(0, 8)}`);
+  check("ნაწილობრივი გაუქმება მაღაზიას ასახელებს", partialNotice?.body.includes((await db.collection("vendors").doc(vendorA).get()).data().businessName), true);
 
   const cancelB = await api("/api/admin/orders/cancellations", {
     token: adminToken,
@@ -1291,6 +1302,7 @@ async function scenarioPartialRefund({ customerToken, adminToken }) {
   const full = (await orderRef.get()).data();
   check("ბოლო მაღაზიის შემდეგ შეკვეთა `refunded`-ია", full.paymentStatus, "refunded");
   check("დაბრუნებულის ჯამი მთელი თანხაა", full.refundedAmount, 152);
+  check("ბოლო ნაწილის შემდეგ სრული გაუქმების სათაურია", (await cancelNotice())?.title, `შეკვეთა გაუქმდა #${data.orderId.slice(0, 8)}`);
 }
 
 /**
@@ -1481,6 +1493,8 @@ async function scenarioNotifications({
   const vendorNotes = await inbox(vendorId);
   check("ვენდორს ახალი შეკვეთა შეატყობინა", vendorNotes[0]?.type, "order.paid");
   check("შეტყობინებას ბმული აქვს", vendorNotes[0]?.href, "/vendor/orders");
+  check("ვენდორის შეტყობინებაში შეკვეთის ნომერია", vendorNotes[0]?.title, `ახალი შეკვეთა #${data.orderId.slice(0, 8)}`);
+  check("ვენდორის შეტყობინება მყიდველს ასახელებს", vendorNotes[0]?.body.includes(`${TAG} მყიდველი`), true);
   check("წაუკითხავების მრიცხველი გაიზარდა", (await unread(vendorId)) - before, 1);
   check("წაუკითხავად იწერება", vendorNotes[0]?.read, false);
 
@@ -1488,7 +1502,8 @@ async function scenarioNotifications({
      მისდიოდა, ანუ სტუმარს ხელში არაფერი რჩებოდა. */
   const paidNotes = await inbox(customerUid);
   check("მყიდველს ქვითარი მისვლია", paidNotes[0]?.type, "order.paid");
-  check("სათაური მყიდველის ენაზეა", paidNotes[0]?.title, "შეკვეთა მიღებულია");
+  check("სათაური მყიდველის ენაზეა და ნომერი აქვს", paidNotes[0]?.title, `შეკვეთა მიღებულია #${data.orderId.slice(0, 8)}`);
+  check("ქვითრის ტექსტი მაღაზიას ასახელებს", paidNotes[0]?.body.includes(`${TAG} მაღაზია`), true);
   /* შეკვეთის პირად გვერდზე და არა `/orders`-ზე: სია მხოლოდ იმ ბრაუზერში
      მუშაობს, სადაც შეკვეთა გაფორმდა (იხ. სცენარი 12). */
   check(
@@ -1512,8 +1527,9 @@ async function scenarioNotifications({
   check(
     "ტექსტი მზა სახითაა და არა შაბლონად",
     customerNotes[0]?.title,
-    "მაღაზიამ შეკვეთა დაადასტურა"
+    `მაღაზიამ შეკვეთა დაადასტურა #${data.orderId.slice(0, 8)}`
   );
+  check("სტატუსის ტექსტი მაღაზიას ასახელებს", customerNotes[0]?.body.includes(`${TAG} მაღაზია`), true);
 
   // ვენდორის გაუქმების მოთხოვნა ადმინს უნდა მისცეს ჩანაწერი
   const adminBefore = (await inbox(adminUid)).length;
@@ -1525,6 +1541,8 @@ async function scenarioNotifications({
   const adminNotes = await inbox(adminUid);
   check("ადმინს გაუქმების მოთხოვნა მისვლია", adminNotes.length > adminBefore, true);
   check("ტიპი სწორია", adminNotes[0]?.type, "order.cancelRequested");
+  check("ადმინის მოთხოვნის სათაურში ნომერია", adminNotes[0]?.title, `გაუქმების მოთხოვნა #${data.orderId.slice(0, 8)}`);
+  check("ადმინის შეტყობინებაში მაღაზიის სატესტო ნიშანია", adminNotes[0]?.body.includes(`${TAG} მაღაზია`), true);
 
   // გატარებისას ორივე მხარეს ეუბნება
   const done = await api("/api/admin/orders/cancellations", {
@@ -1537,6 +1555,11 @@ async function scenarioNotifications({
 
   const afterCancel = await inbox(customerUid);
   check("მყიდველს გაუქმება შეატყობინა", afterCancel[0]?.type, "order.cancelled");
+  check("ერთი მაღაზიის სრული გაუქმება ნაწილად არ იწოდება", afterCancel[0]?.title, `შეკვეთა გაუქმდა #${data.orderId.slice(0, 8)}`);
+  check("გაუქმების ტექსტში მაღაზიაა", afterCancel[0]?.body.includes(`${TAG} მაღაზია`), true);
+  const cancelledVendorNotice = (await inbox(vendorId))[0];
+  check("ვენდორის გაუქმების სათაურში ნომერია", cancelledVendorNotice?.title, `შეკვეთა გაუქმდა #${data.orderId.slice(0, 8)}`);
+  check("ვენდორის გაუქმების ტექსტში მყიდველია", cancelledVendorNotice?.body.includes(`${TAG} მყიდველი`), true);
   check(
     "თანხა ტექსტში წერია",
     afterCancel[0]?.body.includes("45"),
@@ -1996,7 +2019,7 @@ async function scenarioShopCancels({ customerToken, customerUid, adminToken }) {
   check("ვინ ითხოვდა, წაიშალა", open.cancelRequestedBy ?? null, null);
   check(
     "მყიდველს ეცნობა, რომ შეკვეთა გრძელდება",
-    (await buyerNotes("order.status")).some((note) => note.title === "შეკვეთა გრძელდება"),
+    (await buyerNotes("order.status")).some((note) => note.title === `შეკვეთა გრძელდება #${data.orderId.slice(0, 8)}`),
     true
   );
   check("მეორედ მოხსნა აღარ გადის", (await takeBack()).status, 409);
@@ -2015,6 +2038,21 @@ async function scenarioShopCancels({ customerToken, customerUid, adminToken }) {
     1
   );
   check("გაუქმებულზე მოხსნა აღარ გადის", (await takeBack()).status, 409);
+}
+
+/** ყველა სატესტო შეკვეთის მოვლენას ნომერი და მონაწილე უნდა მიჰყვებოდეს. */
+async function scenarioNoticeContext() {
+  console.log("\n17. შეკვეთის შეტყობინებების კონტექსტი ყველა როლისთვის");
+  const users = await taggedDocs("users", "displayName");
+  const notes = [];
+  for (const user of users) {
+    const snap = await user.ref.collection("notifications").get();
+    notes.push(...snap.docs.map((doc) => doc.data())
+      .filter((note) => note.type.startsWith("order.")));
+  }
+  check("შეკვეთის მოვლენები შემოწმდა", notes.length > 0, true);
+  check("ყველა მოვლენის სათაურში მოკლე ნომერია", notes.every((note) => /#[A-Za-z0-9]{8}$/.test(note.title)), true);
+  check("ყველა მოვლენა მონაწილეს ასახელებს", notes.every((note) => note.body.includes(TAG)), true);
 }
 
 async function main() {
@@ -2051,6 +2089,7 @@ async function main() {
   await scenarioPartialRefund(context);
   await scenarioSuspendedFulfils(context);
   await scenarioShopCancels(context);
+  await scenarioNoticeContext();
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.
@@ -2060,8 +2099,7 @@ if (process.argv[2] === "clean") {
     .catch((error) => {
       console.error("გასუფთავება ვერ დასრულდა:", error);
       process.exitCode = 1;
-    })
-    .finally(() => process.exit(process.exitCode ?? 0));
+    });
 } else {
   main()
     .catch((error) => {
@@ -2073,6 +2111,6 @@ if (process.argv[2] === "clean") {
         console.error("გასუფთავება ვერ დასრულდა:", error)
       );
       console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
-      process.exit(failed > 0 ? 1 : 0);
+      process.exitCode = failed > 0 ? 1 : 0;
     });
 }

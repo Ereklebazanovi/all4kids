@@ -164,7 +164,7 @@ export async function createBooking(
       type: "booking.status",
       title: STATUS_NOTICE.new.title,
       body: `„${service.name}": ${STATUS_NOTICE.new.body}`,
-      href: `/services/${service.slug}`,
+      href: `/orders#booking-${ref.id}`,
       lines: bookingReceipt(service, vendor, booking),
     },
   ]);
@@ -275,8 +275,8 @@ const STATUS_NOTICE: Record<BookingStatus, { title: string; body: string }> = {
     body: "შემსრულებელი მალე დაგიკავშირდებათ.",
   },
   contacted: {
-    title: "შემსრულებელმა მოთხოვნა ნახა",
-    body: "შემსრულებელი თქვენ მიერ დატოვებულ ნომერზე დაგიკავშირდებათ.",
+    title: "შემსრულებელი დაგიკავშირდათ",
+    body: "შემსრულებელმა თქვენთან დაკავშირება მონიშნა. თუ ზარი არ მიგიღიათ, დაუკავშირდით მას სერვისის გვერდზე მითითებული ნომრით.",
   },
   completed: {
     title: "ჯავშანი დასრულებულად აღინიშნა",
@@ -318,7 +318,7 @@ export async function setBookingStatus(
       type: "booking.status",
       title: notice.title,
       body: `„${booking.serviceName}": ${notice.body}`,
-      href: "/services",
+      href: `/orders#booking-${bookingId}`,
     },
   ]);
 }

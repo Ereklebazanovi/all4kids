@@ -107,6 +107,19 @@ export default function CustomerOrdersPage() {
       .catch(() => setBookings([]));
   }, [firebaseUser, loading]);
 
+  /* ჯავშნები გვიან იტვირთება, ამიტომ ბმულის სამიზნეს მათი გამოჩენის შემდეგ ვეძებთ. */
+  useEffect(() => {
+    if (loading || !firebaseUser || data === null || bookings.length === 0) return;
+    const scrollToBooking = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#booking-")) return;
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" });
+    };
+    scrollToBooking();
+    window.addEventListener("hashchange", scrollToBooking);
+    return () => window.removeEventListener("hashchange", scrollToBooking);
+  }, [bookings, data, firebaseUser, loading]);
+
   /**
    * გაუქმებული ნაწილის ხელახლა შეძენა.
    *
@@ -532,7 +545,7 @@ export default function CustomerOrdersPage() {
               const done = reviewed.has(booking.serviceId);
               const key = `booking/${booking.id}`;
               return (
-                <Card key={booking.id} as="li" className="flex flex-col gap-2 p-4">
+                <Card id={`booking-${booking.id}`} key={booking.id} as="li" className="flex scroll-mt-24 flex-col gap-2 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-medium text-gray-900">
                       {booking.serviceName}

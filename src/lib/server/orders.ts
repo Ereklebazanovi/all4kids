@@ -135,6 +135,21 @@ function money(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/* ნომერი ყველა უფასო არხს მიჰყვება; SMS საკუთარ ტექსტს კითხულობს. */
+function orderNoticeTitle(title: string, orderId: string): string {
+  return `${title} #${orderId.slice(0, 8)}`;
+}
+
+/** მაღაზიის სახელი შეტყობინებისთვის, ფულის ტრანზაქციის გარეთ. */
+async function shopNameForNotice(vendorId: string): Promise<string> {
+  const snap = await adminDb
+    .collection(COLLECTIONS.vendors)
+    .doc(vendorId)
+    .get()
+    .catch(() => null);
+  return snap?.exists ? ((snap.data() as Vendor).businessName ?? "").trim() : "";
+}
+
 function productRef(productId: string) {
   return adminDb.collection(COLLECTIONS.products).doc(productId);
 }
@@ -696,12 +711,15 @@ export async function applyPaymentResult(
      წუთებში უნდა დაინახოს, თორემ მყიდველი უპასუხოდ რჩება. სწორედ ამიტომ
      მიდის SMS-იც, დანარჩენ მოვლენებზე კი არა. ნომერი აქ არ იკითხება:
      მაღაზიის ნომერი `vendors/{uid}`-ზე წერია და მას `notify()` პოულობს. */
+  const shopNames = await Promise.all(
+    paidVendors.map(({ vendorId }) => shopNameForNotice(vendorId))
+  );
   await notify(
     paidVendors.map(({ vendorId, earnings }) => ({
       uid: vendorId,
       type: "order.paid" as const,
-      title: "ახალი შეკვეთა",
-      body: `გადახდა დადასტურდა, თქვენი წილი ${earnings} ლარი. დაადასტურეთ და გააგზავნეთ.`,
+      title: orderNoticeTitle("ახალი შეკვეთა", orderId),
+      body: `${buyerName || "მყიდველი"}: გადახდა დადასტურდა, თქვენი წილი ${earnings} ლარი. დაადასტურეთ და გააგზავნეთ.`,
       href: "/vendor/orders",
       sms: { event: "vendor_new_order" as const, orderId },
     }))
@@ -729,8 +747,8 @@ export async function applyPaymentResult(
       email: paid.email,
       phone: paid.phone,
       type: "order.paid" as const,
-      title: "შეკვეთა მიღებულია",
-      body: "გადახდა დადასტურდა. მაღაზიები შეკვეთას დაადასტურებენ და გამოგზავნიან, სტატუსს ყოველ ეტაპზე შეგატყობინებთ. გაგზავნამდე შეკვეთის გაუქმება ამ ბმულიდანაც შეგიძლიათ.",
+      title: orderNoticeTitle("შეკვეთა მიღებულია", orderId),
+      body: `მაღაზიები: ${shopNames.map((name) => name || "მაღაზია").join(", ")}. გადახდა დადასტურდა. მაღაზიები შეკვეთას დაადასტურებენ და გამოგზავნიან, სტატუსს ყოველ ეტაპზე შეგატყობინებთ. გაგზავნამდე შეკვეთის გაუქმება ამ ბმულიდანაც შეგიძლიათ.`,
       lines: paid.lines,
       ...buyerLink(link),
       sms: { event: "order_created" as const, orderId, link },
@@ -964,24 +982,8 @@ export async function setSubOrderStatus(
     tx.update(subRef, update);
   });
 
-  /* მაღაზიის სახელი მხოლოდ მაშინ იკითხება, როცა SMS ნამდვილად გადის.
-
-     ტრანზაქციის შიგნით განზრახ არ არის: ეს წაკითხვა შეტყობინებას ეხება და
-     არა ფულს, ხოლო ტრანზაქციაში ჩამატება მას ყოველ სტატუსის ცვლილებაზე
-     გადაახდევინებდა. სახელი ქვე-შეკვეთაზე დენორმალიზებული არ არის, ანუ
-     სხვა წყარო არ არსებობს. ჩავარდნისას ცარიელი რჩება და ტექსტი ძველ
-     ფორმაზე ბრუნდება. */
-  let shop = "";
-  if (firstShipment) {
-    const vendorSnap = await adminDb
-      .collection(COLLECTIONS.vendors)
-      .doc(vendorId)
-      .get()
-      .catch(() => null);
-    shop = vendorSnap?.exists
-      ? ((vendorSnap.data() as Vendor).businessName ?? "").trim()
-      : "";
-  }
+  /* სახელი ყველა სტატუსს სჭირდება; წაკითხვა ფულის ტრანზაქციას არ ეხება. */
+  const shop = customerUid ? await shopNameForNotice(vendorId) : "";
 
   /* მყიდველს არ უნდა უწევდეს გვერდის ხელახლა გახსნა იმის გასაგებად, რომ
      ამანათი გზაშია.
@@ -1008,11 +1010,12 @@ export async function setSubOrderStatus(
         email: customerEmail,
         phone: customerPhone,
         type: "order.status",
-        title: said[status],
-        body:
+        title: orderNoticeTitle(said[status], orderId),
+        body: `${shop || "მაღაზია"}: ${
           status === "delivered"
             ? "თუ რამე არ მოგერგოთ, დაბრუნება 14 დღის განმავლობაში შეგიძლიათ."
-            : "დეტალები შეკვეთის გვერდზეა.",
+            : "დეტალები შეკვეთის გვერდზეა."
+        }`,
         ...buyerLink(link),
         ...(firstShipment
           ? { sms: { event: "order_shipped" as const, orderId, shop, link } }
@@ -1099,25 +1102,24 @@ export async function requestReturn(
     });
   });
 
+  const shop = await shopNameForNotice(vendorId);
   /* ადმინიც და ვენდორიც. ადმინი ატარებს, ვენდორი კი ნივთს ელოდება: თუ ის
      ამას ვერ იგებს, ბალანსი მოგვიანებით ახსნის გარეშე შემცირდება. */
   await notify([
     ...(await adminUids()).map((uid) => ({
       uid,
       type: "order.returnRequested" as const,
-      title: "დაბრუნების მოთხოვნა",
+      title: orderNoticeTitle("დაბრუნების მოთხოვნა", orderId),
       /* სახელი სახელობით ბრუნვაში დგას და არა მოთხრობითში: `-მა`
          ხმოვანზე დამთავრებულ სახელს ამახინჯებს (იხ. AGENTS.md, SMS) */
-      body: buyerName
-        ? `${buyerName} ითხოვს დაბრუნებას: ${reason}`
-        : `მყიდველმა დაბრუნება მოითხოვა: ${reason}`,
+      body: `${buyerName || "მყიდველი"}, ${shop || "მაღაზია"}: დაბრუნების მოთხოვნა. მიზეზი: ${reason}`,
       href: "/admin/orders",
     })),
     {
       uid: vendorId,
       type: "order.returnRequested" as const,
-      title: "მყიდველი ნივთს აბრუნებს",
-      body: `მიზეზი: ${reason}. დაელოდეთ ნივთის დაბრუნებას.`,
+      title: orderNoticeTitle("მყიდველი ნივთს აბრუნებს", orderId),
+      body: `${buyerName || "მყიდველი"}: მიზეზი: ${reason}. დაელოდეთ ნივთის დაბრუნებას.`,
       href: "/vendor/orders",
     },
   ]);
@@ -1198,7 +1200,7 @@ export async function requestCancelBySeller(
     ...(await adminUids()).map((uid) => ({
       uid,
       type: "order.cancelRequested" as const,
-      title: "გაუქმების მოთხოვნა",
+      title: orderNoticeTitle("გაუქმების მოთხოვნა", orderId),
       body: `${vendorName || "ვენდორი"}: ${reason}`,
       href: "/admin/orders",
     })),
@@ -1208,7 +1210,7 @@ export async function requestCancelBySeller(
             uid: target.uid,
             email: target.email,
             type: "order.cancelRequested" as const,
-            title: "მაღაზია ამ ნაწილს ვერ გამოგიგზავნით",
+            title: orderNoticeTitle("მაღაზია ამ ნაწილს ვერ გამოგიგზავნით", orderId),
             body: `${vendorName ? `„${vendorName}" ` : "მაღაზია "}შეკვეთის თავის ნაწილს ვერ შეასრულებს. თანხა იმ ბარათზე დაგიბრუნდებათ, საიდანაც გადაიხადეთ; დაბრუნებას ჩვეულებრივ ერთ სამუშაო დღეში ვიწყებთ.`,
             ...buyerLink(await ensureOrderLink(orderId, target.linkCode)),
           },
@@ -1290,7 +1292,7 @@ export async function withdrawCancelBySeller(
     ...(await adminUids()).map((uid) => ({
       uid,
       type: "order.cancelRequested" as const,
-      title: "გაუქმების მოთხოვნა მოიხსნა",
+      title: orderNoticeTitle("გაუქმების მოთხოვნა მოიხსნა", orderId),
       body: `${vendorName || "ვენდორი"} შეკვეთას მაინც გააგზავნის. რიგში გასატარებელი აღარაფერია.`,
       href: "/admin/orders",
     })),
@@ -1300,7 +1302,7 @@ export async function withdrawCancelBySeller(
             uid: target.uid,
             email: target.email,
             type: "order.status" as const,
-            title: "შეკვეთა გრძელდება",
+            title: orderNoticeTitle("შეკვეთა გრძელდება", orderId),
             body: `${vendorName ? `„${vendorName}" ` : "მაღაზია "}შეკვეთას მაინც გამოგიგზავნით. თანხა არ ბრუნდება, რადგან ნივთს მიიღებთ.`,
             ...buyerLink(await ensureOrderLink(orderId, target.linkCode)),
           },
@@ -1380,15 +1382,15 @@ export async function requestCancelByBuyer(
     ...(await adminUids()).map((uid) => ({
       uid,
       type: "order.cancelRequested" as const,
-      title: "მყიდველი გაუქმებას ითხოვს",
+      title: orderNoticeTitle("მყიდველი გაუქმებას ითხოვს", orderId),
       body: buyerName ? `${buyerName}: ${reason}` : `მყიდველი: ${reason}`,
       href: "/admin/orders",
     })),
     {
       uid: vendorId,
       type: "order.cancelRequested" as const,
-      title: "მყიდველი გაუქმებას ითხოვს",
-      body: `მიზეზი: ${reason}. ნუ გააგზავნით, სანამ ადმინისტრატორი არ გადაწყვეტს.`,
+      title: orderNoticeTitle("მყიდველი გაუქმებას ითხოვს", orderId),
+      body: `${buyerName || "მყიდველი"}: მიზეზი: ${reason}. ნუ გააგზავნით, სანამ ადმინისტრატორი არ გადაწყვეტს.`,
       href: "/vendor/orders",
     },
   ]);
@@ -1435,6 +1437,8 @@ export async function cancelSubOrder(
 
   let cancelled: {
     customerUid: string;
+    buyerName: string;
+    allCancelled: boolean;
     /** რამდენი დაუბრუნდა. ნული, თუ შეკვეთა გადახდილი არ იყო. */
     refunded: number;
     /** ვენდორის რა წილი ჩაიწერა ვალად: თანხა მას უკვე გადარიცხული ჰქონდა */
@@ -1553,6 +1557,8 @@ export async function cancelSubOrder(
 
     cancelled = {
       customerUid: order.customerUid,
+      buyerName: order.customerName?.trim() ?? "",
+      allCancelled: !stillActive,
       refunded: paid ? owed : 0,
       debt: paid && sub.paidOutAt !== null ? sub.vendorEarnings : 0,
       email: order.customerEmail ?? "",
@@ -1561,20 +1567,7 @@ export async function cancelSubOrder(
     };
   });
 
-  /* მაღაზიის სახელი მხოლოდ მაშინ იკითხება, როცა SMS ნამდვილად გადის.
-     ტრანზაქციის გარეთ, ზუსტად იმავე მიზეზით, რაც გაგზავნაზე: ეს წაკითხვა
-     შეტყობინებას ეხება და არა ფულს. */
-  let shop = "";
-  if (cancelled && (cancelled as { refunded: number }).refunded > 0) {
-    const vendorSnap = await adminDb
-      .collection(COLLECTIONS.vendors)
-      .doc(vendorId)
-      .get()
-      .catch(() => null);
-    shop = vendorSnap?.exists
-      ? ((vendorSnap.data() as Vendor).businessName ?? "").trim()
-      : "";
-  }
+  const shop = cancelled ? await shopNameForNotice(vendorId) : "";
 
   /* ორივე მხარეს ეუბნება, რაც მოხდა. მყიდველისთვის ეს ფულის ამბავია, ანუ
      თანხაც წერია: „გაუქმდა" და „დაგიბრუნდებათ 105 ლარი" ერთი და იგივე
@@ -1592,7 +1585,11 @@ export async function cancelSubOrder(
      გამეორება არ ემუქრება: ტრანზაქცია უკვე გაუქმებულ ქვე-შეკვეთაზე
      შეცდომას აგდებს, ანუ მეორე დაწკაპუნება აქამდე ვერ აღწევს. */
   if (cancelled) {
-    const { customerUid, refunded, debt, email, phone, linkCode } = cancelled;
+    const { customerUid, buyerName, allCancelled, refunded, debt, email, phone, linkCode } = cancelled;
+    const title = orderNoticeTitle(
+      allCancelled ? "შეკვეთა გაუქმდა" : "შეკვეთის ნაწილი გაუქმდა",
+      orderId
+    );
     const link = buyerLink(await ensureOrderLink(orderId, linkCode));
     await notify([
       refunded > 0
@@ -1601,8 +1598,8 @@ export async function cancelSubOrder(
             email,
             phone,
             type: "order.cancelled" as const,
-            title: "შეკვეთის ნაწილი გაუქმდა",
-            body: `${gel(refunded)} ბრუნდება იმ ბარათზე, საიდანაც გადაიხადეთ. ბარათზე თანხა ბანკის მიხედვით რამდენიმე სამუშაო დღეში გამოჩნდება.`,
+            title,
+            body: `${shop || "მაღაზია"}: ${gel(refunded)} ბრუნდება იმ ბარათზე, საიდანაც გადაიხადეთ. ბარათზე თანხა ბანკის მიხედვით რამდენიმე სამუშაო დღეში გამოჩნდება.`,
             ...link,
             sms: { event: "order_cancelled" as const, orderId, shop },
           }
@@ -1610,18 +1607,18 @@ export async function cancelSubOrder(
             uid: customerUid,
             email,
             type: "order.cancelled" as const,
-            title: "შეკვეთის ნაწილი გაუქმდა",
-            body: "შეკვეთა გადახდილი არ იყო, ამიტომ ბარათიდან არაფერი ჩამოგეჭრათ.",
+            title,
+            body: `${shop || "მაღაზია"}: შეკვეთა გადახდილი არ იყო, ამიტომ ბარათიდან არაფერი ჩამოგეჭრათ.`,
             ...link,
           },
       {
         uid: vendorId,
         type: "order.cancelled" as const,
-        title: "შეკვეთა გაუქმდა",
+        title: orderNoticeTitle("შეკვეთა გაუქმდა", orderId),
         /* ვალი სიტყვებით: ბალანსი ამ დროს არ იცვლება (თანხა უკვე
            გადარიცხული იყო), ანუ „ბალანსი შესწორდა" ტყუილი იქნებოდა, და
            ვენდორი შემდეგ გადარიცხვაზე ნაკლებ თანხას მიზეზის გარეშე ნახავდა. */
-        body: `${reason ? `მიზეზი: ${reason}. ` : ""}${
+        body: `${buyerName || "მყიდველი"}: ${reason ? `მიზეზი: ${reason}. ` : ""}${
           debt > 0
             ? `მარაგი დაბრუნდა. ამ შეკვეთის ${gel(debt)} უკვე გადარიცხული გქონდათ, ამიტომ ის დავალიანებად ჩაიწერა და მომდევნო გადარიცხვას გამოაკლდება.`
             : refunded > 0
@@ -1662,6 +1659,7 @@ export async function rejectSubOrderRequest(
     kind: "cancel" | "return";
     by: "vendor" | "buyer";
     customerUid: string;
+    buyerName: string;
     email: string;
     linkCode: string | null;
   } | null = null;
@@ -1711,16 +1709,18 @@ export async function rejectSubOrderRequest(
       kind,
       by,
       customerUid: order.customerUid,
+      buyerName: order.customerName?.trim() ?? "",
       email: order.customerEmail ?? "",
       linkCode: order.linkCode ?? null,
     };
   });
 
   if (!outcome) return;
-  const { kind, by, customerUid, email, linkCode } = outcome as {
+  const { kind, by, customerUid, buyerName, email, linkCode } = outcome as {
     kind: "cancel" | "return";
     by: "vendor" | "buyer";
     customerUid: string;
+    buyerName: string;
     email: string;
     linkCode: string | null;
   };
@@ -1728,6 +1728,7 @@ export async function rejectSubOrderRequest(
   /* SMS არ მიდის: ეს ფასიანი არხის ხუთ მოვლენაში არ შედის. მყიდველი
      პასუხს მეილით, ზარით და შეკვეთის გვერდზე ხედავს, ადმინს კი რიგში
      მყიდველის ნომერი უწერია, თუ მეილი არ აქვს. */
+  const shop = await shopNameForNotice(vendorId);
   const subject = kind === "return" ? "დაბრუნების მოთხოვნა" : "გაუქმების მოთხოვნა";
   await notify([
     ...(by === "buyer"
@@ -1736,8 +1737,8 @@ export async function rejectSubOrderRequest(
             uid: customerUid,
             email,
             type: "order.requestRejected" as const,
-            title: `${subject} არ დაკმაყოფილდა`,
-            body: `მიზეზი: ${reason}. კითხვა თუ გაქვთ, დაგვირეკეთ: ${COMPANY.phone}.`,
+            title: orderNoticeTitle(`${subject} არ დაკმაყოფილდა`, orderId),
+            body: `${shop || "მაღაზია"}: მიზეზი: ${reason}. კითხვა თუ გაქვთ, დაგვირეკეთ: ${COMPANY.phone}.`,
             ...buyerLink(await ensureOrderLink(orderId, linkCode)),
           },
         ]
@@ -1745,13 +1746,14 @@ export async function rejectSubOrderRequest(
     {
       uid: vendorId,
       type: "order.requestRejected" as const,
-      title: by === "buyer" ? `მყიდველის ${subject} არ დაკმაყოფილდა` : `${subject} არ დაკმაყოფილდა`,
-      body:
+      title: orderNoticeTitle(by === "buyer" ? `მყიდველის ${subject} არ დაკმაყოფილდა` : `${subject} არ დაკმაყოფილდა`, orderId),
+      body: `${buyerName || "მყიდველი"}: ${
         by === "vendor"
           ? `მიზეზი: ${reason}. შეკვეთა უნდა შესრულდეს: დაადასტურეთ და გააგზავნეთ.`
           : kind === "cancel"
             ? `მიზეზი: ${reason}. შეკვეთა ჩვეულებრივ გააგრძელეთ: დაადასტურეთ და გააგზავნეთ.`
-            : `მიზეზი: ${reason}. ნივთი მყიდველთან რჩება, ბალანსი არ იცვლება.`,
+            : `მიზეზი: ${reason}. ნივთი მყიდველთან რჩება, ბალანსი არ იცვლება.`
+      }`,
       href: "/vendor/orders",
     },
   ]);

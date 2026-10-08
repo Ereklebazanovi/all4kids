@@ -24,16 +24,19 @@ export function Container({
 }
 
 export function Card({
+  id,
   children,
   className,
   as: Tag = "div",
 }: {
+  id?: string;
   children: ReactNode;
   className?: string;
   as?: "div" | "li" | "section";
 }) {
   return (
     <Tag
+      id={id}
       className={cn(
         "rounded-lg border border-gray-200 bg-white shadow-xs",
         className

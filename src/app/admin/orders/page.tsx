@@ -532,9 +532,11 @@ function OrderDetailPanel({
               {sub.paidOutAt
                 ? `გადარიცხულია ${formatDate(sub.paidOutAt)}.`
                 : sub.awaitingPayout
-                  ? sub.payoutEligibleAt
-                    ? `გადარიცხვა შესაძლებელი გახდება ${formatDate(sub.payoutEligibleAt)}.`
-                    : "გადარიცხვას ელოდება."
+                  ? !sub.deliveredAt
+                    ? "გადარიცხვა შესაძლებელი გახდება ჩაბარებიდან 14 დღეში."
+                    : sub.payoutEligibleAt
+                      ? `გადარიცხვა შესაძლებელი გახდება ${formatDate(sub.payoutEligibleAt)}.`
+                      : "გადარიცხვას ელოდება."
                   : "გადარიცხვას არ ელოდება."}
             </p>
 

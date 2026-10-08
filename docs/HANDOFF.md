@@ -1,161 +1,196 @@
 # Handoff: where all4kids stands and what comes next
 
-Written 8 Oct 2026 at the end of a long session, for the next Claude Code
-session. Read this fully, then AGENTS.md (it is loaded already, but its
-Architecture rules matter for every task below), then ROADMAP-SEPTEMBER.md
-section **J**. Your memory directory also has notes; they agree with this file.
+Rewritten 9 Oct 2026 at the end of the Claude Code session that closed J6
+tasks 1-3. **Development now continues in Codex**, because the user's Claude
+usage limit ran out for the week. Read this file fully, then AGENTS.md (Codex
+loads it automatically; its Architecture rules matter for every task below),
+then ROADMAP-SEPTEMBER.md section **J**.
 
 > ქართულად, მოკლედ: ჩაბარებამდე ბოლო ეტაპზე ვართ. Codex-ის ორმა აუდიტმა
-> 18 გასასწორებელი იპოვა, ფულის ჩაწერაში შეცდომა არცერთი. ეს ფაილი ამბობს,
-> რა რიგით ვასწორებთ და რა წესებით ვმუშაობთ.
+> 18 გასასწორებელი იპოვა. ფულის ციფრები, შეჩერებული ვენდორი და გაუქმების
+> გზა უკვე გასწორდა და ცოცხალზეა. რჩება შეტყობინებები და თარიღები, პირველი
+> ანგარიშის დარჩენილი 8 პუნქტი, და ბოლოს ვენდორისა და ადმინის ეკრანების
+> აუდიტი ცალკე ჩატში. ეს ფაილი ამბობს, რა რიგით და რა წესებით.
 
 ## The situation in one paragraph
 
 all4kids.ge is a Georgian children's marketplace built by the user (the
 developer) for the founder, Mariam (company შპს ინოვაჰელიქსი). The site is live
-on Vercel with real Bank of Georgia card payments. The user wants to close the
-project soon: hand it over and receive the final payment. The real public
-launch is planned around New Year 2027. The user's standard is "everything must
-be right": live tests in the last week found many UI/UX bugs that builds and
-e2e scripts missed, so the remaining work is a systematic clean-up driven by
-two Codex audit reports.
+on Vercel with real Bank of Georgia card payments and automatic refunds. The
+user wants to close the project soon: hand it over and receive the final
+payment. The real public launch is planned around New Year 2027. The user's
+standard is "everything must be right": live tests found UI/UX bugs that builds
+and e2e scripts missed, so the remaining work is a systematic clean-up driven by
+two Codex audit reports, `docs/audit/j6-buyer.md` (findings 1-12) and
+`docs/audit/j6-flows.md` (F1-F10).
 
 ## How to work with this user (non-negotiable)
 
 - **Reply in Georgian**, plainly, as to a smart non-specialist. They often ask
   "ამიხსენი": explain what happened and what to do next, without jargon.
-- **Never use the em dash** anywhere, Georgian or English.
-- **One task per session.** Propose the plan, then do exactly the task named.
-  Everything else stays in the roadmap. Do not start parallel work.
-- **Usage limits are tight.** Announce expensive steps (browser runs, large
-  reads, full e2e) in one line before running them. Prefer grep, targeted reads,
+- **Never use the em dash** anywhere: code, comments, UI copy, commits, replies.
+- **One task at a time.** For each task: verify the findings in the code, write
+  a short plan in Georgian, **wait for the user's agreement**, then do exactly
+  that task. Everything else stays in the roadmap. Several tasks in one chat are
+  fine, one after another.
+- When a decision is genuinely the user's, explain the options in plain words
+  and recommend one. They usually answer "do what is correct and accepted
+  practice, considering Georgian reality". Ask as plain text, never as a
+  clickable multiple-choice prompt.
+- **Usage limits are tight.** Announce expensive steps (full e2e, browser runs,
+  large reads) in one line before running them. Prefer grep, targeted reads,
   `git diff --stat`.
-- **No clickable multiple-choice prompts.** Ask decisions as plain text.
-- **Never mention contract clauses or deadlines** in anything meant for Mariam;
-  the relationship is good.
-- When a task is done and verified: build, run its e2e, commit with a clear
-  message, **push** (Vercel deploys main to production), update the roadmap
-  status, and report briefly in Georgian what changed and what was tested.
-  That has been the standing workflow all along.
-- **Codex and Claude never work in the tree at the same time.** Codex builds
-  and runs a server; a code change mid-run corrupts its results.
+- **Do not remind the user about `COMPANY.phone`.** It is the developer's own
+  number (`src/content/legal/company.ts`); they know and will bring Mariam's.
+- **Never mention contract clauses or deadlines** in anything meant for Mariam.
+- Finishing a task = build, eslint on changed files, the relevant e2e, update the
+  roadmap status with a dated note, commit with a clear message, **push** (Vercel
+  deploys `main` to production), then report briefly in Georgian: what changed,
+  what was tested, anything the user must decide or know.
+- Never run `node bog-check.mjs live` or `node sms-check.mjs live` without
+  asking: they touch the real bank or spend real money. Never touch real orders.
 
-## What was done in the last sessions (all live, all tested)
+## Done in the last sessions (all live, all tested)
 
-- **BOG payments and automatic refunds**: real payment and a real refund were
-  verified on production (order UW2sSa2R, bank status refunded). Refunds go to
-  the bank first, then the books (`src/lib/server/refunds.ts`), with an
-  idempotency key. Manual refund remains a fallback.
-- **Admin queue**: confirm a cancellation or return (refunds automatically), or
-  **reject it with a reason** (`rejectSubOrderRequest`). Returns need "item came
-  back" confirmed. Dialog shows progress and leaves a green confirmation.
-- **Private order link** `/o/{code}`: in the receipt and shipment SMS and every
-  buyer email. Opens without login, offers cancel request (before shipping) and
-  return request (14 days). A pending cancellation blocks the vendor from
-  shipping.
-- **Email is optional at checkout**; the phone is required and SMS carries the
-  link. The success page shows "შეკვეთის გვერდი" first.
-- **Dates** are formatted in Asia/Tbilisi from en-GB parts (`src/lib/format.ts`):
-  Vercel runs in UTC and some browsers lack ka-GE.
-- `/orders` now matches the private page (shared `RequestActionBox`), fully
-  cancelled orders show in the vendor panel, SMS links never have text glued
-  to them (`sms-check.mjs` asserts it).
+Earlier: BOG payments and automatic refunds (bank first, books second,
+idempotency key), admin queue with confirm or reject-with-reason, private order
+link `/o/{code}` in SMS and email, optional email at checkout, Tbilisi dates
+(`src/lib/format.ts`), `/orders` matching the private page. Then, 8-9 Oct:
 
-## What remains: code (Claude), in this order
+1. **Money figures agree everywhere** (F1, F2, F3, F7), commit `db12fd8`.
+   - `orders.refundedAmount` is incremented on **every** paid cancellation,
+     the last shop included (`cancelSubOrder`). `totalAmount` stays the
+     original payment. Revenue is "paid minus refunded", computed once in
+     `getOrderStats` (`src/services/admin.ts`) for both `/admin` and
+     `/admin/orders`; the dashboard no longer reads the whole collection.
+   - The vendor's "next payout" is computed on the server by the same
+     `settleDebt` (`src/lib/server/payouts.ts`) that the admin payout list and
+     `recordPayout` use, served by `/api/vendor/payout-summary`. The vendor
+     sees next payout, pending (not yet matured) and debt separately. The rule
+     behind it: **one formula, one function.** The bug was two formulas.
+   - The payout success text uses the amount the API recorded.
+   - Buyers see paid, refunded and final amounts on `/o` and `/orders`
+     (`src/components/orders/OrderTotals.tsx`).
+2. **Suspended vendor** (F4), commit `c5fea00`. Suspension stops new sales,
+   not existing obligations: the panel stays open (orders, bookings, reviews,
+   finance, profile), products and services pages say they are hidden until
+   restore, a banner on every page gives the reason and what to do.
+   `vendors.statusReason` is stored at suspension and cleared on restore.
+   Publishing stays blocked on the server (`approvedVendor`).
+3. **Shop cancellations** (F5, F9), commit `0d529c0`. **Decision changed:** the
+   admin can no longer reject a shop's own cancellation request, since nobody
+   can force a shop to ship an item it does not have; rejecting only delayed the
+   buyer's refund. The shop withdraws its own request instead
+   (`withdrawCancelBySeller`, `DELETE /api/vendor/orders/cancel-request`) until
+   the bank refund has started. The buyer is notified at once ("the shop cannot
+   send this part, the money comes back"), without the shop's reason, which is
+   for the admin only, and again if the shop withdraws. `vendors.cancelCount`
+   counts shop-initiated cancellations and the admin queue shows it (vendor
+   rules 15.1: systematic cancellation is grounds for suspension). Rejecting a
+   **buyer's** request still exists and is unchanged.
 
-The full list with statuses is ROADMAP-SEPTEMBER.md, section J6. Findings are
-numbered in the two reports: `docs/audit/j6-buyer.md` (1-12, part 1) and
-`docs/audit/j6-flows.md` (F1-F10). Each report has a findings table with
-screenshots (screenshots are local only, under `docs/audit/j6-*/`, git-ignored)
-and code locations. **Verify each finding in the code before fixing it**; the
-reports are reliable but were written by another model.
+e2e at handover: `e2e-orders` 267/267, `e2e-listings` 87/87,
+`e2e-guest-gate` 10/10.
 
-1. **Money figures agree everywhere** (flows F1, F2, F3, F7, plus one Claude
-   found): admin revenue ignores partial refunds (`src/app/admin/page.tsx`,
-   `src/app/admin/orders/page.tsx`); the vendor never sees `payoutDebt` and is
-   shown 180 "to receive" when 90 will arrive (`src/app/vendor/page.tsx`,
-   `src/app/vendor/finance/page.tsx`); the payout success text says 180 was
-   transferred while 90 was recorded, which could make the admin wire double
-   (`src/app/admin/payouts/page.tsx`, use the API's returned amount); the buyer
-   does not see refunded and remaining amounts after a partial refund. Also:
-   the admin dashboard reads the **whole `orders` collection** on every load,
-   which breaks the AGENTS.md rule on reads; replace with server-side
-   aggregation or a capped query. Highest priority.
-2. **Suspended vendor** (F4): `src/app/vendor/layout.tsx` locks every vendor
-   route when status is not approved, so a suspended shop cannot see or ship
-   orders already paid, nor its balance. Keep publishing blocked, keep orders,
-   finance and the suspension reason visible.
-3. **Cancellation wording** (F5, F9): a vendor's own cancel request is invisible
-   to the buyer (their cancel box just disappears); the vendor banner promises
-   the admin will refund, though the admin can now reject.
-4. **Notifications and dates** (F6, F8, F10): order notifications lack the short
-   order number and the shop or buyer name; booking status text and link are
-   wrong (`src/lib/server/bookings.ts`); before delivery the admin sees an exact
-   payout date that will change, show "14 days after delivery" instead.
-5. **Rest of part 1** (buyer report 4, 5, 6, 7, 9, 10, 11, 12): login loses the
-   `next` target when switching to register and says "log in to order" though
-   guests can buy; privacy policy 3.1 and 3.5 still call email required; the
-   "20% discount" marquee opens a plain category (decided: add a catalog
-   "on sale" filter and point the marquee there, check `salePrice` and the
-   denormalized fields rule first); the FAQ bubble covers the register button
-   on mobile; the catalog count truncates to "29..."; the success page
-   illustration pushes everything below the fold; the search placeholder lists
-   categories, which AGENTS.md forbids.
-6. **J6 parts 2 and 3**: Codex audits of the vendor and admin screens, not yet
-   run. Write their prompts in the same format as `docs/audit/prompts/` after
-   tasks 1-5, so Codex checks fixed code. Each task above may also deserve a
-   targeted re-check by Codex.
+## What remains: code, in this order
 
-Start the new session by reading the relevant report rows for task 1, then
-propose a short plan for task 1 only and begin once the user agrees.
+The full list with statuses is ROADMAP-SEPTEMBER.md, section J6.
+**Verify each finding in the code before fixing it**; line numbers in the
+reports have shifted since they were written.
+
+4. **Notifications and dates** (F6, F8, F10).
+   - F6: order notifications do not name the short order number and the shop
+     (for the buyer) or the buyer (for the vendor); five different orders of
+     one shop read identically. A full cancellation is titled "შეკვეთის ნაწილი
+     გაუქმდა" even when nothing remains. Look at every `notify(` call in
+     `src/lib/server/orders.ts` and `src/lib/server/refunds.ts`. Keep the buyer's
+     `/o/{code}` link. Remember the AGENTS.md rule that admin notifications must
+     name the person or shop (it is also what stops test mail leaking), and
+     that **SMS texts are a separate, measured channel**: do not lengthen any
+     SMS without running `node sms-check.mjs` (70 UTF-16 units per message).
+   - F8: booking status texts in `src/lib/server/bookings.ts` (around the
+     `contacted` and `completed` notifications): the list says "they contacted
+     you" while the notification promises future contact, and the link opens
+     the generic `/services` instead of the buyer's own booking.
+   - F10: before delivery the admin sees an exact payout date that will change
+     (`src/app/admin/orders/page.tsx`, payout date display). Before
+     `deliveredAt` exists show "14 days after delivery"; show a date only from
+     the real `payoutEligibleAt` after delivery.
+5. **Rest of buyer report part 1** (`docs/audit/j6-buyer.md` findings 4, 5,
+   6, 7, 9, 10, 11, 12): login loses the `next` target when switching to
+   register, and says "log in to order" though guests can buy; privacy policy
+   3.1 and 3.5 still call email required (it is optional now); the "20%
+   discount" marquee opens a plain category (decided: add a catalog "on sale"
+   filter and point the marquee there; check `salePrice` and the denormalized
+   fields rule in AGENTS.md first, it may need a stored boolean and an index);
+   the FAQ bubble covers the register button on mobile; the catalog count
+   truncates to "29..."; the success page illustration pushes everything below
+   the fold; the search placeholder lists categories, which AGENTS.md forbids.
+   This is several small tasks; propose how to split it.
+6. **J6 parts 2 and 3: the vendor and admin screen audits.** The prompt is
+   ready: `docs/audit/prompts/j6-2-3-vendor-admin.md`. Run it **only after
+   tasks 4 and 5 are done**, in a **separate Codex chat** that has not written
+   the code, so it checks fixed code with fresh eyes.
 
 ## What remains: not code (user or Mariam)
 
-- **J3 company phone**: `COMPANY.phone` in `src/content/legal/company.ts` is the
-  developer's own number and shows in the footer, /about, all legal documents
-  and the order page. **Do not remind the user about it**: they know, and
-  asked on 8 Oct not to be reminded while working. When they bring Mariam's
-  or the company's number, it is one line to change.
-- **J5** card statements show "LTD INNOVAHELIX", which buyers may not recognise.
-  Mariam should ask BOG whether the descriptor can read "ALL4KIDS.GE".
-- **BOG secret**: it appeared in a screenshot in chat once. Recommend rotating
-  it in manager.bog.ge and in Vercel before launch. Vercel also marks
-  `BOG_CLIENT_SECRET` "Needs Attention" (probably suggests Sensitive).
-- **J2** the live return-path test, by hand, with a 0.01 GEL order.
-- **J7** publish `firestore.rules` (adds the closed `orderLinks` block; the
-  live behaviour is already the same, default deny).
+- **J3** company phone: waits for the number. Do not remind.
+- **J5** card statements show "LTD INNOVAHELIX"; Mariam should ask BOG whether
+  the descriptor can read "ALL4KIDS.GE".
+- **BOG secret** appeared in a screenshot once: rotate it in manager.bog.ge and
+  Vercel before launch.
+- **J2** live return-path test by hand with a small real order.
+- **J7** publish `firestore.rules` in the Firebase console.
+- One live order, `dX27nASOIUa0kmUbcy7p` (242 GEL, buyer "ერეკლე მყიდველი"),
+  is `paid` with one part cancelled and **no refund record**: probably an old
+  test from before refunds were required. It inflates admin revenue by 242.
+  Do not touch it; the user decides.
 - A final walk-through by Mariam on her phone before launch.
-- Settled, nothing to do: `SMS_ALLOWLIST` is absent in Vercel (SMS goes to
-  everyone, correct now that payments are real); `SMS_DAILY_CAP` is absent, the
-  code default of 200 a day applies.
 
-## Running the checks (what each task should end with)
+## Running the checks
 
 - `npm run build` (type-checks everything), `npx eslint <changed files>`.
-- Offline: `node bog-check.mjs`, `node sms-check.mjs` when touching those areas.
-- e2e needs a production build and a test server on port 3100, started through
-  bash with paid channels off and the server in UTC like Vercel:
+- Offline: `node bog-check.mjs`, `node sms-check.mjs`, `node contrast-check.mjs`
+  when touching those areas.
+- e2e needs a production build and a test server on port 3100, **started
+  through bash** with paid channels off and the server in UTC like Vercel:
   `PAYMENT_TEST_MODE=true RESEND_API_KEY=re_bogus_never_delivers SMS_MODE=off VAPID_PRIVATE_KEY= NEXT_PUBLIC_VAPID_PUBLIC_KEY= TZ=UTC npx next start -p 3100`
   then `E2E_BASE_URL=http://127.0.0.1:3100 node --env-file=.env.local e2e-orders.mjs`
-  (219 passing at handover) and `node --env-file=.env.local e2e-guest-gate.mjs`
-  (10). Count `email failed` in the server log: it must be 0.
-  Stop the server by process afterwards:
+  (267), `e2e-listings.mjs` (87) and `e2e-guest-gate.mjs` (10) the same way.
+  Count `email failed` in the server log: it must be 0.
+  Stop the server by process afterwards (PowerShell):
   `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*next*start*3100*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`.
-- Money changes get new e2e assertions in `e2e-orders.mjs`, against the real API.
+- New behaviour gets new assertions in the e2e scripts, against the real API.
   Test data carries `[e2e]`; `node --env-file=.env.local e2e-orders.mjs clean`
   removes leftovers.
-- Never run `bog-check.mjs live` or `sms-check.mjs live` without asking: they
-  touch the real bank or spend real money. Never touch real orders.
+- The e2e scripts run against the **live** Firestore project. That is how they
+  have always worked; they create and delete only `[e2e]`-tagged data.
 
-## Practical traps learned this week
+## Practical traps learned
 
-- Source files are CRLF. Editing Georgian text with perl one-liners failed
-  silently several times; use the Edit tool, or a small Node script that
-  normalises to LF, replaces exact strings and restores CRLF.
-- In PowerShell an empty `$env:X=''` deletes the variable, and Next.js then
+- **Editing files with Georgian text:** sources are CRLF in the working tree
+  (LF in git). Shell one-liners and bash heredocs have mangled Georgian text
+  and turned `"\n"` inside strings into real line breaks. What works: write a
+  small Node patch script to a file with a proper file-writing tool, which
+  normalises to LF, replaces exact strings (fail if a string matches 0 or 2+
+  times), restores CRLF, then run it with `node`. Then `node --check` scripts
+  and `npx tsc --noEmit -p .`.
+- **Firestore `sum()` needs a composite index that includes the summed field**,
+  and a document missing an indexed field is not in that index. So never sum a
+  field that some documents lack together with one that all have in a single
+  aggregation: the missing ones silently drop out of both sums.
+  `getOrderStats` runs two aggregations for exactly this reason.
+- **Deploying indexes:** add to `firestore.indexes.json`, then
+  `npx firebase deploy --only firestore:indexes --project all4kids-7dee8 --non-interactive`
+  (the CLI is logged in as the owner account). **Never add `--force`**: the
+  live project has indexes not in the file (one unknown, one unused
+  `orders(paymentStatus, refundedAmount, totalAmount)`) and `--force` deletes
+  them. A missing index throws `FAILED_PRECONDITION` with a link; test a new
+  aggregation with a small read-only Node script before relying on it.
+- In PowerShell an empty `$env:X=''` deletes the variable and Next.js then
   reads the real value from `.env.local`. Start test servers through bash.
 - Windows Node scripts must set `process.exitCode`, never call `process.exit()`
   after a fetch.
-- The admin-facing and buyer-facing views can disagree while the database is
-  right. After any change to money or order state, check every role's view, not
-  only the stored values. That is exactly how the last batch of bugs slipped.
+- **Check every role's view after any change to money or order state**, not
+  only the stored values. The admin, vendor and buyer views disagreeing while
+  the database was right is exactly how the last batch of bugs slipped.

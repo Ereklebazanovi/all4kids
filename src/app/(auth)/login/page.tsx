@@ -1,18 +1,51 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { authErrorMessage, loginWithEmail, loginWithGoogle } from "@/services/auth";
+import { useRouter, useSearchParams } from "next/navigation";
+import { authErrorMessage, loginWithEmail, loginWithGoogle, startGuestSession } from "@/services/auth";
+import { useAuth } from "@/context/AuthContext";
 import { safeNext } from "@/lib/next-path";
 import GoogleMark from "@/components/GoogleMark";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { Card, Container, Notice } from "@/components/ui/Surface";
+import { Card, Container, Notice, Skeleton } from "@/components/ui/Surface";
 
 export default function LoginPage() {
+  return (
+    <Suspense fallback={
+      <Container size="form" className="py-16">
+        <Skeleton className="h-96" />
+      </Container>
+    }>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
+  const { firebaseUser, loading } = useAuth();
+  const params = useSearchParams();
+  const next = safeNext(params);
+  const nextPath = next.split(/[?#]/)[0];
+  const guestTarget = nextPath === "/checkout" || nextPath.startsWith("/services/")
+    ? next
+    : null;
+  const intro = nextPath === "/community/new"
+    ? "განცხადების გამოსაქვეყნებლად შედით ანგარიშში."
+    : nextPath === "/community/mine"
+      ? "თქვენი განცხადებების სანახავად შედით ანგარიშში."
+      : nextPath.startsWith("/community/")
+        ? "განცხადების ავტორის ნომრის სანახავად შედით ანგარიშში."
+        : nextPath === "/become-partner"
+          ? "პარტნიორობის განაცხადის გასაგზავნად შედით ანგარიშში."
+          : nextPath === "/checkout"
+            ? "შედით ანგარიშში ან გააგრძელეთ ყიდვა სტუმრად."
+            : nextPath.startsWith("/services/")
+              ? "შედით ანგარიშში ან ჯავშნის მოთხოვნა სტუმრად გაგზავნეთ."
+              : "შედით თქვენს ანგარიშში. ყიდვა რეგისტრაციის გარეშეც შეგიძლიათ.";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -25,7 +58,7 @@ export default function LoginPage() {
       await action();
       // შესვლის შემდეგ იქ ვბრუნდებით, საიდანაც მოვედით. ადრე ყველა
       // მთავარ გვერდზე ხვდებოდა და checkout-ის შუაში დაკარგული რჩებოდა.
-      router.push(safeNext(new URLSearchParams(window.location.search)));
+      router.push(next);
     } catch (caught) {
       setError(authErrorMessage(caught));
       setSubmitting(false);
@@ -43,8 +76,24 @@ export default function LoginPage() {
         <div className="flex flex-col gap-1.5">
           <h1 className="font-display text-2xl font-bold text-gray-900">შესვლა</h1>
           <p className="text-sm text-gray-600">
-            შედით ანგარიშში შეკვეთის გასაფორმებლად.
+            {intro}
           </p>
+          {guestTarget && (nextPath.startsWith("/services/") ? (
+            <Button
+              variant="outline"
+              className="w-fit"
+              disabled={loading || submitting}
+              onClick={() => run(async () => {
+                if (!firebaseUser) await startGuestSession();
+              })}
+            >
+              გაგრძელება სტუმრად
+            </Button>
+          ) : (
+            <Link href={guestTarget} className="text-sm font-medium text-secondary-700 hover:underline">
+              გაგრძელება სტუმრად
+            </Link>
+          ))}
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -103,7 +152,7 @@ export default function LoginPage() {
         <p className="text-center text-sm text-gray-600">
           არ გაქვთ ანგარიში?{" "}
           <Link
-            href="/register"
+            href={`/register?${new URLSearchParams({ next })}`}
             className="font-medium text-secondary-700 hover:underline"
           >
             რეგისტრაცია

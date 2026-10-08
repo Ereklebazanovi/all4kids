@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   authErrorMessage,
   loginWithGoogle,
@@ -14,10 +14,23 @@ import GoogleMark from "@/components/GoogleMark";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { Card, Container, Notice } from "@/components/ui/Surface";
+import { Card, Container, Notice, Skeleton } from "@/components/ui/Surface";
 
 export default function RegisterPage() {
+  return (
+    <Suspense fallback={
+      <Container size="narrow" className="py-12 sm:py-16">
+        <Skeleton className="h-96" />
+      </Container>
+    }>
+      <RegisterForm />
+    </Suspense>
+  );
+}
+
+function RegisterForm() {
   const router = useRouter();
+  const next = safeNext(useSearchParams());
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,7 +43,7 @@ export default function RegisterPage() {
     try {
       await action();
       // იქ ვბრუნდებით, საიდანაც მოვედით, და არა მთავარ გვერდზე
-      router.push(safeNext(new URLSearchParams(window.location.search)));
+      router.push(next);
     } catch (caught) {
       setError(authErrorMessage(caught));
       setSubmitting(false);
@@ -145,7 +158,7 @@ export default function RegisterPage() {
           <p className="text-center text-sm text-gray-600">
             უკვე გაქვთ ანგარიში?{" "}
             <Link
-              href="/login"
+              href={`/login?${new URLSearchParams({ next })}`}
               className="font-medium text-secondary-700 hover:underline"
             >
               შესვლა

@@ -6,10 +6,14 @@ usage limit ran out for the week. Read this file fully, then AGENTS.md (Codex
 loads it automatically; its Architecture rules matter for every task below),
 then ROADMAP-SEPTEMBER.md section **J**.
 
+Updated 9 Oct in Codex: task 4 is complete and pushed (`6816b5e`). Task 5's
+first part is complete; next is the sale filter, then the mobile layout fixes.
+
 > ქართულად, მოკლედ: ჩაბარებამდე ბოლო ეტაპზე ვართ. Codex-ის ორმა აუდიტმა
 > 18 გასასწორებელი იპოვა. ფულის ციფრები, შეჩერებული ვენდორი და გაუქმების
-> გზა უკვე გასწორდა და ცოცხალზეა. რჩება შეტყობინებები და თარიღები, პირველი
-> ანგარიშის დარჩენილი 8 პუნქტი, და ბოლოს ვენდორისა და ადმინის ეკრანების
+> გზა უკვე გასწორდა და ცოცხალზეა. შეტყობინებები, თარიღები, შესვლა და ტექსტები
+> გასწორდა. რჩება ფასდაკლების ფილტრი და მობილურის სამი ხარვეზი, მერე
+> ვენდორისა და ადმინის ეკრანების
 > აუდიტი ცალკე ჩატში. ეს ფაილი ამბობს, რა რიგით და რა წესებით.
 
 ## The situation in one paragraph
@@ -45,8 +49,16 @@ two Codex audit reports, `docs/audit/j6-buyer.md` (findings 1-12) and
 - **Never mention contract clauses or deadlines** in anything meant for Mariam.
 - Finishing a task = build, eslint on changed files, the relevant e2e, update the
   roadmap status with a dated note, commit with a clear message, **push** (Vercel
-  deploys `main` to production), then report briefly in Georgian: what changed,
-  what was tested, anything the user must decide or know.
+  deploys `main` to production), then report in plain Georgian **here in chat**.
+  The user does not read the roadmap, it remains the project journal. The report
+  must have five points: what each problem was and what changed; what the buyer,
+  vendor and admin will see, with exact message examples; what was tested and
+  what could not be tested, with reasons; risks or decisions; the next step.
+  Task 5 was approved as three separate parts, each ending with its own checks,
+  commit, push and five-point report before the next part.
+  The live marquee text and link are managed in `/admin/copy` and stored in
+  Firestore. **Never change those live values yourself.** Build the sale filter,
+  then give the user the exact link, suggested text and insertion steps.
 - Never run `node bog-check.mjs live` or `node sms-check.mjs live` without
   asking: they touch the real bank or spend real money. Never touch real orders.
 
@@ -98,24 +110,16 @@ The full list with statuses is ROADMAP-SEPTEMBER.md, section J6.
 **Verify each finding in the code before fixing it**; line numbers in the
 reports have shifted since they were written.
 
-4. **Notifications and dates** (F6, F8, F10).
-   - F6: order notifications do not name the short order number and the shop
-     (for the buyer) or the buyer (for the vendor); five different orders of
-     one shop read identically. A full cancellation is titled "შეკვეთის ნაწილი
-     გაუქმდა" even when nothing remains. Look at every `notify(` call in
-     `src/lib/server/orders.ts` and `src/lib/server/refunds.ts`. Keep the buyer's
-     `/o/{code}` link. Remember the AGENTS.md rule that admin notifications must
-     name the person or shop (it is also what stops test mail leaking), and
-     that **SMS texts are a separate, measured channel**: do not lengthen any
-     SMS without running `node sms-check.mjs` (70 UTF-16 units per message).
-   - F8: booking status texts in `src/lib/server/bookings.ts` (around the
-     `contacted` and `completed` notifications): the list says "they contacted
-     you" while the notification promises future contact, and the link opens
-     the generic `/services` instead of the buyer's own booking.
-   - F10: before delivery the admin sees an exact payout date that will change
-     (`src/app/admin/orders/page.tsx`, payout date display). Before
-     `deliveredAt` exists show "14 days after delivery"; show a date only from
-     the real `payoutEligibleAt` after delivery.
+4. **Notifications and dates, done** (F6, F8, F10), commit `6816b5e`.
+   Order notices carry the short number and the shop or buyer; full and partial
+   cancellations have different titles. Buyer `/o/{code}` links remain. SMS
+   templates are unchanged. Booking notices link to the specific record in the
+   current `/orders` session. A guest booking's private cross-browser link is
+   a separate low-priority roadmap item after task 5, to decide before launch;
+   no buyer email is stored, only the vendor receives SMS, and guests have no
+   `users/{uid}` document. Payout timing is relative before delivery and uses
+   the actual date after delivery. Task 5 part 1 also replaced the technical
+   booking wording with the user's natural phrasing.
 5. **Rest of buyer report part 1** (`docs/audit/j6-buyer.md` findings 4, 5,
    6, 7, 9, 10, 11, 12): login loses the `next` target when switching to
    register, and says "log in to order" though guests can buy; privacy policy
@@ -126,7 +130,17 @@ reports have shifted since they were written.
    the FAQ bubble covers the register button on mobile; the catalog count
    truncates to "29..."; the success page illustration pushes everything below
    the fold; the search placeholder lists categories, which AGENTS.md forbids.
-   This is several small tasks; propose how to split it.
+   **The split is approved, do not ask again:**
+   - Part 1 is done: findings 4, 5, 6 and 11, plus the natural F8 wording.
+     `next` stays in both forms and their links. The service guest action uses
+     existing anonymous sign-in when needed, preserving an existing account.
+     Privacy is version 1.4, updated 9 Oct. Tests: build, changed-file eslint,
+     orders 283, services 55, listings 87, guest gate 10, auth flow Chrome 61,
+     SMS offline 160, all passed. Test fixtures were deleted, email failures 0.
+   - Part 2 is next: finding 7, the catalog sale filter. Do not change live
+     marquee values, provide the exact link and `/admin/copy` instructions.
+   - Part 3 follows: findings 9, 10 and 12, mobile help button, catalog count
+     and payment success page. Each part gets its own commit, push and report.
 6. **J6 parts 2 and 3: the vendor and admin screen audits.** The prompt is
    ready: `docs/audit/prompts/j6-2-3-vendor-admin.md`. Run it **only after
    tasks 4 and 5 are done**, in a **separate Codex chat** that has not written
@@ -157,6 +171,10 @@ reports have shifted since they were written.
   `PAYMENT_TEST_MODE=true RESEND_API_KEY=re_bogus_never_delivers SMS_MODE=off VAPID_PRIVATE_KEY= NEXT_PUBLIC_VAPID_PUBLIC_KEY= TZ=UTC npx next start -p 3100`
   then `E2E_BASE_URL=http://127.0.0.1:3100 node --env-file=.env.local e2e-orders.mjs`
   (267), `e2e-listings.mjs` (87) and `e2e-guest-gate.mjs` (10) the same way.
+  `e2e-auth-flow.mjs` runs against that already-started server and creates its own
+  headless Chrome and disposable accounts. It covers the login/register links,
+  real registration and login with the return target, guest links and privacy
+  copy on 390 and 1280 pixel screens.
   Count `email failed` in the server log: it must be 0.
   Stop the server by process afterwards (PowerShell):
   `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*next*start*3100*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`.

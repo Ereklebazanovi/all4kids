@@ -1,0 +1,188 @@
+/**
+ * J6 მობილურის სამი გასწორება ნამდვილ Chrome-ში.
+ * production build და დაცული სერვერი 3100-ზე წინასწარ უნდა მუშაობდეს.
+ * node --env-file=.env.local e2e-mobile-layout.mjs
+ * მხოლოდ საკუთარ სატესტო სესიას, მომსახურებას და შეკვეთებს ქმნის და შლის.
+ * ბანკსა და შეტყობინებების არხებს არ მიმართავს.
+ */
+import { spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
+
+const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
+const PORT = Number(process.env.DEBUG_PORT ?? 9337);
+const CHROME = process.env.CHROME_PATH ?? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const stamp = Date.now();
+const wait = (ms) => new Promise(done => setTimeout(done, ms));
+let passed = 0, failed = 0, chrome, profile, ws, guestUid;
+let nextId = 0;
+const pending = new Map(), errors = [], owned = [];
+if (!getApps().length) initializeApp({ credential: cert({
+  projectId: process.env.FIREBASE_ADMIN_PROJECT_ID,
+  clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL,
+  privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n"),
+}) });
+const db = getFirestore(), auth = getAuth();
+const vendor = db.collection("vendors").doc(`e2e-mobile-${stamp}`);
+const service = db.collection("services").doc();
+const servicePath = `/services/e2e-mobile-${stamp}`;
+const orders = {};
+const copyBefore = JSON.stringify((await db.collection("settings").doc("copy").get()).data());
+
+function check(label, ok) {
+  console.log(`  ${ok ? "✓" : "✗"} ${label}`);
+  if (ok) passed++; else failed++;
+}
+async function until(test, timeout = 30000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) { if (await test().catch(() => false)) return true; await wait(200); }
+  return false;
+}
+function send(method, params = {}) {
+  const id = ++nextId;
+  return new Promise((done, reject) => {
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method}: პასუხის ვადა ამოიწურა`)); }, 20000);
+    pending.set(id, { done, reject, timer }); ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+async function evaluate(code) {
+  const r = await send("Runtime.evaluate", { expression: `(async () => { ${code} })()`, returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "შეცდომა ბრაუზერში");
+  return r.result.value;
+}
+async function goto(path, selector = "main h1") {
+  await send("Page.navigate", { url: BASE + path });
+  if (!await until(() => evaluate(`return location.href === ${JSON.stringify(new URL(BASE + path).href)} && document.readyState === 'complete' && Boolean(document.querySelector(${JSON.stringify(selector)}));`))) throw new Error(`ვერ ჩაიტვირთა: ${path}`);
+  await evaluate("await document.fonts.ready; return true;");
+  await wait(700);
+  // ინსტალაციის დამოუკიდებელი შეთავაზება ვხურავთ, როგორც მშობელი.
+  await evaluate("document.querySelector('button[aria-label=\"დახურვა\"]')?.click(); return true;");
+  await wait(100);
+}
+async function click(selector) {
+  await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'}); return true;`);
+  await wait(100);
+  const p = await evaluate(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...p });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...p });
+}
+async function screenshot(label) {
+  const shot = await send("Page.captureScreenshot", { format: "png" });
+  await writeFile(`.tmp-j6-mobile-${label}.png`, Buffer.from(shot.data, "base64"));
+}
+async function noOverflow() {
+  return evaluate("return document.documentElement.scrollWidth === document.documentElement.clientWidth;");
+}
+
+try {
+  if (!new URL(BASE).hostname.match(/^(127\.0\.0\.1|localhost)$/)) throw new Error("ტესტი მხოლოდ ადგილობრივ სერვერზე მუშაობს");
+  if (!(await fetch(BASE + "/login")).ok) throw new Error("სატესტო სერვერი არ მუშაობს");
+  if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true).catch(() => false)) throw new Error("Chrome-ის სატესტო პორტი დაკავებულია");
+  profile = await mkdtemp(join(tmpdir(), "all4kids-mobile-"));
+  chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu", "about:blank"], { stdio: "ignore", windowsHide: true });
+  chrome.on("error", error => errors.push(error.message));
+  if (!await until(async () => (await fetch(`http://127.0.0.1:${PORT}/json/version`)).ok)) throw new Error("Chrome ვერ გაეშვა");
+  const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+  ws = new WebSocket(targets.find(t => t.type === "page").webSocketDebuggerUrl);
+  await new Promise((done, reject) => { ws.addEventListener("open", done, { once: true }); ws.addEventListener("error", reject, { once: true }); });
+  ws.addEventListener("message", event => {
+    const data = JSON.parse(event.data);
+    if (data.method === "Runtime.exceptionThrown") errors.push(data.params.exceptionDetails.text);
+    if (!pending.has(data.id)) return;
+    const p = pending.get(data.id); pending.delete(data.id); clearTimeout(p.timer);
+    if (data.error) p.reject(new Error(JSON.stringify(data.error))); else p.done(data.result);
+  });
+  await send("Page.enable"); await send("Runtime.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: false });
+  await goto("/register", 'main input[type="password"]');
+  await evaluate("const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='გასაგებია'); b?.click(); return true;");
+
+  owned.push(vendor, service);
+  await vendor.set({ ownerUid: vendor.id, businessName: "[e2e] მობილურის მაღაზია", status: "approved", contacts: { phone: "555000000" }, createdAt: stamp, updatedAt: stamp });
+  await service.set({ vendorId: vendor.id, name: "[e2e] მობილურის მომსახურება", slug: servicePath.split('/').pop(), description: "[e2e] სტუმრის სესიის შემოწმება", priceInfo: "შეთანხმებით", images: [], categoryId: "e2e-mobile", parentCategoryId: null, cities: [], ageGroups: [], tags: [], searchTokens: [], status: "approved", ratingAvg: 0, ratingCount: 0, createdAt: stamp, updatedAt: stamp });
+  await goto(`/login?${new URLSearchParams({ next: servicePath + '#booking' })}`, 'main input[type="password"]');
+  if (!await until(() => evaluate("return [...document.querySelectorAll('main button')].some(b=>b.textContent.trim()==='გაგრძელება სტუმრად' && !b.disabled);"))) throw new Error("სტუმრის ღილაკი არ გააქტიურდა");
+  await evaluate("[...document.querySelectorAll('main button')].find(b=>b.textContent.trim()==='გაგრძელება სტუმრად').click(); return true;");
+  if (!await until(() => evaluate(`return location.pathname === ${JSON.stringify(servicePath)} && Boolean(document.querySelector('main form input[type=text]'));`))) throw new Error("სტუმრის ფორმა ვერ გაიხსნა");
+  guestUid = await evaluate(`return await new Promise((done,reject)=>{
+    const request=indexedDB.open('firebaseLocalStorageDb'); request.onerror=()=>reject(new Error('სესიის კითხვა ვერ შესრულდა'));
+    request.onsuccess=()=>{const database=request.result; const rows=database.transaction('firebaseLocalStorage').objectStore('firebaseLocalStorage').getAll(); rows.onsuccess=()=>{database.close();done(rows.result.find(r=>r.value?.uid)?.value.uid);};};
+  });`);
+  if (!guestUid || (await auth.getUser(guestUid)).providerData.length) throw new Error("საკუთარი სტუმრის სესია ვერ დადასტურდა");
+  check("შეკვეთები ნამდვილ სტუმრის სესიას ეკუთვნის", !(await db.collection("users").doc(guestUid).get()).exists);
+
+  for (const status of ["paid", "pending", "failed"]) {
+    const ref = db.collection("orders").doc(); owned.push(ref); orders[status] = ref;
+    const data = { id: ref.id, customerUid: guestUid, customerName: "[e2e] მობილურის მშობელი", customerPhone: "555000000", customerEmail: "", city: "თბილისი", deliveryAddress: "[e2e] სატესტო მისამართი", totalAmount: 123.45, refundedAmount: 0, vendorIds: [vendor.id], paymentStatus: status, createdAt: stamp, updatedAt: stamp };
+    if (status === "paid") {
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+      let code, link;
+      do { code = Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join(''); link = db.collection("orderLinks").doc(code); } while ((await link.get()).exists);
+      owned.push(link); await link.create({ orderId: ref.id, createdAt: stamp }); data.linkCode = code;
+    }
+    await ref.set(data);
+    const sub = ref.collection("subOrders").doc(vendor.id); owned.push(sub);
+    await sub.set({ id: vendor.id, orderId: ref.id, vendorId: vendor.id, customerUid: guestUid, customerName: data.customerName, customerPhone: data.customerPhone, city: data.city, deliveryAddress: data.deliveryAddress, paymentStatus: status, status: "new", items: [{ productId: `e2e-mobile-${stamp}`, name: "[e2e] მობილურის ნივთი", image: "", price: 123.45, quantity: 1 }], itemsTotal: 123.45, deliveryFee: 0, deliveryDays: "1-2", commissionPercent: 0, commissionAmount: 0, vendorEarnings: 123.45, paidOutAt: null, createdAt: stamp, updatedAt: stamp });
+  }
+
+  for (const width of [360, 390, 414, 640, 1280]) {
+    console.log(`\nგანლაგება ${width}px`);
+    await send("Emulation.setDeviceMetricsOverride", { width, height: width < 640 ? 700 : 900, deviceScaleFactor: 1, mobile: false });
+    await goto("/register", 'main button[type="submit"]');
+    await evaluate("document.querySelector('main button[type=submit]').scrollIntoView({block:'center',behavior:'instant'}); return true;");
+    check("დახმარება რეგისტრაციის ღილაკს არ ფარავს", await evaluate("const b=document.querySelector('main button[type=submit]'),r=b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.right-4,r.y+r.height/2));"));
+    check("რეგისტრაცია ეკრანის სიგანეში ეტევა", await noOverflow());
+    if (width === 390) await screenshot("register-390");
+    if (width < 640) {
+      check("დახმარების ღილაკი გვერდის ნაწილია", await evaluate("return getComputedStyle(document.querySelector('#faq-help')).position !== 'fixed';"));
+      await click('button[aria-label="მენიუ"]');
+      await click('a[href="#faq-help"]');
+      check("მენიუს დახმარება ღილაკთან მიდის და მენიუს ხურავს", await until(() => evaluate("const b=document.querySelector('#faq-help'),r=b.getBoundingClientRect(); return r.top>document.querySelector('body>header,body>div header')?.getBoundingClientRect().bottom && r.bottom<innerHeight && !document.querySelector('button[aria-label=\"მენიუს დახურვა\"]');")));
+    } else check("დიდ ეკრანზე დახმარების ბუშტი ხელმისაწვდომია", await evaluate("return getComputedStyle(document.querySelector('#faq-help')).position === 'fixed';"));
+    await click("#faq-help");
+    check("მეგზური იხსნება", await until(() => evaluate("return Boolean(document.querySelector('#faq-guide button')) && document.querySelector('#faq-help').getAttribute('aria-expanded')==='true';")));
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    check("Escape მეგზურს ხურავს და ფოკუსს აბრუნებს", await until(() => evaluate("return !document.querySelector('#faq-guide') && document.activeElement.id==='faq-help';")));
+
+    for (const path of ["/products", "/products?sale=1&stock=1", "/products?q=არარსებულისაძიებოსიტყვა"]) {
+      await goto(path);
+      check(`${path}: რაოდენობის ტექსტი სრულად ჩანს`, await evaluate("const p=document.querySelector('select[aria-label=დალაგება]').parentElement.parentElement.querySelector('p'); return p.scrollWidth<=p.clientWidth && p.scrollHeight<=p.clientHeight && (p.textContent.includes('ნივთი') || p.textContent.includes('შედეგი არ არის'));"));
+      check(`${path}: ფილტრი და დალაგება ერთმანეთს არ ფარავს`, await evaluate("const s=document.querySelector('select[aria-label=დალაგება]'),r=s.getBoundingClientRect(),f=s.parentElement.parentElement.querySelector('button[aria-expanded]')?.getBoundingClientRect(); return r.left>=0 && r.right<=document.documentElement.clientWidth && (!f || !f.width || f.right<=r.left || f.bottom<=r.top || r.bottom<=f.top);"));
+      check(`${path}: გვერდი ეკრანის სიგანეში ეტევა`, await noOverflow());
+      if (width === 390 && path === "/products") { await evaluate("document.querySelector('select[aria-label=დალაგება]').scrollIntoView({block:'center',behavior:'instant'}); return true;"); await screenshot("catalog-390"); }
+    }
+    for (const status of ["paid", "pending", "failed"]) {
+      await goto(`/checkout/success/${orders[status].id}`);
+      const title = { paid: "შეკვეთა მიღებულია", pending: "გადახდა მოწმდება", failed: "გადახდა ვერ შესრულდა" }[status];
+      check(`${status}: შედეგის სათაური სწორია`, await until(() => evaluate(`return document.querySelector('main h1')?.textContent.trim()===${JSON.stringify(title)};`)));
+      check(`${status}: თანხა და შედეგი პირველ ეკრანზე ჩანს`, await evaluate("const title=document.querySelector('main h1').getBoundingClientRect(); const sum=[...document.querySelectorAll('main span')].find(s=>s.textContent.includes('123,45')||s.textContent.includes('123.45'))?.getBoundingClientRect(); return title.top>=0 && title.bottom<innerHeight && sum?.top>=0 && sum.bottom<innerHeight;"));
+      check(`${status}: განივი გადაცდენა არ არის`, await noOverflow());
+      if (status === "paid") {
+        check("შეკვეთის პირადი ბმული მობილურის პირველ ეკრანზეა", await evaluate(`const a=document.querySelector('main a[href^="/o/"]'),r=a?.getBoundingClientRect(); return Boolean(a) && (${width}>=640 || r.top>=0 && r.bottom<innerHeight);`));
+        check("ნაყიდი ნივთი და მაღაზია ადგილზეა", await evaluate("return document.querySelector('main').innerText.includes('[e2e] მობილურის ნივთი') && document.querySelector('main').innerText.includes('[e2e] მობილურის მაღაზია');"));
+        check("სტუმრის ანგარიშის შეთავაზება თანხის შემდეგაა", await evaluate("return document.querySelector('main input[type=email]').getBoundingClientRect().top > document.querySelector('main a[href^=\"/o/\"]').getBoundingClientRect().bottom;"));
+        if (width === 390) await screenshot("paid-390");
+      } else check(`${status}: მიღებულ შეკვეთას არ ჰპირდება`, await evaluate("return !document.querySelector('main a[href^=\"/o/\"]') && !document.querySelector('main input[type=email]');"));
+      if (width === 390 && status !== "paid") await screenshot(`${status}-390`);
+    }
+    await goto(`/o/${(await orders.paid.get()).data().linkCode}`);
+    check("პირად გვერდზე თანხა დახმარებით არ იფარება", await evaluate("const amount=[...document.querySelectorAll('main span,main p')].find(s=>s.textContent.trim().match(/^123[.,]45/)); if(!amount)return false; amount.scrollIntoView({block:'end',behavior:'instant'}); const r=amount.getBoundingClientRect(); return amount.contains(document.elementFromPoint(r.right-2,r.y+r.height/2));"));
+    check("პირადი გვერდი სიგანეში ეტევა", await noOverflow());
+  }
+  check("ბრაუზერში შესრულების შეცდომები არ არის", errors.length === 0);
+} catch (error) { failed++; console.error(error.stack ?? error.message); }
+finally {
+  ws?.close(); for (const p of pending.values()) clearTimeout(p.timer);
+  if (chrome?.pid) await new Promise(done => { const kill=spawn("taskkill",["/PID",String(chrome.pid),"/T","/F"],{stdio:"ignore",windowsHide:true}); kill.on("close",done);kill.on("error",done); });
+  if (owned.length) { const batch=db.batch(); for (const ref of owned) batch.delete(ref); await batch.commit(); check("საკუთარი სატესტო ჩანაწერები წაიშალა", (await db.getAll(...owned)).every(s=>!s.exists)); }
+  if (guestUid) { await auth.deleteUser(guestUid); check("საკუთარი სტუმრის სესია წაიშალა", await auth.getUser(guestUid).then(()=>false,error=>error.code==='auth/user-not-found')); }
+  check("ცოცხალი ლენტის ჩანაწერი უცვლელია", JSON.stringify((await db.collection("settings").doc("copy").get()).data())===copyBefore);
+  if (profile && dirname(resolve(profile))===resolve(tmpdir()) && basename(profile).startsWith("all4kids-mobile-")) await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  console.log(`\n${passed} გაიარა, ${failed} ჩავარდა`); process.exitCode=failed?1:0;
+}

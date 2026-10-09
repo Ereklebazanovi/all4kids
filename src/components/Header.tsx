@@ -11,6 +11,7 @@ import {
   type LucideIcon,
   LogOut,
   Menu,
+  MessageCircleQuestion,
   Newspaper,
   Package,
   PackageCheck,
@@ -504,6 +505,16 @@ export default function Header() {
               <MenuRow href="/blog" icon={Newspaper} tone="secondary">
                 ბლოგი
               </MenuRow>
+
+              {!["/admin", "/vendor"].some(path => pathname === path || pathname.startsWith(path + "/")) && (
+                <a href="#faq-help" onClick={closeMenu} className={MENU_ROW}>
+                  <MenuChip icon={MessageCircleQuestion} tone="primary" />
+                  <span className="min-w-0 flex-1 text-sm font-medium text-gray-800">
+                    დახმარება
+                  </span>
+                  <ChevronRight size={15} className="shrink-0 text-gray-300" />
+                </a>
+              )}
 
               <MenuRow
                 href={panel ? panel.href : "/become-partner"}

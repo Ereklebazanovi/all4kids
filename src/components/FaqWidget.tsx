@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import type { FaqItem, FaqSettings } from "@/types";
+import { Container } from "@/components/ui/Surface";
 
 const MESSENGER_URL = process.env.NEXT_PUBLIC_MESSENGER_URL?.trim() ?? "";
 const HIDDEN_PATHS = ["/admin", "/vendor"];
@@ -306,22 +307,28 @@ export default function FaqWidget({ faq }: { faq: FaqSettings }) {
         </section>
       )}
 
-      <button
-        ref={launcherRef}
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        aria-expanded={open}
-        aria-controls="faq-guide"
-        aria-haspopup="dialog"
-        aria-label={open ? "all4kids-ის მეგზურის დახურვა" : "all4kids-ის მეგზურის გახსნა"}
-        className="gift-nudge fixed right-4 bottom-4 z-40 rounded-full bg-primary-600 p-3.5 text-white shadow-lg transition-colors hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
-      >
-        {open ? (
-          <X size={24} aria-hidden="true" />
-        ) : (
-          <MessageCircleQuestion size={24} aria-hidden="true" />
-        )}
-      </button>
+      {/* მობილურზე დახმარება გვერდის ნაწილია, რომ ფორმებსა და ფასებს
+          არ გადაეფაროს. მენიუს ბმული მშობელს პირდაპირ ამ ღილაკთან მოიყვანს. */}
+      <Container className="mt-8 text-center sm:contents">
+        <button
+          id="faq-help"
+          ref={launcherRef}
+          type="button"
+          onClick={() => setOpen((current) => !current)}
+          aria-expanded={open}
+          aria-controls="faq-guide"
+          aria-haspopup="dialog"
+          aria-label={open ? "all4kids-ის მეგზურის დახურვა" : "all4kids-ის მეგზურის გახსნა"}
+          className="inline-flex scroll-mt-64 items-center gap-2 rounded-full bg-primary-600 px-5 py-3 text-white transition-colors hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 sm:fixed sm:right-4 sm:bottom-4 sm:z-40 sm:p-3.5 sm:shadow-lg"
+        >
+          {open ? (
+            <X size={24} aria-hidden="true" />
+          ) : (
+            <MessageCircleQuestion size={24} aria-hidden="true" />
+          )}
+          <span className="text-sm font-medium sm:hidden">დახმარება</span>
+        </button>
+      </Container>
     </>
   );
 }

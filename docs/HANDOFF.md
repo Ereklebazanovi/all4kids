@@ -7,14 +7,14 @@ loads it automatically; its Architecture rules matter for every task below),
 then ROADMAP-SEPTEMBER.md section **J**.
 
 Updated 9 Oct in Codex: task 4 is complete and pushed (`6816b5e`). Task 5's
-first part (`4355215`) and sale filter are complete; next is the mobile layout fixes.
+first part (`4355215`), sale filter and mobile layout fixes are complete.
 Sale filter code `67fc115` was deployed manually with the user's explicit approval
 on 9 Oct. Production is READY and the public page was verified against Firestore.
 
 > ქართულად, მოკლედ: ჩაბარებამდე ბოლო ეტაპზე ვართ. Codex-ის ორმა აუდიტმა
 > 18 გასასწორებელი იპოვა. ფულის ციფრები, შეჩერებული ვენდორი და გაუქმების
 > გზა უკვე გასწორდა და ცოცხალზეა. შეტყობინებები, თარიღები, შესვლა და ტექსტები
-> გასწორდა, ფასდაკლების ფილტრიც დაემატა. რჩება მობილურის სამი ხარვეზი, მერე
+> გასწორდა, ფასდაკლების ფილტრი დაემატა და მობილურის სამი ხარვეზიც გასწორდა. რჩება
 > ვენდორისა და ადმინის ეკრანების
 > აუდიტი ცალკე ჩატში. ეს ფაილი ამბობს, რა რიგით და რა წესებით.
 
@@ -171,8 +171,26 @@ reports have shifted since they were written.
       files changed after publication, application code remains `67fc115`.
       Server log: email failures 0, skipped test mail 74, no runtime errors.
       Never run marquee-check here: it writes live settings.
-   - Part 3 follows: findings 9, 10 and 12, mobile help button, catalog count
-     and payment success page. Each part gets its own commit, push and report.
+   - Part 3 is done on 9 Oct: findings 9, 10 and 12. Below 640px, help is an
+     inline button before the footer; a mobile menu anchor reaches it on the
+     current page and closes the menu. The desktop bubble stays fixed. The
+     mobile catalog count gets its own row; controls wrap when necessary
+     without hiding numbers. Payment result pages have less padding, a 96px
+     mobile illustration, and put the order number, amount and paid private
+     link before the guest account and push offers. Product details remain.
+     Bank verification, cart clearing and SMS logic were not changed.
+     Build and changed-file eslint passed. Orders 283, services 55, listings
+     101, guest gate 10 and SMS offline 160 passed. New e2e-mobile-layout passed
+     158 checks in real Chrome at 360/390/414/640/1280px; mobile height 700px.
+     It covers help/menu/focus, register button hit targets, full counts and
+     control separation, all three payment states and a real guest session's
+     private order link. Screenshots at 390px were visually checked. The
+     independent install offer is dismissed in the test, its behavior was not
+     changed. Own fixtures and guest account were deleted, settings/copy stayed
+     identical, email failures 0. No real payment, outbound delivery or physical
+     phone test. Task 5 is done; the low-priority guest booking link decision
+     stays after task 5, to decide before launch. Task 6 must use a separate chat.
+     Production publication is verified separately from git push.
 6. **J6 parts 2 and 3: the vendor and admin screen audits.** The prompt is
    ready: `docs/audit/prompts/j6-2-3-vendor-admin.md`. Run it **only after
    tasks 4 and 5 are done**, in a **separate Codex chat** that has not written
@@ -211,6 +229,9 @@ reports have shifted since they were written.
    `e2e-sale-filter.mjs` covers native sale query combinations/counts and catalog
    navigation at those two sizes. Run fixture-based scripts sequentially: older
    scripts sweep all [e2e] fixtures and would delete another running test's data.
+   `e2e-mobile-layout.mjs` checks the three mobile fixes at five widths, with
+   its own Chrome, guest session and disposable payment-state fixtures. It uses
+   no bank API and deletes every owned document and the guest Auth account.
   Count `email failed` in the server log: it must be 0.
   Stop the server by process afterwards (PowerShell):
   `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*next*start*3100*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`.

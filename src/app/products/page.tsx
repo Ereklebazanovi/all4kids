@@ -331,14 +331,9 @@ export default async function ProductsPage({
           </aside>
 
           <div className="flex flex-col gap-4">
-            {/* სამი ელემენტი ერთ რიგში, ვიწრო ეკრანზეც.
-
-                ადრე ეს ორი ჯგუფი იყო `justify-between`-ით და 390 პიქსელზე
-                აღარ ეტეოდა: რიცხვი ორ სტრიქონად იშლებოდა („58" და ქვემოთ
-                „პროდუქტი"), დალაგების ველი კი მარჯვნივ გადმოდიოდა. ახლა
-                ორივე კიდე ფიქსირებული სიგანისაა და მხოლოდ შუა ტექსტი
-                იკუმშება, რადგან სწორედ ის არის აქ ყველაზე ნაკლებად საჭირო. */}
-            <div className="flex items-center gap-2 sm:gap-3">
+            {/* მობილურზე რაოდენობას თავისი რიგი აქვს: ფილტრისა და
+                დალაგების ველის შუაში შეკუმშვისას ციფრებიც იჭრებოდა. */}
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-3">
               <FilterDrawer count={refineCount}>{panel}</FilterDrawer>
 
               {/* ჭერს რომ მივაღწიეთ, ზუსტი რიცხვი არ ვიცით: წავიკითხეთ
@@ -347,12 +342,7 @@ export default async function ProductsPage({
                   დაშორდა. ახლა რიცხვი თავად ნაპოვნიდან მოდის და ვეღარ
                   დაშორდება: „120-ზე მეტი" ნიშნავს, რომ ეს ნამდვილად
                   ვიპოვეთ და ეს ნამდვილად არ არის ყველა. */}
-              {/* „ნივთი" და არა „პროდუქტი": მობილურზე ამ სტრიქონს
-                  დაახლოებით 120 პიქსელი რჩება ფილტრსა და დალაგებას შორის
-                  და „289 პროდუქტი" იქ „289 პროდუქ..."-ად იჭრებოდა, რაც
-                  შეცდომად იკითხება. ვიტრინაზე იმავე რიცხვს ისედაც „ნივთი"
-                  ჰქვია, ანუ ორი ეკრანი ერთ სიტყვას იყენებს. */}
-              <p className="tnum min-w-0 flex-1 truncate text-sm text-gray-600">
+              <p className="tnum order-first w-full text-sm text-gray-600 sm:order-none sm:w-auto sm:flex-1">
                 {result.total > 0
                   ? `${result.total}${result.approximate ? "-ზე მეტი" : ""} ნივთი`
                   : "შედეგი არ არის"}

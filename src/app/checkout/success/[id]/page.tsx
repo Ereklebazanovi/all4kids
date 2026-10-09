@@ -133,12 +133,12 @@ export default function OrderResultPage({
   const pending = order?.paymentStatus === "pending";
 
   return (
-    <Container size="form" className="py-20">
+    <Container size="form" className="py-8 sm:py-16">
       <div className="flex flex-col items-center gap-4 text-center">
         {/* ილუსტრაცია მხოლოდ სიხარულის მომენტში. ჩავარდნილ გადახდაზე
             მოხტუნავე ბავშვი მომხმარებელს დასცინიდა. */}
         {paid ? (
-          <KidArt kid={7} className="max-w-40 sm:max-w-48" />
+          <KidArt kid={7} className="h-24 sm:h-64" />
         ) : pending ? (
           <Clock size={52} className="text-secondary-500" strokeWidth={1.5} />
         ) : (
@@ -152,6 +152,32 @@ export default function OrderResultPage({
               ? "გადახდა მოწმდება"
               : "გადახდა ვერ შესრულდა"}
         </h1>
+
+        {/* შედეგი, თანხა და პირადი ბმული ანგარიშის შეთავაზებამდე ჩანს,
+            რომ სტუმარმა პირველივე ეკრანზე იცოდეს, რა მოხდა. */}
+        {order && (
+          <Card className="w-full p-4 text-left">
+            <div className="flex flex-wrap justify-between gap-2 text-sm text-gray-600">
+              <span>შეკვეთის ნომერი</span>
+              <span className="font-mono text-xs">{order.id.slice(0, 12)}</span>
+            </div>
+            <div className="tnum mt-2 flex justify-between border-t border-gray-200 pt-2 font-semibold text-gray-900">
+              <span>თანხა</span>
+              <span>{gel(order.totalAmount)}</span>
+            </div>
+          </Card>
+        )}
+
+        {paid && order?.linkCode && (
+          <div className="flex w-full flex-col items-center gap-1.5">
+            <ButtonLink href={orderLinkPath(order.linkCode)} size="lg" variant="outline">
+              შეკვეთის გვერდი
+            </ButtonLink>
+            <p className="text-sm text-gray-500">
+              ეს ბმული SMS-შიც მოგივიდათ. მისით შეკვეთას ნებისმიერი ტელეფონიდან ნახავთ.
+            </p>
+          </div>
+        )}
 
         <p className="max-w-sm leading-relaxed text-gray-600">
           {paid
@@ -169,104 +195,60 @@ export default function OrderResultPage({
           </Button>
         )}
 
-        {/* ანგარიშის შეთავაზება სწორედ აქ დგას და არა ყიდვამდე: ეს ის წამია,
-            როცა ადამიანი კმაყოფილია და მოტივაცია მაქსიმალურია. ყიდვამდე
-            იგივე თხოვნა მას უბრალოდ აბრკოლებდა. */}
-        {/* შეკვეთის პირადი ბმული პირველ ადგილას: სტუმრის სესია ამ
-            ბრაუზერშია და დაიკარგება, ბმული კი ყველგან იხსნება. ის SMS-შიც
-            მიდის, აქ კი იმისთვისაა, ვინც გვერდს ახლავე ინახავს. */}
-        {paid && order?.linkCode && (
-          <div className="flex w-full flex-col items-center gap-1.5">
-            <ButtonLink href={orderLinkPath(order.linkCode)} size="lg" variant="outline">
-              შეკვეთის გვერდი
-            </ButtonLink>
-            <p className="text-sm text-gray-500">
-              ეს ბმული SMS-შიც მოგივიდათ. მისით შეკვეთას ნებისმიერი ტელეფონიდან ნახავთ.
-            </p>
-          </div>
-        )}
-
-        {paid && isGuest && order && (
-          <SaveAccountCard email={order.customerEmail ?? ""} name={order.customerName} />
-        )}
-
-        {/* შეტყობინებების თხოვნა იმავე ლოგიკით, რითიც ანგარიშის შეთავაზება
-            ზემოთ: ყიდვის შემდეგ შემდეგი კითხვა ყოველთვის „როდის მოვა" არის,
-            ანუ პასუხი სწორედ ის არის, რასაც ვთავაზობთ. სტუმარს არ ჩნდება,
-            რადგან შეტყობინება ანგარიშს მიბმული. */}
-        {paid && (
-          <PushAsk
-            className="w-full text-left"
-            reason="შეკვეთის სტატუსის შეცვლისას, გაგზავნიდან ჩაბარებამდე, მაშინვე გაცნობებთ."
-          />
-        )}
-
-        {order && (
+        {paid && parts.length > 0 && (
           <Card className="w-full p-4 text-left">
-            <div className="flex justify-between text-sm text-gray-600">
-              <span>შეკვეთის ნომერი</span>
-              <span className="font-mono text-xs">{order.id.slice(0, 12)}</span>
-            </div>
-
             {/* რა იყიდა, მაღაზიების მიხედვით. ნომერზე დარეკვა იქვეა: სწორედ
                 ამ მაღაზიასთან აქვს შესათანხმებელი მიტანის დრო, და ის ერთ
                 გვერდზე ჯერ არსად ეწერა. */}
-            {paid && parts.length > 0 && (
-              <ul className="mt-3 flex flex-col gap-3 border-t border-gray-200 pt-3">
-                {parts.map((part) => (
-                  <li key={part.sub.vendorId} className="flex flex-col gap-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-gray-900">
-                        <Store size={13} className="shrink-0 text-gray-400" />
-                        <span className="truncate">{part.vendorName}</span>
-                      </span>
-                      {part.vendorPhone && (
-                        <a
-                          href={`tel:${part.vendorPhone}`}
-                          className="tnum flex items-center gap-1 text-sm text-secondary-700 hover:underline"
-                        >
-                          <Phone size={13} />
-                          {part.vendorPhone}
-                        </a>
-                      )}
-                    </div>
+            <ul className="flex flex-col gap-3">
+              {parts.map((part) => (
+                <li key={part.sub.vendorId} className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-gray-900">
+                      <Store size={13} className="shrink-0 text-gray-400" />
+                      <span className="truncate">{part.vendorName}</span>
+                    </span>
+                    {part.vendorPhone && (
+                      <a
+                        href={`tel:${part.vendorPhone}`}
+                        className="tnum flex items-center gap-1 text-sm text-secondary-700 hover:underline"
+                      >
+                        <Phone size={13} />
+                        {part.vendorPhone}
+                      </a>
+                    )}
+                  </div>
 
-                    <ul className="flex flex-col gap-2">
-                      {part.sub.items.map((item) => (
-                        <li
-                          key={item.productId}
-                          className="flex items-center gap-2.5"
-                        >
-                          {item.image ? (
-                            <CldImage
-                              src={item.image}
-                              width={96}
-                              height={96}
-                              crop="fill"
-                              alt=""
-                              className="h-11 w-11 shrink-0 rounded-md object-cover"
-                            />
-                          ) : (
-                            <div className="h-11 w-11 shrink-0 rounded-md bg-gray-100" />
-                          )}
-                          <span className="min-w-0 flex-1 text-sm text-gray-700">
-                            <span className="line-clamp-2">{item.name}</span>
-                            <span className="tnum text-xs text-gray-500">
-                              {item.quantity} × {gel(item.price)}
-                            </span>
+                  <ul className="flex flex-col gap-2">
+                    {part.sub.items.map((item) => (
+                      <li
+                        key={item.productId}
+                        className="flex items-center gap-2.5"
+                      >
+                        {item.image ? (
+                          <CldImage
+                            src={item.image}
+                            width={96}
+                            height={96}
+                            crop="fill"
+                            alt=""
+                            className="h-11 w-11 shrink-0 rounded-md object-cover"
+                          />
+                        ) : (
+                          <div className="h-11 w-11 shrink-0 rounded-md bg-gray-100" />
+                        )}
+                        <span className="min-w-0 flex-1 text-sm text-gray-700">
+                          <span className="line-clamp-2">{item.name}</span>
+                          <span className="tnum text-xs text-gray-500">
+                            {item.quantity} × {gel(item.price)}
                           </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="tnum mt-2 flex justify-between border-t border-gray-200 pt-2 font-semibold text-gray-900">
-              <span>თანხა</span>
-              <span>{gel(order.totalAmount)}</span>
-            </div>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
           </Card>
         )}
 
@@ -287,6 +269,18 @@ export default function OrderResultPage({
               </li>
             </ol>
           </div>
+        )}
+
+        {/* დამატებითი შეთავაზებები შეკვეთის შედეგისა და დეტალების შემდეგაა. */}
+        {paid && isGuest && order && (
+          <SaveAccountCard email={order.customerEmail ?? ""} name={order.customerName} />
+        )}
+
+        {paid && (
+          <PushAsk
+            className="w-full text-left"
+            reason="შეკვეთის სტატუსის შეცვლისას, გაგზავნიდან ჩაბარებამდე, მაშინვე გაცნობებთ."
+          />
         )}
 
         <div className="mt-2 flex flex-wrap justify-center gap-2.5">

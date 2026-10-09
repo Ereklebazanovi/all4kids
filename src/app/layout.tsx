@@ -131,8 +131,8 @@ export default async function RootLayout({
         <AuthProvider>
           <Header />
           <main className="min-w-0 flex-1">{children}</main>
-          <Footer />
           <FaqWidget faq={faq} />
+          <Footer />
           {/* სამივე ინტერფეისს არაფერს უმატებს, სანამ საჭირო არ გახდება:
               worker რეგისტრაციაა ხატვის გარეშე, ინსტალაციის ბანერი მხოლოდ
               მაშინ ჩნდება, როცა ბრაუზერმა შემოგვთავაზა, cookie-ს ზოლი კი

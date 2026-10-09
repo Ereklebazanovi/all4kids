@@ -10,6 +10,10 @@ Updated 9 Oct in Codex: task 4 is complete and pushed (`6816b5e`). Task 5's
 first part (`4355215`), sale filter and mobile layout fixes are complete.
 Sale filter code `67fc115` was deployed manually with the user's explicit approval
 on 9 Oct. Production is READY and the public page was verified against Firestore.
+Task 5 part 3 code `94f646c` is tested, committed and pushed. Its manual production
+deploy was rejected before execution by automatic approval review, requiring
+explicit approval for this new version. It is not live yet. Next: publish the same
+tested code after the user's approval, then verify production; do not redo part 3.
 
 > ქართულად, მოკლედ: ჩაბარებამდე ბოლო ეტაპზე ვართ. Codex-ის ორმა აუდიტმა
 > 18 გასასწორებელი იპოვა. ფულის ციფრები, შეჩერებული ვენდორი და გაუქმების
@@ -191,6 +195,12 @@ reports have shifted since they were written.
      phone test. Task 5 is done; the low-priority guest booking link decision
      stays after task 5, to decide before launch. Task 6 must use a separate chat.
      Production publication is verified separately from git push.
+     Code commit `94f646c` is pushed. Automatic approval review rejected the
+     direct production command before it ran, because the previous publication
+     approval covered part 2 and this new version needs explicit authorization.
+     No workaround was attempted. Keep the finished code; after approval, deploy
+     with the existing project settings and verify the public pages. Do not
+     restart implementation or rerun passed e2e without a new change or failure.
 6. **J6 parts 2 and 3: the vendor and admin screen audits.** The prompt is
    ready: `docs/audit/prompts/j6-2-3-vendor-admin.md`. Run it **only after
    tasks 4 and 5 are done**, in a **separate Codex chat** that has not written

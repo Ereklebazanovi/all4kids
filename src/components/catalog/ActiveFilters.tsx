@@ -9,7 +9,7 @@ import {
 /* ჩართული ფილტრები ერთ ადგილას.
  *
  * აქ მხოლოდ ის ჩანს, რაც ეკრანზე სხვაგან **არ** ჩანს: ძებნის ტექსტი, ფასი,
- * ბრენდი და მარაგი. ასაკი და სქესი ბადის თავზეა და თავადვე ითიშება,
+ * ბრენდი, ფასდაკლება და მარაგი. ასაკი და სქესი ბადის თავზეა და თავადვე ითიშება,
  * კატეგორია კი ტაბებშია: მათი აქ გამეორება ერთსა და იმავე არჩევანს ორ
  * ადგილას აჩენდა და ორივეს ასუსტებდა.
  *
@@ -33,18 +33,21 @@ export default function ActiveFilters({
   current,
   activeBrands,
   inStock,
+  onSale,
   totalCount,
 }: {
   current: CatalogParams;
   activeBrands: string[];
   inStock: boolean;
+  onSale: boolean;
   /** ყველა ჩართული ფილტრი, ასაკისა და კატეგორიის ჩათვლით.
       „მოხსნა" მათზეც უნდა მოქმედებდეს, თუნდაც ჩიპად აქ არ ჩანდნენ. */
   totalCount: number;
 }) {
   const hasPrice = Boolean(current.min || current.max);
   const shown =
-    (current.q ? 1 : 0) + activeBrands.length + (hasPrice ? 1 : 0) + (inStock ? 1 : 0);
+    (current.q ? 1 : 0) + activeBrands.length + (hasPrice ? 1 : 0) +
+    (inStock ? 1 : 0) + (onSale ? 1 : 0);
 
   if (shown === 0 && totalCount === 0) return null;
 
@@ -79,6 +82,10 @@ export default function ActiveFilters({
 
       {inStock && (
         <Chip href={catalogHref(current, { stock: undefined })}>მარაგშია</Chip>
+      )}
+
+      {onSale && (
+        <Chip href={catalogHref(current, { sale: undefined })}>ფასდაკლებული</Chip>
       )}
 
       {totalCount > 1 && (

@@ -51,6 +51,7 @@ export interface CatalogFilters {
   minPrice?: number;
   maxPrice?: number;
   inStock?: boolean;
+  onSale?: boolean;
   query?: string;
   sort?: ProductSort;
 }
@@ -71,6 +72,8 @@ function buildQuery(filters: CatalogFilters) {
   let q: FirebaseFirestore.Query = adminDb
     .collection(COLLECTIONS.products)
     .where("status", "==", "approved");
+
+  if (filters.onSale) q = q.where("onSale", "==", true);
 
   // --- კატეგორია: ტოლობა და არა `in`, რადგან მშობელი ველად წერია პროდუქტში ---
   if (filters.category) {
@@ -218,6 +221,7 @@ function filterKey(filters: CatalogFilters): string {
     min: filters.minPrice ?? null,
     max: filters.maxPrice ?? null,
     s: filters.inStock ?? false,
+    sale: filters.onSale ?? false,
     q: filters.query?.trim() ?? "",
     sort: filters.sort ?? "new",
   });
@@ -467,6 +471,7 @@ export async function getPriceRange(
     filters.ageGroups?.join("|") ?? "-",
     filters.gender ?? "-",
     filters.inStock ? "1" : "-",
+    filters.onSale ? "1" : "-",
   ].join(":");
 
   return cached(key, FACET_SECONDS, async () => {
@@ -513,6 +518,7 @@ export async function countWithoutQuery(
     filters.minPrice ?? "-",
     filters.maxPrice ?? "-",
     filters.inStock ? "1" : "-",
+    filters.onSale ? "1" : "-",
   ].join(":");
 
   return cached(key, FACET_SECONDS, () =>

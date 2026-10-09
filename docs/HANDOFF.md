@@ -7,12 +7,12 @@ loads it automatically; its Architecture rules matter for every task below),
 then ROADMAP-SEPTEMBER.md section **J**.
 
 Updated 9 Oct in Codex: task 4 is complete and pushed (`6816b5e`). Task 5's
-first part is complete; next is the sale filter, then the mobile layout fixes.
+first part (`4355215`) and sale filter are complete; next is the mobile layout fixes.
 
 > ქართულად, მოკლედ: ჩაბარებამდე ბოლო ეტაპზე ვართ. Codex-ის ორმა აუდიტმა
 > 18 გასასწორებელი იპოვა. ფულის ციფრები, შეჩერებული ვენდორი და გაუქმების
 > გზა უკვე გასწორდა და ცოცხალზეა. შეტყობინებები, თარიღები, შესვლა და ტექსტები
-> გასწორდა. რჩება ფასდაკლების ფილტრი და მობილურის სამი ხარვეზი, მერე
+> გასწორდა, ფასდაკლების ფილტრიც დაემატა. რჩება მობილურის სამი ხარვეზი, მერე
 > ვენდორისა და ადმინის ეკრანების
 > აუდიტი ცალკე ჩატში. ეს ფაილი ამბობს, რა რიგით და რა წესებით.
 
@@ -137,8 +137,23 @@ reports have shifted since they were written.
      Privacy is version 1.4, updated 9 Oct. Tests: build, changed-file eslint,
      orders 283, services 55, listings 87, guest gate 10, auth flow Chrome 61,
      SMS offline 160, all passed. Test fixtures were deleted, email failures 0.
-   - Part 2 is next: finding 7, the catalog sale filter. Do not change live
-     marquee values, provide the exact link and `/admin/copy` instructions.
+    - Part 2 is done: finding 7, `/products?sale=1`, native Firestore `onSale`
+      filter, checkbox, chip and filter-preserving links. Server writes and
+      approval use `product-sale.mjs`; approval re-reads prices in a transaction.
+      Nine indexes were deployed without deleting old ones. All 81 sorted query
+      combinations work by index merging. One-time
+      `backfill-product-sales.mjs apply` wrote only the flag on 290 products
+      (36 discounted, no invalid sale
+      prices); no price, stock, status or timestamp changed. Default script mode
+      is read-only. Cache keys include the flag. Build, eslint, orders 283,
+      services 55, listings 101, guest gate 10, sale filter 144 and SMS offline
+      160 all passed. The sale test covers queries/counts and Chrome at 390/1280,
+      deletes its fixtures and proves settings/copy unchanged. The live marquee
+      is still untouched: the user gets `https://all4kids.ge/products?sale=1`,
+      suggested text „ფასდაკლებული ნივთები“, badge „აქცია“ and admin insertion
+      steps. Recommend appending `&stock=1` for the marquee so it opens items
+      currently in stock. Server log: email failures 0, skipped test mail 74,
+      no runtime errors. Never run marquee-check here: it writes live settings.
    - Part 3 follows: findings 9, 10 and 12, mobile help button, catalog count
      and payment success page. Each part gets its own commit, push and report.
 6. **J6 parts 2 and 3: the vendor and admin screen audits.** The prompt is
@@ -170,11 +185,15 @@ reports have shifted since they were written.
   through bash** with paid channels off and the server in UTC like Vercel:
   `PAYMENT_TEST_MODE=true RESEND_API_KEY=re_bogus_never_delivers SMS_MODE=off VAPID_PRIVATE_KEY= NEXT_PUBLIC_VAPID_PUBLIC_KEY= TZ=UTC npx next start -p 3100`
   then `E2E_BASE_URL=http://127.0.0.1:3100 node --env-file=.env.local e2e-orders.mjs`
-  (267), `e2e-listings.mjs` (87) and `e2e-guest-gate.mjs` (10) the same way.
+   (283), `e2e-services.mjs` (55), `e2e-listings.mjs` (101) and
+   `e2e-guest-gate.mjs` (10) the same way.
   `e2e-auth-flow.mjs` runs against that already-started server and creates its own
   headless Chrome and disposable accounts. It covers the login/register links,
   real registration and login with the return target, guest links and privacy
   copy on 390 and 1280 pixel screens.
+   `e2e-sale-filter.mjs` covers native sale query combinations/counts and catalog
+   navigation at those two sizes. Run fixture-based scripts sequentially: older
+   scripts sweep all [e2e] fixtures and would delete another running test's data.
   Count `email failed` in the server log: it must be 0.
   Stop the server by process afterwards (PowerShell):
   `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*next*start*3100*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`.

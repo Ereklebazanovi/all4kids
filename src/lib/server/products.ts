@@ -6,6 +6,7 @@ import { COLLECTIONS } from "@/lib/firebase/collections";
 import { CATALOG_FACETS_DOC } from "@/lib/firebase/collections";
 import { makeSlug } from "@/lib/slug";
 import { buildSearchTokens } from "@/lib/search-tokens.mjs";
+import { isProductOnSale } from "@/lib/product-sale.mjs";
 import { GENDERS } from "@/lib/taxonomy";
 import type { ProductInput } from "@/lib/listing-input";
 import {
@@ -83,20 +84,21 @@ export async function moderateProduct(
   reason?: string
 ): Promise<void> {
   const ref = adminDb.collection(COLLECTIONS.products).doc(productId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new ModerationError("პროდუქტი ვერ მოიძებნა");
-
-  const product = snap.data() as Product;
   if (action === "reject" && !reason?.trim()) {
     throw new ModerationError("უარის მიზეზი სავალდებულოა");
   }
 
   const now = Date.now();
-  await ref.update(
-    action === "approve"
-      ? { status: "approved", updatedAt: now }
-      : { status: "rejected", rejectionReason: reason!.trim(), updatedAt: now }
-  );
+  // ნიშნული იმავე ფასიდან ივსება, რომელიც დამტკიცების მომენტში ბაზაშია.
+  const product = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new ModerationError("პროდუქტი ვერ მოიძებნა");
+    const current = snap.data() as Product;
+    tx.update(ref, action === "approve"
+      ? { status: "approved", updatedAt: now, onSale: isProductOnSale(current) }
+      : { status: "rejected", rejectionReason: reason!.trim(), updatedAt: now });
+    return current;
+  });
 
   if (action === "approve") {
     await rememberBrand(product.brand, product.parentCategoryId);
@@ -248,6 +250,7 @@ async function productFields(input: ProductInput, category: Category) {
     safetyWarning: input.safetyWarning ?? "",
     parentCategoryId: category.parentId,
     effectivePrice: input.salePrice ?? input.price,
+    onSale: isProductOnSale(input),
     inStock: input.stock > 0,
     /* კატეგორიის სახელიც შედის, რომ „სათამაშო" განყოფილების ნივთებს
        პოულობდეს მაშინაც, როცა ეს სიტყვა თვით სახელში არ წერია. */

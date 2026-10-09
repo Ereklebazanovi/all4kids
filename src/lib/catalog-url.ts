@@ -17,6 +17,8 @@ export interface CatalogParams {
   max?: string;
   /** "1" → მხოლოდ მარაგში არსებული */
   stock?: string;
+  /** "1" → მხოლოდ ფასდაკლებული */
+  sale?: string;
   q?: string;
   sort?: string;
   page?: string;
@@ -45,6 +47,7 @@ export function catalogHref(
   put("min", merged.min);
   put("max", merged.max);
   put("stock", merged.stock);
+  put("sale", merged.sale);
   put("q", merged.q);
   // "ახალი" ნაგულისხმევია, URL-ს ტყუილად არ ვტვირთავთ
   if (merged.sort && merged.sort !== "new") params.set("sort", merged.sort);

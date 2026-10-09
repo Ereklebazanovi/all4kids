@@ -38,6 +38,7 @@ import {
   VENDORS,
 } from "./seed-data.mjs";
 import { buildSearchTokens } from "./src/lib/search-tokens.mjs";
+import { isProductOnSale } from "./src/lib/product-sale.mjs";
 
 const SEED_TAG = "filter-demo";
 /** კატეგორიის სახელი → Cloudinary-ს public ID. `clean` ამას არ ეხება. */
@@ -667,6 +668,7 @@ async function seed() {
           // ფილტრაციის დუბლირებული ველები, იგივე წესით რაც services/products.ts-ში
           parentCategoryId: parent ?? null,
           effectivePrice: salePrice ?? price,
+          onSale: isProductOnSale({ price, salePrice }),
           inStock: stock > 0,
         },
       });

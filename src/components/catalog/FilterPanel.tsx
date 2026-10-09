@@ -11,7 +11,7 @@ import {
 /* დაზუსტების ფილტრები.
  *
  * აქ მხოლოდ ის დარჩა, რაც შედეგს **ავიწროებს** და არჩევანს არ განსაზღვრავს:
- * ფასი, მარაგი და ბრენდი. კატეგორია ნავიგაციაა და გვერდის თავშია
+ * ფასი, ფასდაკლება, მარაგი და ბრენდი. კატეგორია ნავიგაციაა და გვერდის თავშია
  * (`CategoryTabs`), ასაკი და სქესი კი მთავარი ღერძია და ბადის თავზე დგას
  * (`AudienceBar`).
  *
@@ -89,6 +89,7 @@ function HiddenParams({
 export interface FilterPanelProps {
   activeBrands: string[];
   inStock: boolean;
+  onSale: boolean;
   /** ბრენდების სია ცალკე დოკუმენტიდან, პროდუქტების სკანირების გარეშე */
   brandOptions: string[];
   /** რა ფასებია ამ არჩევანში. `null`, თუ დიაპაზონი ვერ დადგინდა. */
@@ -99,6 +100,7 @@ export interface FilterPanelProps {
 export default function FilterPanel({
   activeBrands,
   inStock,
+  onSale,
   brandOptions,
   priceRange,
   current,
@@ -154,6 +156,14 @@ export default function FilterPanel({
             ფასის გამოყენება
           </button>
         </form>
+      </Section>
+
+      <Section title="ფასდაკლება">
+        <CheckRow
+          href={catalogHref(current, { sale: onSale ? undefined : "1" })}
+          label="მხოლოდ ფასდაკლებული"
+          active={onSale}
+        />
       </Section>
 
       {/* --- მარაგი --- */}

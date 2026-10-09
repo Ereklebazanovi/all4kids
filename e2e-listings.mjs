@@ -450,6 +450,7 @@ async function createScenario(ctx) {
   check("მაღაზია ტოკენიდან", product?.vendorId, ctx.vendorId);
   check("მშობელი კატეგორია ჩაიწერა", product?.parentCategoryId, ctx.parentCategoryId);
   check("ფასი ფასდაკლების გარეშე", product?.effectivePrice, 100);
+  check("ფასდაკლების ნიშნული გამორთულია", product?.onSale, false);
   check("მარაგშია", product?.inStock, true);
   check("საძიებო სიტყვები აიწყო", (product?.searchTokens ?? []).length > 0, true);
   check("გარანტია null-ია და არა undefined", product?.warrantyMonths, null);
@@ -545,6 +546,7 @@ async function trustScenario(ctx) {
       ratingAvg: 5,
       ratingCount: 99,
       effectivePrice: 1,
+      onSale: true,
     }),
   });
   check("შენახვა გადის", sneaky.status, 200);
@@ -555,6 +557,22 @@ async function trustScenario(ctx) {
   check("შეფასება ვერ ჩაიწერა", product?.ratingAvg, 0);
   check("რაოდენობა ვერ ჩაიწერა", product?.ratingCount, 0);
   check("ფასი ხელახლა დაითვალა", product?.effectivePrice, 100);
+  check("ჩვეულებრივ ფასს ყალბი ფასდაკლება ვერ მიეწერა", product?.onSale, false);
+}
+
+async function saleModerationScenario(ctx, productId) {
+  console.log("\nფასდაკლებული ძველი პროდუქტის დამტკიცება");
+  const ref = db.collection("products").doc(productId);
+  await ref.update({ salePrice: 75, effectivePrice: 75, onSale: FieldValue.delete() });
+  const approved = await api("/api/admin/products/moderate", {
+    token: ctx.adminToken, method: "POST", body: { productId, action: "approve" },
+  });
+  const product = await readProduct(productId);
+  check("ძველი პროდუქტის დამტკიცება გადის", approved.status, 200);
+  check("დამტკიცებისას ფასდაკლების ნიშნული შეივსო", product?.onSale, true);
+  check("დამტკიცებამ ფასი არ შეცვალა", [product?.price, product?.salePrice, product?.effectivePrice], [100, 75, 75]);
+  check("დამტკიცებამ მარაგი არ შეცვალა", product?.stock, 5);
+  check("ვენდორმა დამტკიცების შეტყობინება მიიღო", (await lastNotification(ctx.vendorId))?.type, "product.approved");
 }
 
 async function updateScenario(ctx, productId) {
@@ -574,6 +592,22 @@ async function updateScenario(ctx, productId) {
   check("სტატუსი approved დარჩა", (await readProduct(productId)).status, "approved");
   check("ადმინს ტყუილად არ შეუწუხეს", await unreadCount(ctx.adminUid), beforePrice);
   check("ახალი ფასი აისახა", (await readProduct(productId)).effectivePrice, 80);
+
+  const discounted = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: productBody(ctx, { price: 100, salePrice: 75, onSale: false }),
+  });
+  check("ფასდაკლების დამატება გადის", discounted.status, 200);
+  check("ფასდაკლება მოდერაციაზე არ აბრუნებს", discounted.data.backToModeration, false);
+  check("ფასდაკლების ნიშნულს სერვერი ადგენს", (await readProduct(productId)).onSale, true);
+  const removedSale = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: productBody(ctx, { price: 80, salePrice: null, onSale: true }),
+  });
+  check("ფასდაკლების მოხსნა გადის", removedSale.status, 200);
+  check("ფასდაკლების მოხსნა ნიშნულსაც ცვლის", (await readProduct(productId)).onSale, false);
 
   /* დამტკიცებული პროდუქტის ბრენდი ფილტრის სიაშიც უნდა მოხვდეს: ადრე ეს
      ვერ ხერხდებოდა, რადგან `settings/*`-ს ბრაუზერი ვერ წერდა. */
@@ -806,6 +840,12 @@ async function rulesScenario(ctx, productId) {
   );
   check("სახელის შეცვლა პირდაპირ დახურულია", renameStatus, 403);
 
+  const saleStatus = await restPatch(ctx.vendorToken, `products/${productId}`, {
+    onSale: { booleanValue: true },
+  });
+  check("ფასდაკლების ნიშნულის გაყალბება პირდაპირ დახურულია", saleStatus, 403);
+  check("აკრძალულმა ჩაწერამ ნიშნული არ შეცვალა", (await readProduct(productId)).onSale, false);
+
   /* მარაგის შეცვლა კი უნდა მუშაობდეს: სიიდან სწრაფი ჩასწორება ერთადერთი
      ჩაწერაა, რომელიც ვენდორის ბრაუზერს შერჩა. */
   const stockStatus = await restPatch(ctx.vendorToken, `products/${productId}`, {
@@ -888,6 +928,7 @@ async function main() {
   await readinessScenario(ctx);
   await validationScenario(ctx);
   await trustScenario(ctx);
+  await saleModerationScenario(ctx, productId);
   await updateScenario(ctx, productId);
   await serviceScenario(ctx);
   await categoryRequestScenario(ctx);

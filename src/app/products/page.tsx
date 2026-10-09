@@ -63,7 +63,7 @@ export async function generateMetadata({
   const params = await searchParams;
   if (!params.category) {
     return {
-      title: "პროდუქტები",
+      title: params.sale === "1" ? "ფასდაკლებული ნივთები" : "პროდუქტები",
       description:
         "საბავშვო პროდუქტები ქართული მაღაზიებისგან. გაფილტრეთ ბავშვის ასაკის, კატეგორიისა და ფასის მიხედვით.",
     };
@@ -74,7 +74,7 @@ export async function generateMetadata({
   if (!active) return { title: "პროდუქტები" };
 
   return {
-    title: active.name,
+    title: params.sale === "1" ? `${active.name}: ფასდაკლებული ნივთები` : active.name,
     description:
       active.description ??
       `${active.name} ქართული მაღაზიებისგან. აირჩიეთ ბავშვის ასაკის მიხედვით და გადაიხადეთ ერთხელ.`,
@@ -101,6 +101,7 @@ export default async function ProductsPage({
   const minPrice = toPrice(params.min);
   const maxPrice = toPrice(params.max);
   const inStock = params.stock === "1";
+  const onSale = params.sale === "1";
 
   const categories = await getProductCategories();
   const activeCategory = categories.find((item) => item.slug === params.category);
@@ -117,6 +118,7 @@ export default async function ProductsPage({
     minPrice,
     maxPrice,
     inStock,
+    onSale,
     query: params.q,
     sort,
   };
@@ -164,6 +166,7 @@ export default async function ProductsPage({
     min: minPrice != null ? String(minPrice) : undefined,
     max: maxPrice != null ? String(maxPrice) : undefined,
     stock: inStock ? "1" : undefined,
+    sale: onSale ? "1" : undefined,
     q: params.q,
     sort,
     page: page > 1 ? String(page) : undefined,
@@ -176,7 +179,8 @@ export default async function ProductsPage({
     (activeGender ? 1 : 0) +
     activeBrands.length +
     (minPrice != null || maxPrice != null ? 1 : 0) +
-    (inStock ? 1 : 0);
+    (inStock ? 1 : 0) +
+    (onSale ? 1 : 0);
 
   /* შტორის ნიშნული მხოლოდ დაზუსტებას ითვლის. ასაკი და სქესი ეკრანზე ისედაც
      ჩანს, ანუ მათი ჩათვლა ღილაკზე რიცხვს ატყუებდა: მომხმარებელი შტორას
@@ -184,7 +188,8 @@ export default async function ProductsPage({
   const refineCount =
     activeBrands.length +
     (minPrice != null || maxPrice != null ? 1 : 0) +
-    (inStock ? 1 : 0);
+    (inStock ? 1 : 0) +
+    (onSale ? 1 : 0);
 
   /** მოთხოვნა დაწერილია, მაგრამ პრეფიქსად გამოსადეგი არაა */
   const queryTooShort =
@@ -230,6 +235,7 @@ export default async function ProductsPage({
     <FilterPanel
       activeBrands={activeBrands}
       inStock={inStock}
+      onSale={onSale}
       brandOptions={brandOptions}
       priceRange={priceRange}
       current={current}
@@ -281,7 +287,9 @@ export default async function ProductsPage({
                   პიქსელზე ჩამოაგდებდა და ისედაც არაფერს ამბობდა, რაც
                   პურის ნამცეცში უკვე არ ეწერა. */}
               <h1 className="font-display text-2xl font-bold text-gray-900 sm:text-3xl">
-                {activeCategory ? activeCategory.name : copy.catalogDefaultTitle}
+                {onSale
+                  ? "ფასდაკლებული ნივთები"
+                  : activeCategory ? activeCategory.name : copy.catalogDefaultTitle}
               </h1>
               {activeCategory?.description && (
                 <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-gray-600">
@@ -357,6 +365,7 @@ export default async function ProductsPage({
               current={current}
               activeBrands={activeBrands}
               inStock={inStock}
+              onSale={onSale}
               totalCount={filterCount + (params.q ? 1 : 0)}
             />
 

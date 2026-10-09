@@ -8,6 +8,8 @@ then ROADMAP-SEPTEMBER.md section **J**.
 
 Updated 9 Oct in Codex: task 4 is complete and pushed (`6816b5e`). Task 5's
 first part (`4355215`) and sale filter are complete; next is the mobile layout fixes.
+Sale filter code `67fc115` was deployed manually with the user's explicit approval
+on 9 Oct. Production is READY and the public page was verified against Firestore.
 
 > ქართულად, მოკლედ: ჩაბარებამდე ბოლო ეტაპზე ვართ. Codex-ის ორმა აუდიტმა
 > 18 გასასწორებელი იპოვა. ფულის ციფრები, შეჩერებული ვენდორი და გაუქმების
@@ -48,8 +50,11 @@ two Codex audit reports, `docs/audit/j6-buyer.md` (findings 1-12) and
   number (`src/content/legal/company.ts`); they know and will bring Mariam's.
 - **Never mention contract clauses or deadlines** in anything meant for Mariam.
 - Finishing a task = build, eslint on changed files, the relevant e2e, update the
-  roadmap status with a dated note, commit with a clear message, **push** (Vercel
-  deploys `main` to production), then report in plain Georgian **here in chat**.
+  roadmap status with a dated note, commit with a clear message, **push**, then
+  report in plain Georgian **here in chat**. Verify publication separately:
+  `Everything up-to-date` proves GitHub is current, not that production updated.
+  The part 2 push did not start an automatic Vercel deployment. The user explicitly
+  approved manual publication of that version; do not ask again for that action.
   The user does not read the roadmap, it remains the project journal. The report
   must have five points: what each problem was and what changed; what the buyer,
   vendor and admin will see, with exact message examples; what was tested and
@@ -149,11 +154,23 @@ reports have shifted since they were written.
       services 55, listings 101, guest gate 10, sale filter 144 and SMS offline
       160 all passed. The sale test covers queries/counts and Chrome at 390/1280,
       deletes its fixtures and proves settings/copy unchanged. The live marquee
-      is still untouched: the user gets `https://all4kids.ge/products?sale=1`,
-      suggested text „ფასდაკლებული ნივთები“, badge „აქცია“ and admin insertion
-      steps. Recommend appending `&stock=1` for the marquee so it opens items
-      currently in stock. Server log: email failures 0, skipped test mail 74,
-      no runtime errors. Never run marquee-check here: it writes live settings.
+      was not changed by the agent. The user inserted „ფასდაკლებული ნივთები“,
+      badge „აქცია“, `/products?sale=1&stock=1` from admin/copy. On 9 Oct the
+      user approved publication; the same application code was deployed to the
+      existing project via
+      `npx --yes vercel@latest deploy --prod --yes --scope erekle-bazanovis-projects`
+      (CLI 63.1.0; installed CLI 44.7.3 was rejected as
+      obsolete, no global installation changed). Deployment
+      `dpl_ETKzXJaM1WKS2N89Dhqv6aU7vxjk` is READY, production build passed,
+      `www.all4kids.ge` is aliased. Public HTML showed 33 discounted in-stock
+      products, page 1 has 24 and page 2 has 9. Each rendered product matched the
+      targeted Firestore query, each price was positive and below its regular
+      price, each stock was positive, all 33 cards showed a crossed-out old price.
+      The live home marquee href was read and confirmed, never written. A fresh
+      read-only flag audit found 290 products, missing/stale flags 0. Only journal
+      files changed after publication, application code remains `67fc115`.
+      Server log: email failures 0, skipped test mail 74, no runtime errors.
+      Never run marquee-check here: it writes live settings.
    - Part 3 follows: findings 9, 10 and 12, mobile help button, catalog count
      and payment success page. Each part gets its own commit, push and report.
 6. **J6 parts 2 and 3: the vendor and admin screen audits.** The prompt is

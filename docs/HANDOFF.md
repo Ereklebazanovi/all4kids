@@ -230,7 +230,14 @@ reports have shifted since they were written.
      gate 10, Chrome layout 193 and SMS offline 160 passed. First browser
      navigation timed out before fixture creation; the complete rerun passed
      on unchanged code. Owned fixtures were removed, copy unchanged, email
-     failures and runtime errors 0. Publication must be verified separately.
+     failures and runtime errors 0. Code `9950aba` is committed and pushed.
+     Production deployment `dpl_CUNhmXSqrmVfkkB5Ro995oT5bebG` is READY at
+     `www.all4kids.ge`; its build and TypeScript passed. A separate read-only
+     Chrome check on production confirmed the 40px mobile header launcher,
+     dialog opening/focus, complete category rings with 4px top/bottom space,
+     and the 48px desktop launcher fixed 16px above the viewport bottom after
+     scrolling. Public /register HTML also confirms placement and sizes.
+     Later edits are journal/audit instructions only, app code is unchanged.
 6. **J6 business-screen audit: signed-in buyer, vendor and admin.** The prompt is
    ready: `docs/audit/prompts/j6-2-3-vendor-admin.md`. Run it **only after
    tasks 4 and 5 are done**, in a **separate Codex chat** that has not written

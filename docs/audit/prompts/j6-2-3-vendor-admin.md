@@ -66,6 +66,13 @@ account screens from the actual route tree; there is no dedicated `/account`
 page today. One buyer must never see the other's private data, including after
 logout, account switching, browser back navigation and direct URL requests.
 Compare guest and signed-in behavior without assuming a guest has a user doc.
+Account-owned lists require the correct uid. `/o/{code}` intentionally follows
+a different contract: anyone holding the random private code can view the
+redacted order and file a request. Forwarded-link access is accepted design,
+not an authorization bug. Verify that this page exposes no address, phone or
+email, that the code is not the order ID, and that `orderLinks` is closed to
+client reads. The known cross-browser guest booking gap remains the separate
+low-priority roadmap decision; do not expand this audit into implementing it.
 
 Vendor (part 2): /vendor, /vendor/products, /vendor/products/new,
 /vendor/products/[id], /vendor/services, /vendor/services/new,

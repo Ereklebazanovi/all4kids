@@ -70,6 +70,10 @@ two Codex audit reports, `docs/audit/j6-buyer.md` (findings 1-12) and
   On 10 Oct the user asked for more compact work and reports. Keep those points
   concise, prioritize what changed and where to inspect it live. Do not repeat
   completed implementation or passed tests without a new reason to do so.
+  Every report must also explain what the user should do next: exact live links,
+  a short sequence of clicks or actions, and the expected visible result. Name
+  the next task and its short plan. A deployment notice and links alone are not
+  enough; the user explicitly repeated this requirement on 10 Oct.
   Task 5 was approved as three separate parts, each ending with its own checks,
   commit, push and five-point report before the next part.
   The live marquee text and link are managed in `/admin/copy` and stored in

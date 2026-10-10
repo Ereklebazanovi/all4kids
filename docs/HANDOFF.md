@@ -217,10 +217,30 @@ reports have shifted since they were written.
      The count placement adds no Firestore reads: native catalog requests use
      limit(24) plus count(), with a 300-second cache. Existing search, brand and
      price-range requests may read up to 400 matching documents, unchanged here.
-6. **J6 parts 2 and 3: the vendor and admin screen audits.** The prompt is
+     **10 Oct follow-up:** the founder rejected scrolling to footer help. Below
+     640px its compact 40px launcher now lives beside search in the sticky
+     header, always visible and clear of forms and prices. Desktop keeps a
+     fixed 48px launcher. Opening help closes the mobile menu; the old anchor
+     is removed. The dialog renders via a portal, below the mobile header.
+     Header backdrop filtering is removed so the desktop launcher stays fixed
+     to the viewport. CategoryTabs adds top padding: the outer 1px chip ring
+     previously started above the horizontal scrollport and was clipped.
+     No catalog queries, live marquee, SMS, payment or finance logic changed.
+     Build, TypeScript, eslint, orders 283, services 55, listings 101, guest
+     gate 10, Chrome layout 193 and SMS offline 160 passed. First browser
+     navigation timed out before fixture creation; the complete rerun passed
+     on unchanged code. Owned fixtures were removed, copy unchanged, email
+     failures and runtime errors 0. Publication must be verified separately.
+6. **J6 business-screen audit: signed-in buyer, vendor and admin.** The prompt is
    ready: `docs/audit/prompts/j6-2-3-vendor-admin.md`. Run it **only after
    tasks 4 and 5 are done**, in a **separate Codex chat** that has not written
-   the code, so it checks fixed code with fresh eyes.
+   the code, so it checks fixed code with fresh eyes. The 10 Oct plan adds a
+   separate signed-in buyer pass, actual customer/vendor/superadmin roles,
+   cross-role money/stock checks, direct API authorization, retries/concurrency
+   and request cost observations. Shared-setting writes require verified
+   isolated Firebase project/emulators; localhost still points at the configured
+   database. Without isolation, inspect but never save those forms, and report
+   the write flows untested. Do not run this audit in the implementation chat.
 
 ## What remains: not code (user or Mariam)
 

@@ -26,9 +26,10 @@ import type { Category } from "@/types";
    უარყოფითი მინდორი და მისივე ტოლი padding: რიგი ეკრანის კიდემდე გადის
    და ბოლო ჩიპი განზრახ ნახევრად ჩანს. სწორედ ეს მოჭრილი ჩიპი ეუბნება
    თითს, რომ იქით კიდევ არის, და სწორედ ამიტომ არ სჭირდება ისარი. */
+// ზედა padding ჩიპის გარეთ დახატულ ჩარჩოს სქროლის რიგში ადგილს უტოვებს.
 const CHIP_ROW =
-  "no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 " +
-  "sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0";
+  "no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 py-1 " +
+  "sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:py-0";
 
 function tabClass(active: boolean, empty: boolean): string {
   return cn(

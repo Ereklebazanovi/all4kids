@@ -1,5 +1,5 @@
 /**
- * J6 მობილურის სამი გასწორება ნამდვილ Chrome-ში.
+ * J6 მობილურის განლაგება და კატეგორიის ჩარჩოები ნამდვილ Chrome-ში.
  * production build და დაცული სერვერი 3100-ზე წინასწარ უნდა მუშაობდეს.
  * node --env-file=.env.local e2e-mobile-layout.mjs
  * მხოლოდ საკუთარ სატესტო სესიას, მომსახურებას და შეკვეთებს ქმნის და შლის.
@@ -78,6 +78,12 @@ async function screenshot(label) {
 async function noOverflow() {
   return evaluate("return document.documentElement.scrollWidth === document.documentElement.clientWidth;");
 }
+async function helpVisible() {
+  return evaluate("const b=document.querySelector('#faq-help'),r=b.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=document.documentElement.clientWidth && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));");
+}
+async function categoryRingsVisible() {
+  return evaluate("const row=[...document.querySelectorAll('main a')].find(a=>a.textContent.includes('ყველა განყოფილება'))?.parentElement;if(!row)return false;const chips=[...row.querySelectorAll('a.ring-1')],r=row.getBoundingClientRect();return chips.length>0 && chips.every(a=>{const c=a.getBoundingClientRect();return getComputedStyle(row).overflowY==='visible'||c.top-1>=r.top && c.bottom+1<=r.bottom;});");
+}
 
 try {
   if (!new URL(BASE).hostname.match(/^(127\.0\.0\.1|localhost)$/)) throw new Error("ტესტი მხოლოდ ადგილობრივ სერვერზე მუშაობს");
@@ -138,14 +144,21 @@ try {
     check("დახმარება რეგისტრაციის ღილაკს არ ფარავს", await evaluate("const b=document.querySelector('main button[type=submit]'),r=b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.right-4,r.y+r.height/2));"));
     check("რეგისტრაცია ეკრანის სიგანეში ეტევა", await noOverflow());
     if (width === 390) await screenshot("register-390");
+    check("დახმარება სქროლის დროსაც ჩანს", await helpVisible());
+    await evaluate("window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'});return true;");
+    check("დახმარება გვერდის ბოლოშიც ხილული და დასაჭერია", await helpVisible());
+    check("დახმარება კომპაქტურია", await evaluate(`const r=document.querySelector('#faq-help').getBoundingClientRect();return r.width===${width < 640 ? 40 : 48} && r.height===r.width;`));
     if (width < 640) {
-      check("დახმარების ღილაკი გვერდის ნაწილია", await evaluate("return getComputedStyle(document.querySelector('#faq-help')).position !== 'fixed';"));
+      check("დახმარება ჰედერშია და ძებნას არ ფარავს", await evaluate("const b=document.querySelector('#faq-help'),r=b.getBoundingClientRect(),h=b.closest('header').getBoundingClientRect(),s=[...document.querySelectorAll('header input[type=search]')].find(s=>s.getBoundingClientRect().width)?.getBoundingClientRect();return r.top>=h.top && r.bottom<=h.bottom && s?.width>180 && s.right<=r.left;"));
       await click('button[aria-label="მენიუ"]');
-      await click('a[href="#faq-help"]');
-      check("მენიუს დახმარება ღილაკთან მიდის და მენიუს ხურავს", await until(() => evaluate("const b=document.querySelector('#faq-help'),r=b.getBoundingClientRect(); return r.top>document.querySelector('body>header,body>div header')?.getBoundingClientRect().bottom && r.bottom<innerHeight && !document.querySelector('button[aria-label=\"მენიუს დახურვა\"]');")));
-    } else check("დიდ ეკრანზე დახმარების ბუშტი ხელმისაწვდომია", await evaluate("return getComputedStyle(document.querySelector('#faq-help')).position === 'fixed';"));
+      await click('#faq-help');
+      check("დახმარების გახსნა მენიუს ხურავს", await until(() => evaluate("return Boolean(document.querySelector('#faq-guide')) && !document.querySelector('button[aria-label=\"მენიუს დახურვა\"]') && document.documentElement.style.overflowY!=='hidden';")));
+      await click('button[aria-label="მეგზურის დახურვა"]');
+    } else check("დიდ ეკრანზე დახმარება ეკრანის ქვედა კუთხეშია", await evaluate("const b=document.querySelector('#faq-help'),r=b.getBoundingClientRect();return getComputedStyle(b).position==='fixed' && Math.abs(innerHeight-r.bottom-16)<1;"));
     await click("#faq-help");
     check("მეგზური იხსნება", await until(() => evaluate("return Boolean(document.querySelector('#faq-guide button')) && document.querySelector('#faq-help').getAttribute('aria-expanded')==='true';")));
+    check("მეგზური ეკრანში ეტევა და მობილურის ჰედერს არ ფარავს", await evaluate(`const r=document.querySelector('#faq-guide').getBoundingClientRect(),h=document.querySelector('#faq-help').closest('header').getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=document.documentElement.clientWidth && (${width}>=640 || r.top>=h.bottom);`));
+    if (width === 390) await screenshot("help-390");
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     check("Escape მეგზურს ხურავს და ფოკუსს აბრუნებს", await until(() => evaluate("return !document.querySelector('#faq-guide') && document.activeElement.id==='faq-help';")));
@@ -157,6 +170,12 @@ try {
       check(`${path}: გვერდი ეკრანის სიგანეში ეტევა`, await noOverflow());
       if (width === 390 && path === "/products") { await evaluate("document.querySelector('select[aria-label=დალაგება]').scrollIntoView({block:'center',behavior:'instant'}); return true;"); await screenshot("catalog-390"); }
     }
+    await goto('/products?category=clothing');
+    check("ქვეკატეგორიების ზედა და ქვედა ჩარჩოები სრულად ჩანს", await categoryRingsVisible());
+    await evaluate("const row=[...document.querySelectorAll('main a')].find(a=>a.textContent.includes('ყველა განყოფილება')).parentElement;row.scrollLeft=row.scrollWidth;return true;");
+    check("გადასაფურცლ რიგშიც ჩარჩოები არ იჭრება", await categoryRingsVisible());
+    check("ქვეკატეგორიები გვერდს განივად არ ზრდის", await noOverflow());
+    if (width === 390) await screenshot("category-390");
     for (const status of ["paid", "pending", "failed"]) {
       await goto(`/checkout/success/${orders[status].id}`);
       const title = { paid: "შეკვეთა მიღებულია", pending: "გადახდა მოწმდება", failed: "გადახდა ვერ შესრულდა" }[status];

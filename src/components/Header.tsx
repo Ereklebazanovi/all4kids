@@ -11,7 +11,6 @@ import {
   type LucideIcon,
   LogOut,
   Menu,
-  MessageCircleQuestion,
   Newspaper,
   Package,
   PackageCheck,
@@ -32,6 +31,8 @@ import Logo from "@/components/Logo";
 import InstallLink from "@/components/pwa/InstallLink";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Surface";
+import FaqWidget from "@/components/FaqWidget";
+import type { FaqSettings } from "@/types";
 
 /** ძებნის ჩარჩო ჩატვირთვამდე. იმავე სიმაღლისა, რომ ჰედერი არ ხტუნავდეს. */
 function SearchBarSkeleton({ className }: { className?: string }) {
@@ -109,7 +110,7 @@ function MenuRow({
   );
 }
 
-export default function Header() {
+export default function Header({ faq }: { faq: FaqSettings }) {
   /* `isSignedIn` და არა `firebaseUser`: სტუმარს ნამდვილი uid აქვს, მაგრამ
      ინტერფეისისთვის შესულად არ ითვლება. მას სახელი არ აქვს და „გასვლა"
      უაზრო იქნებოდა, ამიტომ ჰედერში „შესვლა" ხედავს, შეკვეთებს კი კითხულობს. */
@@ -266,7 +267,9 @@ export default function Header() {
       {/* ფონი თეთრია და არა `--page`: ვიტრინა თეთრია, ანუ ნაცრისფერი ჰედერი
           მის ზემოთ ერთსაფეხურიან ნაკერს ქმნიდა. სხვა გვერდებზე გვერდის ფონი
           ნაცრისფერია, ანუ თეთრი ჰედერი იქ ისედაც სწორად, ამაღლებულად ჩანს. */}
-      <div className="relative z-40 border-b border-gray-200 bg-white/95 backdrop-blur">
+      {/* გაუმჭვირვალე ფონი fixed დახმარების ღილაკს ეკრანზე ტოვებს:
+          backdrop-filter მას ჰედერის ჩარჩოში მოაქცევდა. */}
+      <div className="relative z-40 border-b border-gray-200 bg-white">
         <Container>
           <div className="flex h-16 items-center gap-3 md:gap-5">
             <Logo className="shrink-0" />
@@ -402,10 +405,13 @@ export default function Header() {
             </div>
           </div>
 
-          <div className="pb-3 md:hidden">
-            <Suspense fallback={<SearchBarSkeleton />}>
-              <SearchBar />
-            </Suspense>
+          <div className="flex items-center gap-2 pb-3 md:contents">
+            <div className="min-w-0 flex-1 md:hidden">
+              <Suspense fallback={<SearchBarSkeleton />}>
+                <SearchBar />
+              </Suspense>
+            </div>
+            <FaqWidget faq={faq} onOpen={closeMenu} />
           </div>
         </Container>
       </div>
@@ -505,16 +511,6 @@ export default function Header() {
               <MenuRow href="/blog" icon={Newspaper} tone="secondary">
                 ბლოგი
               </MenuRow>
-
-              {!["/admin", "/vendor"].some(path => pathname === path || pathname.startsWith(path + "/")) && (
-                <a href="#faq-help" onClick={closeMenu} className={MENU_ROW}>
-                  <MenuChip icon={MessageCircleQuestion} tone="primary" />
-                  <span className="min-w-0 flex-1 text-sm font-medium text-gray-800">
-                    დახმარება
-                  </span>
-                  <ChevronRight size={15} className="shrink-0 text-gray-300" />
-                </a>
-              )}
 
               <MenuRow
                 href={panel ? panel.href : "/become-partner"}

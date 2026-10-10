@@ -5,7 +5,6 @@ import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
-import FaqWidget from "@/components/FaqWidget";
 import ScrollToTop from "@/components/ScrollToTop";
 import NumberWheelGuard from "@/components/NumberWheelGuard";
 import CookieNotice from "@/components/CookieNotice";
@@ -129,9 +128,8 @@ export default async function RootLayout({
             რადგან ასეთი ველი სერვერულ კომპონენტებშიც არის. */}
         <NumberWheelGuard />
         <AuthProvider>
-          <Header />
+          <Header faq={faq} />
           <main className="min-w-0 flex-1">{children}</main>
-          <FaqWidget faq={faq} />
           <Footer />
           {/* სამივე ინტერფეისს არაფერს უმატებს, სანამ საჭირო არ გახდება:
               worker რეგისტრაციაა ხატვის გარეშე, ინსტალაციის ბანერი მხოლოდ

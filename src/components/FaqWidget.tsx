@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -11,7 +12,6 @@ import {
   X,
 } from "lucide-react";
 import type { FaqItem, FaqSettings } from "@/types";
-import { Container } from "@/components/ui/Surface";
 
 const MESSENGER_URL = process.env.NEXT_PUBLIC_MESSENGER_URL?.trim() ?? "";
 const HIDDEN_PATHS = ["/admin", "/vendor"];
@@ -67,7 +67,10 @@ const FAQ_ACTIONS: Partial<Record<string, FaqAction>> = {
   },
 };
 
-export default function FaqWidget({ faq }: { faq: FaqSettings }) {
+export default function FaqWidget({ faq, onOpen }: {
+  faq: FaqSettings;
+  onOpen: () => void;
+}) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [topicId, setTopicId] = useState<string | null>(null);
@@ -145,13 +148,13 @@ export default function FaqWidget({ faq }: { faq: FaqSettings }) {
 
   return (
     <>
-      {open && (
+      {open && createPortal(
         <section
           id="faq-guide"
           role="dialog"
           aria-modal="false"
           aria-labelledby="faq-guide-title"
-          className="rise-in fixed right-4 bottom-20 z-40 flex max-h-[min(560px,calc(100dvh-6rem))] w-[calc(100vw-2rem)] max-w-[360px] flex-col overflow-hidden rounded-3xl border border-leaf-200 bg-white shadow-xl sm:max-w-[400px]"
+          className="rise-in fixed right-4 top-40 bottom-4 z-40 flex max-h-[calc(100dvh-11rem)] w-[calc(100vw-2rem)] max-w-[360px] flex-col overflow-hidden rounded-3xl border border-leaf-200 bg-white shadow-xl sm:top-auto sm:bottom-20 sm:max-h-[min(560px,calc(100dvh-6rem))] sm:max-w-[400px]"
         >
           <header className="flex items-start gap-3 border-b border-leaf-200 bg-leaf-100 px-4 py-3.5">
             <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-primary-600 shadow-xs">
@@ -304,31 +307,33 @@ export default function FaqWidget({ faq }: { faq: FaqSettings }) {
               </p>
             </footer>
           )}
-        </section>
+        </section>,
+        document.body
       )}
 
-      {/* მობილურზე დახმარება გვერდის ნაწილია, რომ ფორმებსა და ფასებს
-          არ გადაეფაროს. მენიუს ბმული მშობელს პირდაპირ ამ ღილაკთან მოიყვანს. */}
-      <Container className="mt-8 text-center sm:contents">
+      {/* მობილურზე ღილაკი sticky ჰედერში დგას: მუდმივად ჩანს და გვერდის
+          ფორმებსა და ფასებს ადგილს არ ართმევს. */}
         <button
           id="faq-help"
           ref={launcherRef}
           type="button"
-          onClick={() => setOpen((current) => !current)}
+          onClick={() => {
+            if (!open) onOpen();
+            setOpen((current) => !current);
+          }}
           aria-expanded={open}
           aria-controls="faq-guide"
           aria-haspopup="dialog"
           aria-label={open ? "all4kids-ის მეგზურის დახურვა" : "all4kids-ის მეგზურის გახსნა"}
-          className="inline-flex scroll-mt-64 items-center gap-2 rounded-full bg-primary-600 px-5 py-3 text-white transition-colors hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 sm:fixed sm:right-4 sm:bottom-4 sm:z-40 sm:p-3.5 sm:shadow-lg"
+          title="დახმარება"
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-600 text-white transition-colors hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 sm:fixed sm:right-4 sm:bottom-4 sm:z-40 sm:size-12 sm:shadow-lg"
         >
           {open ? (
-            <X size={24} aria-hidden="true" />
+            <X size={20} aria-hidden="true" />
           ) : (
-            <MessageCircleQuestion size={24} aria-hidden="true" />
+            <MessageCircleQuestion size={20} aria-hidden="true" />
           )}
-          <span className="text-sm font-medium sm:hidden">დახმარება</span>
         </button>
-      </Container>
     </>
   );
 }

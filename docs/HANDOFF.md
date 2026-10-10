@@ -238,6 +238,27 @@ reports have shifted since they were written.
      and the 48px desktop launcher fixed 16px above the viewport bottom after
      scrolling. Public /register HTML also confirms placement and sizes.
      Later edits are journal/audit instructions only, app code is unchanged.
+     **10 Oct FAQ follow-up:** the user asked for a smaller popup and no
+     background scrolling. Mobile top/bottom anchoring stretched the popup;
+     it now follows content height, capped at 420px and available viewport
+     height, with 320px mobile and 360px desktop width. Header/close stay visible
+     and long answers scroll inside with overscroll containment. A shared
+     `page-scroll-lock` on html preserves body clip, sticky header, page position
+     and scrollbar width; overlapping menu/help locks do not release each other.
+     Closing or navigating restores scrolling, focus does not jump the page.
+     Chrome also found transient 360px header overflow while Auth loaded:
+     the account skeleton now follows the same 640px visibility as its actions.
+     Build, TypeScript, changed-file eslint and Chrome layout 239/239 passed,
+     at 360/390/414/640/1280px plus 390x500 with real touch events. Covers inner
+     wheel/touch scrolling, background and edge containment, menu overlap,
+     Escape/X, navigation, existing catalog/payment layouts. 390px popup viewed.
+     Synthesized touch gestures did nothing in Windows Chrome; the test now
+     dispatches actual touch events. Initial Auth cleanup timeout was recovered
+     by deleting only the exact owned guest and profile; cleanup now retries and
+     logs short errors. Final run removed owned fixtures, guest and profile,
+     copy unchanged, server/browser errors 0. No new Firestore requests, bank,
+     SMS, finance or live settings changes. Physical phone/Safari untested.
+     Production publication must still be confirmed separately from push.
 6. **J6 business-screen audit: signed-in buyer, vendor and admin.** The prompt is
    ready: `docs/audit/prompts/j6-2-3-vendor-admin.md`. Run it **only after
    tasks 4 and 5 are done**, in a **separate Codex chat** that has not written

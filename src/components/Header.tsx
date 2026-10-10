@@ -33,6 +33,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Surface";
 import FaqWidget from "@/components/FaqWidget";
 import type { FaqSettings } from "@/types";
+import { lockPageScroll } from "@/lib/page-scroll-lock";
 
 /** ძებნის ჩარჩო ჩატვირთვამდე. იმავე სიმაღლისა, რომ ჰედერი არ ხტუნავდეს. */
 function SearchBarSkeleton({ className }: { className?: string }) {
@@ -145,9 +146,7 @@ export default function Header({ faq }: { faq: FaqSettings }) {
   useEffect(() => {
     if (!menuOpen) return;
 
-    const root = document.documentElement;
-    const previous = root.style.overflowY;
-    root.style.overflowY = "hidden";
+    const unlockScroll = lockPageScroll();
 
     /* Escape მენიუს ხურავს. კლავიატურა ტელეფონზე არ არის, მაგრამ ეს
        ბმულების პანელია და ის კლავიატურითაც უნდა იხურებოდეს. */
@@ -157,7 +156,7 @@ export default function Header({ faq }: { faq: FaqSettings }) {
     window.addEventListener("keydown", onKey);
 
     return () => {
-      root.style.overflowY = previous;
+      unlockScroll();
       window.removeEventListener("keydown", onKey);
     };
   }, [menuOpen, closeMenu]);
@@ -330,7 +329,7 @@ export default function Header({ faq }: { faq: FaqSettings }) {
               <NotificationBell />
 
               {loading ? (
-                <div className="h-9 w-20 animate-pulse rounded-md bg-gray-200/70" />
+                <div className="hidden h-9 w-20 animate-pulse rounded-md bg-gray-200/70 sm:block" />
               ) : isSignedIn && firebaseUser ? (
                 <div className="hidden items-center gap-1 sm:flex">
                   {/* სახელი `lg`-იდან და არა `sm`-იდან.
@@ -411,7 +410,7 @@ export default function Header({ faq }: { faq: FaqSettings }) {
                 <SearchBar />
               </Suspense>
             </div>
-            <FaqWidget faq={faq} onOpen={closeMenu} />
+            <FaqWidget key={pathname} faq={faq} onOpen={closeMenu} />
           </div>
         </Container>
       </div>

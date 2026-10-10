@@ -64,25 +64,44 @@ async function goto(path, selector = "main h1") {
   await evaluate("document.querySelector('button[aria-label=\"დახურვა\"]')?.click(); return true;");
   await wait(100);
 }
-async function click(selector) {
-  await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'}); return true;`);
+async function click(selector, scroll = true) {
+  if (scroll) await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'}); return true;`);
   await wait(100);
   const p = await evaluate(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};`);
   await send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...p });
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...p });
 }
 async function screenshot(label) {
+  await evaluate("await Promise.all(document.querySelector('#faq-guide')?.getAnimations().map(a=>a.finished.catch(()=>{}))??[]);return true;");
   const shot = await send("Page.captureScreenshot", { format: "png" });
   await writeFile(`.tmp-j6-mobile-${label}.png`, Buffer.from(shot.data, "base64"));
 }
 async function noOverflow() {
-  return evaluate("return document.documentElement.scrollWidth === document.documentElement.clientWidth;");
+  const m=await evaluate("const root=document.documentElement;return {width:root.clientWidth,scroll:root.scrollWidth,inner:innerWidth,rootStyle:root.style.cssText,bodyOverflow:getComputedStyle(document.body).overflowX,body:document.body.getBoundingClientRect().width,main:document.querySelector('main').getBoundingClientRect().width,outside:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>root.clientWidth+1).slice(0,8).map(e=>({tag:e.tagName,class:e.getAttribute('class'),right:e.getBoundingClientRect().right}))};");
+  if(m.width!==m.scroll)console.log('  width metrics',JSON.stringify(m));
+  return m.width===m.scroll;
 }
 async function helpVisible() {
   return evaluate("const b=document.querySelector('#faq-help'),r=b.getBoundingClientRect(); return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=document.documentElement.clientWidth && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));");
 }
 async function categoryRingsVisible() {
   return evaluate("const row=[...document.querySelectorAll('main a')].find(a=>a.textContent.includes('ყველა განყოფილება'))?.parentElement;if(!row)return false;const chips=[...row.querySelectorAll('a.ring-1')],r=row.getBoundingClientRect();return chips.length>0 && chips.every(a=>{const c=a.getBoundingClientRect();return getComputedStyle(row).overflowY==='visible'||c.top-1>=r.top && c.bottom+1<=r.bottom;});");
+}
+async function wheel(x, y, deltaY) {
+  await send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY });
+  await wait(350);
+}
+async function swipe(point) {
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  for (let step = 1; step <= 8; step++) {
+    await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x, y: point.y - step * 15 }] });
+    await wait(40);
+  }
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await wait(350);
+}
+async function longFaqBody() {
+  return evaluate("const b=document.querySelector('#faq-guide [aria-live=polite]'),p=document.createElement('p');p.textContent='[e2e] გრძელი პასუხის სქროლის შემოწმება. '.repeat(160);b.append(p);b.scrollTop=0;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};");
 }
 
 try {
@@ -136,7 +155,9 @@ try {
     await sub.set({ id: vendor.id, orderId: ref.id, vendorId: vendor.id, customerUid: guestUid, customerName: data.customerName, customerPhone: data.customerPhone, city: data.city, deliveryAddress: data.deliveryAddress, paymentStatus: status, status: "new", items: [{ productId: `e2e-mobile-${stamp}`, name: "[e2e] მობილურის ნივთი", image: "", price: 123.45, quantity: 1 }], itemsTotal: 123.45, deliveryFee: 0, deliveryDays: "1-2", commissionPercent: 0, commissionAmount: 0, vendorEarnings: 123.45, paidOutAt: null, createdAt: stamp, updatedAt: stamp });
   }
 
-  for (const width of [360, 390, 414, 640, 1280]) {
+  const widths=process.env.E2E_WIDTHS?.split(',').map(Number)??[360,390,414,640,1280];
+  if(widths.some(width=>![360,390,414,640,1280].includes(width)))throw new Error('Unknown test width');
+  for (const width of widths) {
     console.log(`\nგანლაგება ${width}px`);
     await send("Emulation.setDeviceMetricsOverride", { width, height: width < 640 ? 700 : 900, deviceScaleFactor: 1, mobile: false });
     await goto("/register", 'main button[type="submit"]');
@@ -152,16 +173,48 @@ try {
       check("დახმარება ჰედერშია და ძებნას არ ფარავს", await evaluate("const b=document.querySelector('#faq-help'),r=b.getBoundingClientRect(),h=b.closest('header').getBoundingClientRect(),s=[...document.querySelectorAll('header input[type=search]')].find(s=>s.getBoundingClientRect().width)?.getBoundingClientRect();return r.top>=h.top && r.bottom<=h.bottom && s?.width>180 && s.right<=r.left;"));
       await click('button[aria-label="მენიუ"]');
       await click('#faq-help');
-      check("დახმარების გახსნა მენიუს ხურავს", await until(() => evaluate("return Boolean(document.querySelector('#faq-guide')) && !document.querySelector('button[aria-label=\"მენიუს დახურვა\"]') && document.documentElement.style.overflowY!=='hidden';")));
+      check("დახმარების გახსნა მენიუს ხურავს და ფონს აჩერებს", await until(() => evaluate("return Boolean(document.querySelector('#faq-guide')) && !document.querySelector('button[aria-label=\"მენიუს დახურვა\"]') && document.documentElement.style.overflowY==='hidden';")));
       await click('button[aria-label="მეგზურის დახურვა"]');
     } else check("დიდ ეკრანზე დახმარება ეკრანის ქვედა კუთხეშია", await evaluate("const b=document.querySelector('#faq-help'),r=b.getBoundingClientRect();return getComputedStyle(b).position==='fixed' && Math.abs(innerHeight-r.bottom-16)<1;"));
-    await click("#faq-help");
+    await evaluate("window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)/2,behavior:'instant'});return true;");
+    const beforeHelp = await evaluate("return {y:scrollY,width:document.querySelector('main').getBoundingClientRect().width,overflow:document.documentElement.style.overflowY,gutter:document.documentElement.style.scrollbarGutter};");
+    await click("#faq-help", false);
     check("მეგზური იხსნება", await until(() => evaluate("return Boolean(document.querySelector('#faq-guide button')) && document.querySelector('#faq-help').getAttribute('aria-expanded')==='true';")));
+    await evaluate("await Promise.all(document.querySelector('#faq-guide').getAnimations().map(a=>a.finished.catch(()=>{})));return true;");
     check("მეგზური ეკრანში ეტევა და მობილურის ჰედერს არ ფარავს", await evaluate(`const r=document.querySelector('#faq-guide').getBoundingClientRect(),h=document.querySelector('#faq-help').closest('header').getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=document.documentElement.clientWidth && (${width}>=640 || r.top>=h.bottom);`));
+    check("მეგზურის ფანჯარა კომპაქტურია", await evaluate(`const r=document.querySelector('#faq-guide').getBoundingClientRect();return r.height<=420.5 && r.width<=${width < 640 ? 320.5 : 360.5};`));
+    check("გახსნისას გვერდის მდებარეობა და სიგანე არ იცვლება", await evaluate(`return Math.abs(scrollY-${beforeHelp.y})<1 && Math.abs(document.querySelector('main').getBoundingClientRect().width-${beforeHelp.width})<1 && getComputedStyle(document.body).overflowX==='clip';`));
     if (width === 390) await screenshot("help-390");
+    const bodyPoint = await longFaqBody();
+    await wheel(bodyPoint.x, bodyPoint.y, 400);
+    check("გრძელი პასუხი შიგნით სქროლავს, ფონი უძრავია", await evaluate(`return document.querySelector('#faq-guide [aria-live=polite]').scrollTop>0 && Math.abs(scrollY-${beforeHelp.y})<1;`));
+    await evaluate("const b=document.querySelector('#faq-guide [aria-live=polite]');b.scrollTop=b.scrollHeight;return true;");
+    await wheel(bodyPoint.x, bodyPoint.y, 400);
+    check("პასუხის ბოლოში სქროლი ფონზე არ გადადის", await evaluate(`return Math.abs(scrollY-${beforeHelp.y})<1;`));
+    await evaluate("document.querySelector('#faq-guide [aria-live=polite]').scrollTop=0;return true;");
+    await wheel(bodyPoint.x, bodyPoint.y, -400);
+    await wheel(8, width < 640 ? 650 : 850, 250);
+    check("პასუხის დასაწყისში და ფანჯრის გარეთ ფონი არ სქროლავს", await evaluate(`return Math.abs(scrollY-${beforeHelp.y})<1;`));
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     check("Escape მეგზურს ხურავს და ფოკუსს აბრუნებს", await until(() => evaluate("return !document.querySelector('#faq-guide') && document.activeElement.id==='faq-help';")));
+    check("დახურვისას სქროლის პარამეტრები და ადგილი აღდგება", await until(() => evaluate(`return document.documentElement.style.overflowY===${JSON.stringify(beforeHelp.overflow)} && document.documentElement.style.scrollbarGutter===${JSON.stringify(beforeHelp.gutter)} && Math.abs(scrollY-${beforeHelp.y})<1;`)));
+    await wheel(8, width < 640 ? 650 : 850, 250);
+    check("დახურვის შემდეგ გვერდი კვლავ სქროლავს", await evaluate(`return scrollY>${beforeHelp.y}+1;`));
+
+    if (width < 640) {
+      await click('#faq-help', false);
+      await click('button[aria-label="მენიუ"]', false);
+      await click('button[aria-label="მეგზურის დახურვა"]', false);
+      check("დახმარების დახურვა ღია მენიუს ჩაკეტვას არ აუქმებს", await until(() => evaluate("return !document.querySelector('#faq-guide') && Boolean(document.querySelector('button[aria-label=\"მენიუს დახურვა\"]')) && document.documentElement.style.overflowY==='hidden';")));
+      await click('button[aria-label="მენიუს დახურვა"]', false);
+      check("ბოლო ფანჯრის დახურვა ფონის სქროლს აღადგენს", await until(() => evaluate("return document.documentElement.style.overflowY!=='hidden';")));
+    }
+    if (width === 390) {
+      await click('#faq-help', false);
+      await click('header a[href="/"]', false);
+      check("გვერდის შეცვლა მეგზურს ხურავს და სქროლს ათავისუფლებს", await until(() => evaluate("return location.pathname==='/' && !document.querySelector('#faq-guide') && document.documentElement.style.overflowY!=='hidden';")));
+    }
 
     for (const path of ["/products", "/products?sale=1&stock=1", "/products?q=არარსებულისაძიებოსიტყვა"]) {
       await goto(path);
@@ -194,14 +247,38 @@ try {
     check("პირად გვერდზე თანხა დახმარებით არ იფარება", await evaluate("const amount=[...document.querySelectorAll('main span,main p')].find(s=>s.textContent.trim().match(/^123[.,]45/)); if(!amount)return false; amount.scrollIntoView({block:'end',behavior:'instant'}); const r=amount.getBoundingClientRect(); return amount.contains(document.elementFromPoint(r.right-2,r.y+r.height/2));"));
     check("პირადი გვერდი სიგანეში ეტევა", await noOverflow());
   }
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 500, deviceScaleFactor: 1, mobile: true });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await goto('/register', 'main button[type="submit"]');
+  await evaluate("window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)/2,behavior:'instant'});return true;");
+  const touchY = await evaluate("return scrollY;");
+  await click('#faq-help', false);
+  await evaluate("await Promise.all(document.querySelector('#faq-guide').getAnimations().map(a=>a.finished.catch(()=>{})));return true;");
+  check("დაბალ მობილურის ეკრანზეც ფანჯარა და დახურვა ეტევა", await evaluate("const r=document.querySelector('#faq-guide').getBoundingClientRect(),c=document.querySelector('button[aria-label=\"მეგზურის დახურვა\"]').getBoundingClientRect();return r.top>=152 && r.bottom<=innerHeight && c.bottom<=innerHeight && c.height>0;"));
+  const touchPoint = await longFaqBody();
+  await swipe(touchPoint);
+  check("თითის ჟესტი პასუხს ასქროლებს და ფონს არ ამოძრავებს", await evaluate(`return document.querySelector('#faq-guide [aria-live=polite]').scrollTop>0 && Math.abs(scrollY-${touchY})<1;`));
+  await evaluate("const b=document.querySelector('#faq-guide [aria-live=polite]');b.scrollTop=b.scrollHeight;return true;");
+  await swipe(touchPoint);
+  check("თითის ჟესტიც პასუხის ბოლოში ჩერდება", await evaluate(`return Math.abs(scrollY-${touchY})<1;`));
+  await click('button[aria-label="მეგზურის დახურვა"]', false);
+  check("მობილურზე X დახურვა სქროლს აღადგენს", await until(() => evaluate("return !document.querySelector('#faq-guide') && document.documentElement.style.overflowY!=='hidden';")));
   check("ბრაუზერში შესრულების შეცდომები არ არის", errors.length === 0);
 } catch (error) { failed++; console.error(error.stack ?? error.message); }
 finally {
   ws?.close(); for (const p of pending.values()) clearTimeout(p.timer);
   if (chrome?.pid) await new Promise(done => { const kill=spawn("taskkill",["/PID",String(chrome.pid),"/T","/F"],{stdio:"ignore",windowsHide:true}); kill.on("close",done);kill.on("error",done); });
-  if (owned.length) { const batch=db.batch(); for (const ref of owned) batch.delete(ref); await batch.commit(); check("საკუთარი სატესტო ჩანაწერები წაიშალა", (await db.getAll(...owned)).every(s=>!s.exists)); }
-  if (guestUid) { await auth.deleteUser(guestUid); check("საკუთარი სტუმრის სესია წაიშალა", await auth.getUser(guestUid).then(()=>false,error=>error.code==='auth/user-not-found')); }
-  check("ცოცხალი ლენტის ჩანაწერი უცვლელია", JSON.stringify((await db.collection("settings").doc("copy").get()).data())===copyBefore);
   if (profile && dirname(resolve(profile))===resolve(tmpdir()) && basename(profile).startsWith("all4kids-mobile-")) await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  if (owned.length) { const batch=db.batch(); for (const ref of owned) batch.delete(ref); await batch.commit(); check("საკუთარი სატესტო ჩანაწერები წაიშალა", (await db.getAll(...owned)).every(s=>!s.exists)); }
+  if (guestUid) {
+    try {
+      for (let attempt=0; attempt<2; attempt++) {
+        try { await auth.deleteUser(guestUid); break; }
+        catch (error) { if(error.code==='auth/user-not-found')break; if(attempt===1)throw error; await wait(500); }
+      }
+      check("საკუთარი სტუმრის სესია წაიშალა", await auth.getUser(guestUid).then(()=>false,error=>error.code==='auth/user-not-found'));
+    } catch (error) { failed++; console.error('guest cleanup failed', guestUid, error.code, error.message); }
+  }
+  check("ცოცხალი ლენტის ჩანაწერი უცვლელია", JSON.stringify((await db.collection("settings").doc("copy").get()).data())===copyBefore);
   console.log(`\n${passed} გაიარა, ${failed} ჩავარდა`); process.exitCode=failed?1:0;
 }

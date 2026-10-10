@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import type { FaqItem, FaqSettings } from "@/types";
+import { lockPageScroll } from "@/lib/page-scroll-lock";
 
 const MESSENGER_URL = process.env.NEXT_PUBLIC_MESSENGER_URL?.trim() ?? "";
 const HIDDEN_PATHS = ["/admin", "/vendor"];
@@ -90,16 +91,20 @@ export default function FaqWidget({ faq, onOpen }: {
 
   useEffect(() => {
     if (!open) return;
-    closeRef.current?.focus();
+    const unlockScroll = lockPageScroll();
+    closeRef.current?.focus({ preventScroll: true });
 
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       setOpen(false);
-      launcherRef.current?.focus();
+      launcherRef.current?.focus({ preventScroll: true });
     }
 
     window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
+    return () => {
+      unlockScroll();
+      window.removeEventListener("keydown", closeOnEscape);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -117,7 +122,7 @@ export default function FaqWidget({ faq, onOpen }: {
 
   function closeWidget() {
     setOpen(false);
-    launcherRef.current?.focus();
+    launcherRef.current?.focus({ preventScroll: true });
   }
 
   function resetConversation() {
@@ -154,9 +159,9 @@ export default function FaqWidget({ faq, onOpen }: {
           role="dialog"
           aria-modal="false"
           aria-labelledby="faq-guide-title"
-          className="rise-in fixed right-4 top-40 bottom-4 z-40 flex max-h-[calc(100dvh-11rem)] w-[calc(100vw-2rem)] max-w-[360px] flex-col overflow-hidden rounded-3xl border border-leaf-200 bg-white shadow-xl sm:top-auto sm:bottom-20 sm:max-h-[min(560px,calc(100dvh-6rem))] sm:max-w-[400px]"
+          className="rise-in fixed right-4 top-40 z-40 flex max-h-[min(420px,calc(100dvh-11rem))] w-[calc(100vw-2rem)] max-w-[320px] flex-col overflow-hidden rounded-3xl border border-leaf-200 bg-white shadow-xl sm:top-auto sm:bottom-20 sm:max-h-[min(420px,calc(100dvh-6rem))] sm:max-w-[360px]"
         >
-          <header className="flex items-start gap-3 border-b border-leaf-200 bg-leaf-100 px-4 py-3.5">
+          <header className="flex shrink-0 items-start gap-3 border-b border-leaf-200 bg-leaf-100 px-4 py-3.5">
             <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-primary-600 shadow-xs">
               <Sparkles size={18} aria-hidden="true" />
             </span>
@@ -184,7 +189,7 @@ export default function FaqWidget({ faq, onOpen }: {
 
           <div
             ref={scrollRef}
-            className="no-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-leaf-50 p-4"
+            className="no-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-leaf-50 p-4"
             aria-live="polite"
           >
             <div className="max-w-[88%] self-start rounded-2xl border border-leaf-100 bg-white p-3 text-xs leading-relaxed text-gray-800 shadow-xs">
@@ -292,7 +297,7 @@ export default function FaqWidget({ faq, onOpen }: {
           </div>
 
           {hasMessenger && (
-            <footer className="border-t border-leaf-200 bg-white px-4 py-3">
+            <footer className="shrink-0 border-t border-leaf-200 bg-white px-4 py-3">
               <p className="text-xs font-semibold text-gray-800">გჭირდებათ ოპერატორი?</p>
               <p className="mt-1 text-xs leading-relaxed text-gray-500">
                 თუ პასუხი ვერ იპოვეთ, მოგვწერეთ{" "}

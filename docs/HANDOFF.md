@@ -11,9 +11,10 @@ first part (`4355215`), sale filter and mobile layout fixes are complete.
 Sale filter code `67fc115` was deployed manually with the user's explicit approval
 on 9 Oct. Production is READY and the public page was verified against Firestore.
 Task 5 part 3 code `94f646c` is tested, committed and pushed. Its manual production
-deploy was rejected before execution by automatic approval review, requiring
-explicit approval for this new version. It is not live yet. Next: publish the same
-tested code after the user's approval, then verify production; do not redo part 3.
+deploy is complete on 10 Oct after the user's explicit authorization. Deployment
+`dpl_7ijuir7PZDn1XGjAR7GCud74nrbP` is READY and aliased to `www.all4kids.ge`.
+Production build and TypeScript passed. Public register and catalog HTML confirmed
+the new help placement and full counts; do not redo implementation or deployment.
 
 > ქართულად, მოკლედ: ჩაბარებამდე ბოლო ეტაპზე ვართ. Codex-ის ორმა აუდიტმა
 > 18 გასასწორებელი იპოვა. ფულის ციფრები, შეჩერებული ვენდორი და გაუქმების
@@ -39,10 +40,13 @@ two Codex audit reports, `docs/audit/j6-buyer.md` (findings 1-12) and
 - **Reply in Georgian**, plainly, as to a smart non-specialist. They often ask
   "ამიხსენი": explain what happened and what to do next, without jargon.
 - **Never use the em dash** anywhere: code, comments, UI copy, commits, replies.
-- **One task at a time.** For each task: verify the findings in the code, write
-  a short plan in Georgian, **wait for the user's agreement**, then do exactly
-  that task. Everything else stays in the roadmap. Several tasks in one chat are
-  fine, one after another.
+- **One task at a time.** Verify the findings in the code, announce a short plan
+  in Georgian and do exactly the agreed task. On 10 Oct the user explicitly
+  authorized routine implementation, commit, push and production publication
+  without asking for agreement at every step. Prepare the result on the live
+  site before asking the user to inspect it, and provide direct links. Ask only
+  for a genuinely missing decision. Existing exclusions remain: no real order
+  changes, no live marquee writes and no task 6 audit in this chat.
 - When a decision is genuinely the user's, explain the options in plain words
   and recommend one. They usually answer "do what is correct and accepted
   practice, considering Georgian reality". Ask as plain text, never as a
@@ -63,6 +67,9 @@ two Codex audit reports, `docs/audit/j6-buyer.md` (findings 1-12) and
   must have five points: what each problem was and what changed; what the buyer,
   vendor and admin will see, with exact message examples; what was tested and
   what could not be tested, with reasons; risks or decisions; the next step.
+  On 10 Oct the user asked for more compact work and reports. Keep those points
+  concise, prioritize what changed and where to inspect it live. Do not repeat
+  completed implementation or passed tests without a new reason to do so.
   Task 5 was approved as three separate parts, each ending with its own checks,
   commit, push and five-point report before the next part.
   The live marquee text and link are managed in `/admin/copy` and stored in
@@ -195,12 +202,17 @@ reports have shifted since they were written.
      phone test. Task 5 is done; the low-priority guest booking link decision
      stays after task 5, to decide before launch. Task 6 must use a separate chat.
      Production publication is verified separately from git push.
-     Code commit `94f646c` is pushed. Automatic approval review rejected the
-     direct production command before it ran, because the previous publication
-     approval covered part 2 and this new version needs explicit authorization.
-     No workaround was attempted. Keep the finished code; after approval, deploy
-     with the existing project settings and verify the public pages. Do not
-     restart implementation or rerun passed e2e without a new change or failure.
+     Code commit `94f646c` is pushed. A previous automatic approval block was
+     resolved on 10 Oct: the user authorized publishing
+     this version and future agreed changes without renewed approval. The same
+     application code was deployed, production build and TypeScript passed, and
+     deployment `dpl_7ijuir7PZDn1XGjAR7GCud74nrbP` is READY at `www.all4kids.ge`.
+     Public HTML confirmed the inline mobile help button on /register, full
+     catalog counts, 24 cards on each first page, 290 total products and 33 sale
+     products in stock. No app changes or repeated e2e runs were needed.
+     The count placement adds no Firestore reads: native catalog requests use
+     limit(24) plus count(), with a 300-second cache. Existing search, brand and
+     price-range requests may read up to 400 matching documents, unchanged here.
 6. **J6 parts 2 and 3: the vendor and admin screen audits.** The prompt is
    ready: `docs/audit/prompts/j6-2-3-vendor-admin.md`. Run it **only after
    tasks 4 and 5 are done**, in a **separate Codex chat** that has not written

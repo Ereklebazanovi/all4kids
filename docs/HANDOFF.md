@@ -23,6 +23,12 @@ the new help placement and full counts; do not redo implementation or deployment
 > ვენდორისა და ადმინის ეკრანების
 > აუდიტი ცალკე ჩატში. ეს ფაილი ამბობს, რა რიგით და რა წესებით.
 
+Latest application code on 10 Oct is `3b82a6a`: compact FAQ and background
+scroll locking. It is committed, pushed and live. Production deployment
+`dpl_9WCHXuBAJkBH3XkoKfghfQUWxruE` is READY at `www.all4kids.ge`, build and
+TypeScript passed. Public Chrome verified the 390x500 popup and touch scrolling;
+details below. Do not redo the completed buyer fixes. Task 6 belongs in a new chat.
+
 ## The situation in one paragraph
 
 all4kids.ge is a Georgian children's marketplace built by the user (the
@@ -258,7 +264,12 @@ reports have shifted since they were written.
      logs short errors. Final run removed owned fixtures, guest and profile,
      copy unchanged, server/browser errors 0. No new Firestore requests, bank,
      SMS, finance or live settings changes. Physical phone/Safari untested.
-     Production publication must still be confirmed separately from push.
+     Code `3b82a6a` is pushed and published: deployment
+     `dpl_9WCHXuBAJkBH3XkoKfghfQUWxruE` is READY at `www.all4kids.ge`;
+     production build and TypeScript passed. Public read-only Chrome at 390x500
+     measured a 320x324px popup with close visible. Actual touch scrolled its
+     body 105px while the page stayed at 840px; outside wheel stayed locked,
+     X restored page scrolling. Screenshot viewed. Later edits are journal only.
 6. **J6 business-screen audit: signed-in buyer, vendor and admin.** The prompt is
    ready: `docs/audit/prompts/j6-2-3-vendor-admin.md`. Run it **only after
    tasks 4 and 5 are done**, in a **separate Codex chat** that has not written

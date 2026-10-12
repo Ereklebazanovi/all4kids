@@ -40,6 +40,16 @@ service cloud.firestore {
     function deliveryDaysAllowed(days) {
       return days == null || days in ['1-2', '2-4', '3-5', '5-7', '7-10'];
     }
+    /* საბანკო ანგარიში იცვლება, მაგრამ არ იშლება (j6-vendor V5). მასზე
+       გადაირიცხება მაღაზიის შემოსავალი, და შემთხვევით წაშლილი ანგარიში
+       გადარიცხვასაც აჩერებს და ახალი ნივთის დამატებასაც. შემოწმება მხოლოდ
+       მაშინ ირთვება, როცა `payout` იცვლება, რომ ძველი ჩანაწერი პროფილის
+       სხვა ველის შენახვას არ ბლოკავდეს. */
+    function payoutKept(before, after) {
+      return !after.diff(before).affectedKeys().hasAny(['payout'])
+        || (after.get('payout', {}).get('iban', '') is string
+          && after.get('payout', {}).get('iban', '').size() > 0);
+    }
     function deliveryWithinCap(data) {
       return !('delivery' in data.keys())
         || (data.delivery.tbilisi == null || data.delivery.tbilisi <= 500)
@@ -130,7 +140,8 @@ service cloud.firestore {
             'businessName', 'description', 'contacts', 'website', 'address',
             'logoUrl', 'delivery', 'payout', 'updatedAt'
           ])
-          && deliveryWithinCap(request.resource.data));
+          && deliveryWithinCap(request.resource.data)
+          && payoutKept(resource.data, request.resource.data));
       allow delete: if isAdmin();
 
       // ფინანსური ჟურნალი, წერს მხოლოდ სერვერი (Admin SDK)
@@ -171,18 +182,12 @@ service cloud.firestore {
     match /products/{productId} {
       allow read: if true;
       allow create: if false;
-      /* ვენდორს რჩება მხოლოდ მარაგის სწრაფი შეცვლა სიიდან. სახელი, ფასი და
-         სტატუსი ამ გზით ვეღარ იცვლება, ანუ ის ძველი წესი, რომელიც
-         დამტკიცებულ პროდუქტს შინაარსის შეცვლისას მოდერაციაზე აბრუნებდა,
-         აქ აღარ არის საჭირო: შინაარსი აქედან საერთოდ არ გადის.
-
-         `updatedAt` სიაშია, რადგან მარაგის ცვლილება დოკუმენტის ცვლილებაა.
-         `stockUpdatedAt` კი ცალკე ველია და ნიშნავს „ვენდორმა დაადასტურა". */
-      allow update: if isAdmin()
-        || (isApprovedVendor()
-          && resource.data.vendorId == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['stock', 'inStock', 'stockUpdatedAt', 'updatedAt']));
+      /* ვენდორის ბრაუზერს პროდუქტის შეცვლა აღარაფრით შეუძლია. ბოლო, რაც
+         შერჩა, მარაგის სწრაფი შეცვლა იყო, და ისიც სერვერზე გადავიდა
+         (`/api/vendor/products/[id]/stock`, j6-vendor V3): ბრაუზერი საბოლოო
+         რიცხვს ძველი ეკრანიდან ითვლიდა და გაყიდულ ცალს მარაგში აბრუნებდა,
+         წესები კი ნებისმიერ მნიშვნელობას იღებდნენ, `NaN`-საც. */
+      allow update: if isAdmin();
       allow delete: if isAdmin()
         || (isSignedIn() && resource.data.vendorId == request.auth.uid);
     }

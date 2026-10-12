@@ -219,7 +219,7 @@ async function moderate(
   productId: string,
   action: "approve" | "reject",
   reason?: string
-): Promise<void> {
+): Promise<boolean> {
   const token = await auth.currentUser?.getIdToken();
   const response = await fetch("/api/admin/products/moderate", {
     method: "POST",
@@ -229,14 +229,19 @@ async function moderate(
     },
     body: JSON.stringify({ productId, action, reason }),
   });
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
     throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
   }
+  return data.status === "suspended";
 }
 
-export async function approveProduct(product: Product): Promise<void> {
-  await moderate(product.id, "approve");
+/**
+ * აბრუნებს `true`-ს, თუ მაღაზია შეჩერებულია: ნივთი დადასტურდა, მაგრამ
+ * საიტზე მხოლოდ მაღაზიის აღდგენის შემდეგ გამოჩნდება.
+ */
+export async function approveProduct(product: Product): Promise<boolean> {
+  return moderate(product.id, "approve");
 }
 
 export async function rejectProduct(productId: string, reason: string): Promise<void> {
@@ -259,7 +264,7 @@ async function moderateServiceCall(
   serviceId: string,
   action: "approve" | "reject",
   reason?: string
-): Promise<void> {
+): Promise<boolean> {
   const token = await auth.currentUser?.getIdToken();
   const response = await fetch("/api/admin/services/moderate", {
     method: "POST",
@@ -269,14 +274,16 @@ async function moderateServiceCall(
     },
     body: JSON.stringify({ serviceId, action, reason }),
   });
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
     throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
   }
+  return data.status === "suspended";
 }
 
-export async function approveService(serviceId: string): Promise<void> {
-  await moderateServiceCall(serviceId, "approve");
+/** `true`: მაღაზია შეჩერებულია, სერვისი აღდგენის შემდეგ გამოჩნდება */
+export async function approveService(serviceId: string): Promise<boolean> {
+  return moderateServiceCall(serviceId, "approve");
 }
 
 export async function rejectService(

@@ -227,6 +227,16 @@ async function pay(token, orderId, success) {
   });
 }
 
+/* ადმინი მოთხოვნის გარეშე ვეღარაფერს აუქმებს (AD1), ამიტომ ყველა
+   სცენარი, რომელიც გაუქმებას ამოწმებს, ჯერ მაღაზიის მოთხოვნას აგზავნის. */
+async function askCancel(orderId, vendorId) {
+  return api("/api/vendor/orders/cancel-request", {
+    token: await idTokenFor(vendorId),
+    method: "POST",
+    body: { orderId, vendorId, reason: `${TAG} მოთხოვნა` },
+  });
+}
+
 /* ---------- გარემოს მომზადება ---------- */
 
 async function setup() {
@@ -1121,6 +1131,11 @@ async function scenarioPayoutDebt({ customerToken, adminToken }) {
   check("ბალანსი ნულია", await readVendorBalance(vendorId), 0);
 
   // 2. მყიდველი აბრუნებს: ადმინი აუქმებს უკვე გატარებულ ქვე-შეკვეთას
+  check(
+    "გაუქმების მოთხოვნა რიგშია",
+    (await askCancel(first.data.orderId, vendorId)).status,
+    200
+  );
   const cancelled = await api("/api/admin/orders/cancellations", {
     token: adminToken,
     method: "POST",
@@ -1278,6 +1293,8 @@ async function scenarioPartialRefund({ customerToken, adminToken, customerUid })
       .sort((a, b) => b.createdAt - a.createdAt)[0];
   };
   check("ორი მაღაზია, 100 + 5 + 40 + 7", data.totalAmount, 152);
+  check("პირველი მაღაზიის მოთხოვნა რიგშია", (await askCancel(data.orderId, vendorA)).status, 200);
+  check("მეორე მაღაზიის მოთხოვნა რიგშია", (await askCancel(data.orderId, vendorB)).status, 200);
 
   const cancelA = await api("/api/admin/orders/cancellations", {
     token: adminToken,
@@ -2023,6 +2040,21 @@ async function scenarioShopCancels({ customerToken, customerUid, adminToken }) {
     true
   );
   check("მეორედ მოხსნა აღარ გადის", (await takeBack()).status, 409);
+
+  /* AD1: ადმინის ფანჯარა მოხსნამდე გაიხსნა და ახლა აჭერს. მოთხოვნა აღარ
+     არის, ანუ არც თანხა უნდა დაბრუნდეს და არც შეკვეთა გაუქმდეს. */
+  const stale = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId },
+  });
+  check("მოხსნილ მოთხოვნაზე დადასტურება არ გადის", stale.status, 409);
+  check("მიზეზი გვერდის განახლებას ითხოვს", stale.data.error?.includes("განაახლეთ გვერდი"), true);
+  const kept = (await subRef.get()).data();
+  check("შეკვეთა ცოცხალია", kept.status !== "cancelled", true);
+  check("დაბრუნების ჩანაწერი არ გაჩენილა", kept.refund ?? null, null);
+  check("მარაგი არ დაბრუნებულა", (await readProduct(productId)).stock, 2);
+  check("შეკვეთაზე არაფერი დაბრუნებულა", (await orderRef.get()).data().refundedAmount ?? 0, 0);
 
   // მეორე მოთხოვნა, ამჯერად ადმინი ადასტურებს: მრიცხველი იზრდება
   check("ხელახლა მოითხოვა", (await ask()).status, 200);

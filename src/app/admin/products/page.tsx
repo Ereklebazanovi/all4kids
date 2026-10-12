@@ -32,6 +32,9 @@ export default function AdminModerationPage() {
   /* სია ვერ ჩაიტვირთა. ცალკე მდგომარეობაა, რომ ცარიელ რიგად არ ჩაითვალოს:
      „მოდერაციაზე არაფერია" და „ვერ წავიკითხეთ" სხვადასხვა ამბავია. */
   const [loadError, setLoadError] = useState("");
+  /* დადასტურდა, მაგრამ მაღაზია შეჩერებულია: რიგიდან ქრება, საიტზე კი არ
+     ჩანს, და ადმინმა უნდა იცოდეს რატომ (j6-admin AD2) */
+  const [held, setHeld] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -62,9 +65,15 @@ export default function AdminModerationPage() {
   async function handleApprove(product: Row) {
     setBusyId(product.id);
     setFailed(null);
+    setHeld("");
     try {
-      await withTimeout(approveProduct(product));
+      const suspended = await withTimeout(approveProduct(product));
       setRows((previous) => previous.filter((row) => row.id !== product.id));
+      if (suspended) {
+        setHeld(
+          `„${product.name}" დადასტურდა, მაგრამ მაღაზია „${product.vendorName}" შეჩერებულია. საიტზე მაღაზიის აღდგენის შემდეგ გამოჩნდება.`
+        );
+      }
     } catch (error) {
       setFailed({ id: product.id, message: actionError(error) });
     } finally {
@@ -92,6 +101,12 @@ export default function AdminModerationPage() {
         title="პროდუქტების მოდერაცია"
         description="გამოქვეყნებამდე შეამოწმეთ ფოტოს ხარისხი, აღწერა და ფასი."
       />
+
+      {held && (
+        <div className="mb-4">
+          <Notice tone="pending">{held}</Notice>
+        </div>
+      )}
 
       {loading ? (
         <Skeleton className="h-48" />

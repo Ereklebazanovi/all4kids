@@ -242,6 +242,23 @@ async function moveListings(
 }
 
 /**
+ * შეუძლია თუ არა მაღაზიას ახლა საიტზე ყოფნა.
+ *
+ * შეჩერება გამოქვეყნებულს მალავს (`moveListings`), მაგრამ მოდერაციაზე
+ * მდგარ ნივთს არ ეხება. ადრე ადმინი ასეთ ნივთს ამტკიცებდა და შეჩერებული
+ * მაღაზია ისევ საიტზე ჩნდებოდა (j6-admin AD2). ტრანზაქციაში იკითხება, რომ
+ * ერთდროული შეჩერება დამტკიცებას თავიდან გაატაროს. დოკუმენტი თუ აღარ
+ * არსებობს, მაღაზიაც აღარ არის.
+ */
+export async function vendorIsLive(
+  tx: FirebaseFirestore.Transaction,
+  vendorId: string
+): Promise<boolean> {
+  const snap = await tx.get(adminDb.collection(COLLECTIONS.vendors).doc(vendorId));
+  return snap.exists && (snap.data() as Vendor).status === "approved";
+}
+
+/**
  * დამტკიცება ან აღდგენა.
  *
  * ვენდორის სტატუსი და მფლობელის როლი ატომურად იცვლება, რომ შუალედური

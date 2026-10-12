@@ -131,8 +131,9 @@ async function restCreate(idToken, collectionName, fields) {
  * წესი დაინახავს ყველა ველს შეცვლილად. სწორედ ეს ნიღაბი აქცევს ამ
  * მოთხოვნას იმად, რასაც ვენდორის პანელი აკეთებს მარაგის შეცვლისას.
  */
-async function restPatch(idToken, path, fields) {
-  const mask = Object.keys(fields)
+async function restPatch(idToken, path, fields, maskKeys = Object.keys(fields)) {
+  /* ნიღაბში დასახელებული და `fields`-ში გამოტოვებული ველი იშლება */
+  const mask = maskKeys
     .map((key) => `updateMask.fieldPaths=${key}`)
     .join("&");
   const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}?${mask}`;
@@ -846,16 +847,21 @@ async function rulesScenario(ctx, productId) {
   check("ფასდაკლების ნიშნულის გაყალბება პირდაპირ დახურულია", saleStatus, 403);
   check("აკრძალულმა ჩაწერამ ნიშნული არ შეცვალა", (await readProduct(productId)).onSale, false);
 
-  /* მარაგის შეცვლა კი უნდა მუშაობდეს: სიიდან სწრაფი ჩასწორება ერთადერთი
-     ჩაწერაა, რომელიც ვენდორის ბრაუზერს შერჩა. */
+  /* V3: მარაგიც აღარ იწერება ბრაუზერიდან. ადრე ეს ერთადერთი ღია ჩაწერა
+     იყო და `NaN`-საც იღებდა. */
+  const before = (await readProduct(productId)).stock;
   const stockStatus = await restPatch(ctx.vendorToken, `products/${productId}`, {
     stock: { integerValue: "3" },
     inStock: { booleanValue: true },
     stockUpdatedAt: { integerValue: String(Date.now()) },
     updatedAt: { integerValue: String(Date.now()) },
   });
-  check("მარაგის შეცვლა მუშაობს", stockStatus, 200);
-  check("ახალი მარაგი ჩაიწერა", (await readProduct(productId)).stock, 3);
+  check("მარაგის პირდაპირი ჩაწერა დახურულია", stockStatus, 403);
+  const nanStatus = await restPatch(ctx.vendorToken, `products/${productId}`, {
+    stock: { doubleValue: "NaN" },
+  });
+  check("NaN მარაგი დახურულია", nanStatus, 403);
+  check("მარაგი არ შეცვლილა", (await readProduct(productId)).stock, before);
 
   const strangerStock = await restPatch(
     ctx.otherVendorToken,
@@ -863,6 +869,87 @@ async function rulesScenario(ctx, productId) {
     { stock: { integerValue: "99" } }
   );
   check("სხვისი მარაგი დახურულია", strangerStock, 403);
+
+  /* V5: საბანკო ანგარიში იცვლება, მაგრამ არ იშლება */
+  const vendorPath = `vendors/${ctx.vendorId}`;
+  check(
+    "ანგარიშის წაშლა დახურულია",
+    await restPatch(ctx.vendorToken, vendorPath, {}, ["payout"]),
+    403
+  );
+  check(
+    "ცარიელი ანგარიში დახურულია",
+    await restPatch(ctx.vendorToken, vendorPath, {
+      payout: { mapValue: { fields: { iban: { stringValue: "" } } } },
+    }),
+    403
+  );
+  check(
+    "ანგარიშის შეცვლა გადის",
+    await restPatch(ctx.vendorToken, vendorPath, {
+      payout: { mapValue: { fields: {
+        iban: { stringValue: "GE29TB7777777777777777" },
+        accountHolder: { stringValue: `${TAG} მფლობელი` },
+      } } },
+    }),
+    200
+  );
+  check(
+    "ანგარიში შენახულია",
+    (await db.collection("vendors").doc(ctx.vendorId).get()).data().payout?.iban,
+    "GE29TB7777777777777777"
+  );
+  check(
+    "ანგარიშის ცვლილების გარეშე პროფილი ინახება",
+    await restPatch(ctx.vendorToken, vendorPath, {
+      description: { stringValue: `${TAG} აღწერა` },
+    }),
+    200
+  );
+}
+
+/**
+ * მარაგის სწრაფი შეცვლა სერვერზე (j6-vendor V3).
+ *
+ * ბრაუზერი ცვლილებას აგზავნის და არა საბოლოო რიცხვს, ამიტომ ორი ერთდროული
+ * „+1" ორივე ითვლება, ხოლო ამასობაში გაყიდული ცალი მარაგში არ ბრუნდება.
+ */
+async function stockScenario(ctx, productId) {
+  console.log("\n9ა. მარაგის სწრაფი შეცვლა სერვერზე");
+
+  const change = (body, token = ctx.vendorToken) =>
+    api(`/api/vendor/products/${productId}/stock`, { token, method: "POST", body });
+
+  const zero = await change({ set: 0 });
+  check("„ამოიწურა\" გადის", zero.status, 200);
+  check("პასუხში ნული", zero.data.stock, 0);
+  const emptied = await readProduct(productId);
+  check("ბაზაში ნული", emptied.stock, 0);
+  check("inStock ჩაქრა", emptied.inStock, false);
+  check("ნულის ქვემოთ არ ჩადის", (await change({ delta: -1 })).data.stock, 0);
+
+  const [a, b] = await Promise.all([change({ delta: 1 }), change({ delta: 1 })]);
+  check("ორი ერთდროული +1 გადის", [a.status, b.status].join(","), "200,200");
+  const two = await readProduct(productId);
+  check("ორივე დაითვალა", two.stock, 2);
+  check("inStock აინთო", two.inStock, true);
+
+  /* ეკრანი 2-ს აჩვენებს, ამასობაში ერთი გაიყიდა. ძველი კოდი „+1"-ზე 3-ს
+     ჩაწერდა და გაყიდულ ცალს დააბრუნებდა. */
+  await db.collection("products").doc(productId).update({ stock: 1, inStock: true });
+  check("გაყიდვის შემდეგ +1 ბაზიდან ითვლის", (await change({ delta: 1 })).data.stock, 2);
+
+  await db.collection("products").doc(productId).update({ stock: Number.NaN });
+  check("გაფუჭებული მარაგი ნულად ითვლება", (await change({ delta: 1 })).data.stock, 1);
+
+  check("არარიცხვი უარდება", (await change({ delta: "abc" })).status, 400);
+  check("წილადი უარდება", (await change({ delta: 0.5 })).status, 400);
+  check("ნულოვანი ცვლილება უარდება", (await change({ delta: 0 })).status, 400);
+  check("ორივე ერთად უარდება", (await change({ delta: 1, set: 0 })).status, 400);
+  check("უზარმაზარი ნაბიჯი უარდება", (await change({ delta: 1e9 })).status, 400);
+  check("სხვისი მარაგი უარდება", (await change({ delta: 1 }, ctx.otherVendorToken)).status, 400);
+  check("შესვლის გარეშე უარდება", (await change({ delta: 1 }, null)).status, 401);
+  check("უარების შემდეგ მარაგი იგივეა", (await readProduct(productId)).stock, 1);
 }
 
 /**
@@ -903,6 +990,30 @@ async function suspendedScenario(ctx) {
     true
   );
 
+  /* AD2: შეჩერებამდე მოდერაციაზე გაგზავნილი ნივთის დადასტურება მას საიტზე
+     არ აგდებს. `suspended` ხდება, აღდგენა კი ზუსტად ამ სტატუსს აბრუნებს. */
+  const queued = await db.collection("products").add({
+    vendorId: ctx.otherVendorId,
+    name: `${TAG} შეჩერებულის მოდერაციაზე`,
+    status: "pending",
+    price: 10,
+    stock: 1,
+    inStock: true,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  });
+  const heldApproval = await api("/api/admin/products/moderate", {
+    token: ctx.adminToken,
+    method: "POST",
+    body: { productId: queued.id, action: "approve" },
+  });
+  check("შეჩერებულის ნივთის დადასტურება გადის", heldApproval.status, 200);
+  check("პასუხი ადმინს ეუბნება, რომ შეჩერებულია", heldApproval.data.status, "suspended");
+  check("ნივთი საიტზე არ გავიდა", (await readProduct(queued.id)).status, "suspended");
+  const heldNote = await lastNotification(ctx.otherVendorId);
+  check("ვენდორს ეუბნება, როდის გამოჩნდება", heldNote?.body.includes("მაღაზიის აღდგენის შემდეგ"), true);
+  check("სათაური გამოქვეყნებას არ ჰპირდება", heldNote?.title, "პროდუქტი დადასტურდა");
+
   const restored = await api("/api/admin/vendors/status", {
     token: ctx.adminToken,
     method: "POST",
@@ -911,6 +1022,7 @@ async function suspendedScenario(ctx) {
   check("ადმინმა აღადგინა", restored.status, 200);
   const after = (await db.collection("vendors").doc(ctx.otherVendorId).get()).data();
   check("აღდგენისას მიზეზი წაიშალა", after.statusReason ?? null, null);
+  check("აღდგენისას დადასტურებული ნივთი გამოჩნდა", (await readProduct(queued.id)).status, "approved");
 }
 
 /**
@@ -996,6 +1108,7 @@ async function main() {
   await serviceScenario(ctx);
   await categoryRequestScenario(ctx);
   await rulesScenario(ctx, productId);
+  await stockScenario(ctx, productId);
   await suspendedScenario(ctx);
   await vendorPrivacyScenario(ctx);
 

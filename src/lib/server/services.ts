@@ -21,6 +21,8 @@ import {
 } from "@/lib/server/listings";
 import { refreshCatalog } from "@/lib/server/cache";
 import { notify } from "@/lib/server/notify";
+import type { ModerationResult } from "@/lib/server/products";
+import { vendorIsLive } from "@/lib/server/vendors";
 import type { Category, Service } from "@/types";
 
 export class ServiceModerationError extends Error {}
@@ -39,22 +41,29 @@ export async function moderateService(
   serviceId: string,
   action: "approve" | "reject",
   reason?: string
-): Promise<void> {
+): Promise<ModerationResult> {
   const ref = adminDb.collection(COLLECTIONS.services).doc(serviceId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new ServiceModerationError("სერვისი ვერ მოიძებნა");
-
-  const service = snap.data() as Service;
   if (action === "reject" && !reason?.trim()) {
     throw new ServiceModerationError("უარის მიზეზი სავალდებულოა");
   }
 
   const now = Date.now();
-  await ref.update(
-    action === "approve"
-      ? { status: "approved", updatedAt: now }
-      : { status: "rejected", rejectionReason: reason!.trim(), updatedAt: now }
-  );
+  /* მაღაზიის სტატუსი ტრანზაქციაში, პროდუქტის მიზეზით: შეჩერებული მაღაზიის
+     სერვისი დადასტურებისას `suspended` ხდება და აღდგენისას გამოჩნდება. */
+  const { service, status } = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new ServiceModerationError("სერვისი ვერ მოიძებნა");
+    const current = snap.data() as Service;
+    const held = action === "approve" && !(await vendorIsLive(tx, current.vendorId));
+    const next: ModerationResult["status"] = action === "approve" ? (held ? "suspended" : "approved") : "rejected";
+    tx.update(
+      ref,
+      action === "approve"
+        ? { status: next, updatedAt: now }
+        : { status: next, rejectionReason: reason!.trim(), updatedAt: now }
+    );
+    return { service: current, status: next };
+  });
 
   // სერვისების კატალოგიც მაშინვე, იმავე მიზეზით რაც პროდუქტზე
   refreshCatalog();
@@ -63,14 +72,23 @@ export async function moderateService(
     {
       uid: service.vendorId,
       type: action === "approve" ? "service.approved" : "service.rejected",
-      title: action === "approve" ? "სერვისი გამოქვეყნდა" : "სერვისს უარი ეთქვა",
+      title:
+        status === "approved"
+          ? "სერვისი გამოქვეყნდა"
+          : status === "suspended"
+            ? "სერვისი დადასტურდა"
+            : "სერვისს უარი ეთქვა",
       body:
-        action === "approve"
+        status === "approved"
           ? `„${service.name}" საიტზეა და ჯავშნის მოთხოვნებს იღებს.`
-          : `„${service.name}": ${reason!.trim()}`,
+          : status === "suspended"
+            ? `„${service.name}" საიტზე მაღაზიის აღდგენის შემდეგ გამოჩნდება.`
+            : `„${service.name}": ${reason!.trim()}`,
       href: "/vendor/services",
     },
   ]);
+
+  return { status };
 }
 
 /* ==========================================================================

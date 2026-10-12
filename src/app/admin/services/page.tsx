@@ -31,6 +31,9 @@ export default function AdminServiceModerationPage() {
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
   /* სია ვერ ჩაიტვირთა: ცარიელ რიგად არ უნდა ჩაითვალოს */
   const [loadError, setLoadError] = useState("");
+  /* დადასტურდა, მაგრამ მაღაზია შეჩერებულია: რიგიდან ქრება, საიტზე კი არ
+     ჩანს, და ადმინმა უნდა იცოდეს რატომ (j6-admin AD2) */
+  const [held, setHeld] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -61,9 +64,16 @@ export default function AdminServiceModerationPage() {
   async function handleApprove(id: string) {
     setBusyId(id);
     setFailed(null);
+    setHeld("");
     try {
-      await withTimeout(approveService(id));
-      setRows((previous) => previous.filter((row) => row.id !== id));
+      const suspended = await withTimeout(approveService(id));
+      const row = rows.find((item) => item.id === id);
+      setRows((previous) => previous.filter((item) => item.id !== id));
+      if (suspended) {
+        setHeld(
+          `„${row?.name ?? "სერვისი"}" დადასტურდა, მაგრამ მაღაზია „${row?.vendorName ?? ""}" შეჩერებულია. საიტზე მაღაზიის აღდგენის შემდეგ გამოჩნდება.`
+        );
+      }
     } catch (error) {
       setFailed({ id, message: actionError(error) });
     } finally {
@@ -91,6 +101,12 @@ export default function AdminServiceModerationPage() {
         title="სერვისების მოდერაცია"
         description="შეამოწმეთ აღწერა, ფოტოს ხარისხი და ის, რომ ფასი გასაგებად წერია. სერვისზე გადახდა საიტზე არ ხდება."
       />
+
+      {held && (
+        <div className="mb-4">
+          <Notice tone="pending">{held}</Notice>
+        </div>
+      )}
 
       {loading ? (
         <Skeleton className="h-48" />

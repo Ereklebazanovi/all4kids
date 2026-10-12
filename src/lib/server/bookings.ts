@@ -87,6 +87,17 @@ export async function createBooking(
     throw new BookingError("ეს სერვისი ამჟამად ხელმისაწვდომი არ არის");
   }
 
+  /* მაღაზიაც ახლავე მოწმდება და არა მხოლოდ სერვისი: შეჩერება სერვისს
+     მალავს, მაგრამ შეჩერებასა და მოთხოვნას შორის წამები გადის, და ჯავშანი
+     იმას არ უნდა მივიდეს, ვისაც მუშაობა შეჩერებული აქვს (j6-admin AD2).
+     იგივე წაკითხვა ქვემოთ მრიცხველსა და ნომერსაც ემსახურება. */
+  const vendorRef = adminDb.collection(COLLECTIONS.vendors).doc(service.vendorId);
+  const vendorSnap = await vendorRef.get();
+  const vendor = vendorSnap.exists ? (vendorSnap.data() as Vendor) : null;
+  if (vendor?.status !== "approved") {
+    throw new BookingError("ეს სერვისი ამჟამად ხელმისაწვდომი არ არის");
+  }
+
   /* ჯერ ჭერი, მერე ჩაწერა. პირიქით რომ იყოს, პარალელური მოთხოვნები
      ერთდროულად წაიკითხავდნენ ერთსა და იმავე ძველ რიცხვს და ჭერს გვერდს
      აუვლიდნენ, რაც სწორედ ის შემთხვევაა, რომლისთვისაც ის არსებობს. */
@@ -114,9 +125,6 @@ export async function createBooking(
      მნიშვნელოვანია. ვენდორის დოკუმენტი შეიძლება წაშლილი იყოს, ამიტომაც
      კატჩი და არა შემოწმება. */
   const month = monthKey(now);
-  const vendorRef = adminDb.collection(COLLECTIONS.vendors).doc(service.vendorId);
-  const vendorSnap = await vendorRef.get().catch(() => null);
-  const vendor = vendorSnap?.exists ? (vendorSnap.data() as Vendor) : null;
   await vendorRef
     .update({
       bookingsTotal: FieldValue.increment(1),

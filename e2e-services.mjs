@@ -645,6 +645,27 @@ async function suspensionScenario(ctx) {
     true
   );
 
+  /* AD2: შეჩერების დროს მოდერაციაზე მდგარი სერვისის დადასტურება მას საიტზე
+     არ აგდებს, აღდგენამდე `suspended` რჩება. */
+  const pendingId = await makeService(ctx.vendorId, { status: "pending" });
+  const approvedWhileSuspended = await api("/api/admin/services/moderate", {
+    token: ctx.adminToken,
+    method: "POST",
+    body: { serviceId: pendingId, action: "approve" },
+  });
+  check("შეჩერებულის სერვისის დადასტურება გადის", approvedWhileSuspended.status, 200);
+  check("პასუხი ადმინს ეუბნება, რომ შეჩერებულია", approvedWhileSuspended.data.status, "suspended");
+  check("სერვისი საიტზე არ გავიდა", (await readService(pendingId)).status, "suspended");
+  const heldNote = await lastNotification(ctx.vendorId);
+  check("ვენდორს აღდგენაზე ეუბნება", heldNote?.body.includes("მაღაზიის აღდგენის შემდეგ"), true);
+
+  /* ჯავშანი მაღაზიასაც ამოწმებს და არა მხოლოდ სერვისს: სერვისი აქ ხელით
+     ბრუნდება `approved`-ზე, ანუ რჩება მხოლოდ მაღაზიის შემოწმება. */
+  await db.collection("services").doc(serviceId).update({ status: "approved" });
+  const bookingWhileSuspended = await book(ctx.customerToken, serviceId);
+  check("შეჩერებულ მაღაზიაზე ჯავშანი არ გადის", bookingWhileSuspended.status, 400);
+  await db.collection("services").doc(serviceId).update({ status: "suspended" });
+
   const restored = await api("/api/admin/vendors/status", {
     token: ctx.adminToken,
     method: "POST",
@@ -652,6 +673,7 @@ async function suspensionScenario(ctx) {
   });
   check("აღდგენა წარმატებულია", restored.status, 200);
   check("სერვისი დაბრუნდა", (await readService(serviceId)).status, "approved");
+  check("შეჩერებისას დადასტურებულიც გამოჩნდა", (await readService(pendingId)).status, "approved");
 }
 
 /* ---------- გაშვება ---------- */

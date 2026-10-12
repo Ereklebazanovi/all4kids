@@ -3,7 +3,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { BogError, refundBogPayment } from "@/lib/server/bog";
-import { CancelError, cancelSubOrder } from "@/lib/server/orders";
+import { assertOpenRequest, CancelError, cancelSubOrder } from "@/lib/server/orders";
 import type { Order, SubOrder, SubOrderRefund } from "@/types";
 
 /* ==========================================================================
@@ -69,6 +69,7 @@ export async function cancelWithRefund(input: {
   if (sub.status === "cancelled") {
     throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
   }
+  assertOpenRequest(sub);
   if (sub.returnRequested && !itemReturned) {
     throw new CancelError(
       "ჯერ დაადასტურეთ, რომ ნივთი ვენდორს დაუბრუნდა. თანხა მხოლოდ ამის შემდეგ ბრუნდება."
@@ -148,6 +149,9 @@ async function markRefundStarted(
     if (sub.status === "cancelled") {
       throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
     }
+    /* ხელახლა, ბანკამდე ბოლო მომენტში: მაღაზიის მოხსნა `refundStartedAt`-ს
+       ამოწმებს, ანუ ამ ტრანზაქციის შემდეგ მოთხოვნა ვეღარ გაქრება. */
+    assertOpenRequest(sub);
 
     const now = Date.now();
     const started = sub.refundStartedAt ?? null;

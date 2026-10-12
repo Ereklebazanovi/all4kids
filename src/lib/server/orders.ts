@@ -6,6 +6,7 @@ import { COLLECTIONS } from "@/lib/firebase/collections";
 import { getPlatformSettings } from "@/lib/server/settings";
 import { deliveryDaysOf, vendorDeliveryFee } from "@/lib/delivery";
 import { gel } from "@/lib/format";
+import { safeStock } from "@/lib/stock";
 import { CITIES, cityIn, zoneFor } from "@/lib/regions";
 import {
   FULFILLMENT_LABEL,
@@ -63,6 +64,24 @@ export interface CheckoutInput {
 
 export class CheckoutError extends Error {}
 export class CancelError extends Error {}
+
+/**
+ * გაუქმება და დაბრუნება მხოლოდ ცოცხალ მოთხოვნაზე ტარდება.
+ *
+ * ადმინის ფანჯარა შეიძლება დიდი ხნის წინ იყოს გახსნილი: მაღაზიამ ამასობაში
+ * თავისი მოთხოვნა მოხსნა (`withdrawCancelBySeller`), ადმინმა კი მაინც
+ * დააჭირა და თანხა დაბრუნდა, შეკვეთა გაუქმდა (j6-admin AD1). ამიტომ ეს
+ * შემოწმება სამ ადგილასაა: ბანკამდე, ბანკის ნიშნულის ტრანზაქციაში და
+ * გაუქმების ტრანზაქციაში. მოხსნა `refundStartedAt`-ის შემდეგ აღარ გადის,
+ * ანუ ბანკთან წასული დაბრუნება მოთხოვნას ვეღარ დაკარგავს.
+ */
+export function assertOpenRequest(sub: SubOrder): void {
+  if (!sub.cancelRequested && !sub.returnRequested) {
+    throw new CancelError(
+      "ამ შეკვეთაზე გაუქმების ან დაბრუნების მოთხოვნა აღარ არის. განაახლეთ გვერდი."
+    );
+  }
+}
 
 /**
  * მყიდველის შეტყობინების ბმული: შეკვეთის პირადი გვერდი, ან სია.
@@ -220,7 +239,7 @@ async function planStockRestore(
   const plan: StockWrite[] = [];
   snaps.forEach((snap, index) => {
     if (!snap.exists) return;
-    const current = (snap.data() as Product).stock ?? 0;
+    const current = safeStock((snap.data() as Product).stock);
     plan.push({ ref: refs[index], stock: current + totals.get(ids[index])! });
   });
   return plan;
@@ -369,10 +388,10 @@ export async function createOrder(
     const products = new Map<string, Product>();
     productSnaps.forEach((snap) => {
       if (snap.exists) {
-        products.set(snap.id, {
-          ...(snap.data() as Omit<Product, "id">),
-          id: snap.id,
-        });
+        const data = snap.data() as Omit<Product, "id">;
+        /* გაფუჭებული მარაგი ნულია: `NaN < quantity` ტყუილია და ასეთი
+           ნივთი უსასრულოდ იყიდებოდა (j6-vendor V3). */
+        products.set(snap.id, { ...data, stock: safeStock(data.stock), id: snap.id });
       }
     });
 
@@ -1419,6 +1438,7 @@ export async function requestCancelByBuyer(
  *    ფულს კი არავინ აბრუნებდა, თუ ადმინს ბანკში შესვლა დაავიწყდებოდა.
  * 2. **დაბრუნება ნივთის დაბრუნებამდე არ ტარდება** (`itemReturned`).
  *    სხვაგვარად მყიდველი თანხასაც იღებდა და ნივთსაც იტოვებდა.
+ * 3. **მოთხოვნის გარეშე არაფერი უქმდება** (`assertOpenRequest`).
  */
 export async function cancelSubOrder(
   orderId: string,
@@ -1467,6 +1487,7 @@ export async function cancelSubOrder(
     if (sub.status === "cancelled") {
       throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
     }
+    assertOpenRequest(sub);
     if (sub.returnRequested && !itemReturned) {
       throw new CancelError(
         "ჯერ დაადასტურეთ, რომ ნივთი ვენდორს დაუბრუნდა. თანხა მხოლოდ ამის შემდეგ ბრუნდება."

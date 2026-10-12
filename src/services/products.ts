@@ -7,7 +7,6 @@ import {
   limit,
   orderBy,
   query,
-  updateDoc,
   where,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase/clientApp";
@@ -27,8 +26,8 @@ export type { ProductInput };
    გაასწორა: მზაობის შემოწმება ნამდვილ ბარიერად იქცა, სტატუსსა და `vendorId`-ს
    ახლა სერვერი წერს, ხოლო ფილტრაციის დუბლირებულ ველებს ერთი ავტორი დარჩა.
 
-   კლიენტს რჩება წაკითხვა, მარაგის სწრაფი შეცვლა და წაშლა: სამივე მხოლოდ
-   საკუთარ დოკუმენტს ეხება და შეტყობინებას არ აჩენს.
+   კლიენტს რჩება წაკითხვა და წაშლა. მარაგის სწრაფი შეცვლაც სერვერზე
+   გადავიდა (`setStock`), რადგან ბრაუზერი მას ძველი ეკრანიდან ითვლიდა.
 
    შენიშვნა მომავლისთვის: თუ ადმინი ქვე-კატეგორიას სხვა მშობელზე გადაიტანს,
    უკვე შენახულ პროდუქტებს `parentCategoryId` ძველი დარჩება. ასეთი გადატანა
@@ -85,26 +84,31 @@ export async function getProduct(productId: string): Promise<Product | null> {
 /**
  * მარაგის სწრაფი შეცვლა პროდუქტების სიიდან.
  *
- * ცალკე ფუნქციაა და არა `updateProduct`, ორი მიზეზით. პირველი: მთელი
- * ფორმის ჩატვირთვა ერთი რიცხვისთვის შვიდნაბიჯიანი პროცესია და ვენდორი მას
- * უბრალოდ არ გააკეთებს. მეორე: `inStock` მარაგთან ერთად უნდა მოძრაობდეს,
- * თორემ ამოწურული ნივთი კატალოგში „მარაგშია" ფილტრში რჩება.
+ * ცალკე ფუნქციაა და არა `updateProduct`: მთელი ფორმის ჩატვირთვა ერთი
+ * რიცხვისთვის შვიდნაბიჯიანი პროცესია და ვენდორი მას უბრალოდ არ გააკეთებს.
  *
- * `stockUpdatedAt` მხოლოდ აქ და ფორმაში ივსება: ის ნიშნავს „ვენდორმა
- * დაადასტურა", ხოლო გაყიდვით შეცვლილი მარაგი დადასტურება არ არის.
+ * იგზავნება ცვლილება (`delta`) და არა საბოლოო რიცხვი: ეკრანი შეიძლება
+ * ძველი იყოს, და ამასობაში გაყიდული ცალი „+1"-ს მარაგში არ უნდა
+ * დაებრუნებინა. `{ set: 0 }` „ამოიწურა"-ა. აბრუნებს ბაზის ახალ მარაგს.
  */
 export async function setStock(
   productId: string,
-  stock: number
-): Promise<void> {
-  const value = Math.max(0, Math.floor(stock));
-  const now = Date.now();
-  await updateDoc(doc(db, COLLECTIONS.products, productId), {
-    stock: value,
-    inStock: value > 0,
-    stockUpdatedAt: now,
-    updatedAt: now,
+  change: { delta: number } | { set: 0 }
+): Promise<number> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch(`/api/vendor/products/${productId}/stock`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(change),
   });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || typeof data.stock !== "number") {
+    throw new Error(data.error ?? "მარაგი ვერ შეიცვალა. სცადეთ ხელახლა.");
+  }
+  return data.stock;
 }
 
 /** ვენდორის ყველა პროდუქტი (ახლები პირველ ადგილას) */

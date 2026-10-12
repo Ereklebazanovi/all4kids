@@ -85,9 +85,13 @@ export default function VendorProductsPage() {
 
   /* მარაგის შეცვლა ერთი დაჭერით, გვერდის გადატვირთვის გარეშე.
      ეკრანი მაშინვე ახლდება და ბაზას ფონურად ველოდებით: ვენდორი ზედიზედ
-     რამდენჯერმე აჭერს და ყოველ ჯერზე ლოდინი მას შეაჩერებდა. */
-  async function changeStock(product: Product, next: number) {
-    const value = Math.max(0, next);
+     რამდენჯერმე აჭერს და ყოველ ჯერზე ლოდინი მას შეაჩერებდა.
+
+     სერვერს ცვლილება მიდის და არა ეკრანის რიცხვი, პასუხად კი ბაზის
+     ნამდვილი მარაგი მოდის: თუ ამასობაში რამე გაიყიდა, ეკრანი სწორედ ამას
+     აჩვენებს (j6-vendor V3). */
+  async function changeStock(product: Product, change: { delta: number } | { set: 0 }) {
+    const value = "set" in change ? 0 : Math.max(0, product.stock + change.delta);
     if (value === product.stock) return;
 
     setBusyId(product.id);
@@ -100,7 +104,10 @@ export default function VendorProductsPage() {
       )
     );
     try {
-      await withTimeout(setStock(product.id, value));
+      const stored = await withTimeout(setStock(product.id, change));
+      setProducts((previous) =>
+        previous.map((item) => (item.id === product.id ? { ...item, stock: stored } : item))
+      );
     } catch (error) {
       /* ეკრანი ბაზაზე წინ წავიდა და ის უკან უნდა დაბრუნდეს: თორემ ვენდორი
          ხედავს მარაგს, რომელიც არსად წერია, მყიდველი კი ძველს ყიდულობს. */
@@ -240,7 +247,7 @@ export default function VendorProductsPage() {
                 <div className="flex items-center gap-1.5">
                   <div className="flex items-center rounded-md border border-gray-300">
                     <button
-                      onClick={() => changeStock(product, product.stock - 1)}
+                      onClick={() => changeStock(product, { delta: -1 })}
                       disabled={busy || product.stock === 0}
                       className="p-2 text-gray-600 transition-colors hover:text-primary-600 disabled:text-gray-300"
                       aria-label={`${product.name}: მარაგის შემცირება`}
@@ -256,7 +263,7 @@ export default function VendorProductsPage() {
                       {product.stock}
                     </span>
                     <button
-                      onClick={() => changeStock(product, product.stock + 1)}
+                      onClick={() => changeStock(product, { delta: 1 })}
                       disabled={busy}
                       className="p-2 text-gray-600 transition-colors hover:text-primary-600 disabled:text-gray-300"
                       aria-label={`${product.name}: მარაგის გაზრდა`}
@@ -273,7 +280,7 @@ export default function VendorProductsPage() {
                       variant="ghost"
                       size="sm"
                       disabled={busy}
-                      onClick={() => changeStock(product, 0)}
+                      onClick={() => changeStock(product, { set: 0 })}
                     >
                       ამოიწურა
                     </Button>

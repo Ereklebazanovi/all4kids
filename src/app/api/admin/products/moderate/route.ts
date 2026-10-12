@@ -35,12 +35,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    await moderateProduct(
+    const { status } = await moderateProduct(
       productId,
       action,
       reason?.trim().slice(0, MAX_REASON)
     );
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, status });
   } catch (error) {
     if (error instanceof ModerationError) {
       return NextResponse.json({ error: error.message }, { status: 400 });

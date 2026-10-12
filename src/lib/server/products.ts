@@ -8,6 +8,7 @@ import { makeSlug } from "@/lib/slug";
 import { buildSearchTokens } from "@/lib/search-tokens.mjs";
 import { isProductOnSale } from "@/lib/product-sale.mjs";
 import { GENDERS } from "@/lib/taxonomy";
+import { safeStock } from "@/lib/stock";
 import type { ProductInput } from "@/lib/listing-input";
 import {
   ListingError,
@@ -24,9 +25,15 @@ import {
 } from "@/lib/server/listings";
 import { refreshCatalog } from "@/lib/server/cache";
 import { notify } from "@/lib/server/notify";
+import { vendorIsLive } from "@/lib/server/vendors";
 import type { Category, Gender, Product } from "@/types";
 
 export class ModerationError extends Error {}
+
+/** რა სტატუსი მიიღო განცხადებამ. `suspended`: დადასტურდა, მაღაზია შეჩერებულია */
+export interface ModerationResult {
+  status: "approved" | "suspended" | "rejected";
+}
 
 /**
  * ბრენდის დამატება ფილტრის სიაში, სერვერიდან.
@@ -82,25 +89,31 @@ export async function moderateProduct(
   productId: string,
   action: "approve" | "reject",
   reason?: string
-): Promise<void> {
+): Promise<ModerationResult> {
   const ref = adminDb.collection(COLLECTIONS.products).doc(productId);
   if (action === "reject" && !reason?.trim()) {
     throw new ModerationError("უარის მიზეზი სავალდებულოა");
   }
 
   const now = Date.now();
-  // ნიშნული იმავე ფასიდან ივსება, რომელიც დამტკიცების მომენტში ბაზაშია.
-  const product = await adminDb.runTransaction(async (tx) => {
+  /* ნიშნული იმავე ფასიდან ივსება, რომელიც დამტკიცების მომენტში ბაზაშია.
+     მაღაზიის სტატუსიც იმავე ტრანზაქციაშია: შეჩერება და დამტკიცება
+     ერთდროულად რომ მოხდეს, ნივთი საიტზე მაინც არ უნდა გავიდეს. */
+  const { product, status } = await adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new ModerationError("პროდუქტი ვერ მოიძებნა");
     const current = snap.data() as Product;
+    const held = action === "approve" && !(await vendorIsLive(tx, current.vendorId));
+    const next: ModerationResult["status"] = action === "approve" ? (held ? "suspended" : "approved") : "rejected";
     tx.update(ref, action === "approve"
-      ? { status: "approved", updatedAt: now, onSale: isProductOnSale(current) }
-      : { status: "rejected", rejectionReason: reason!.trim(), updatedAt: now });
-    return current;
+      ? { status: next, updatedAt: now, onSale: isProductOnSale(current) }
+      : { status: next, rejectionReason: reason!.trim(), updatedAt: now });
+    return { product: current, status: next };
   });
 
-  if (action === "approve") {
+  /* შეჩერებული მაღაზიის ნივთის ბრენდიც ახლა იწერება: აღდგენა მას არ
+     ჩაწერს, და შეჩერებამდე დამტკიცებული ნივთების ბრენდები ისედაც სიაშია. */
+  if (status !== "rejected") {
     await rememberBrand(product.brand, product.parentCategoryId);
   }
 
@@ -114,14 +127,22 @@ export async function moderateProduct(
       uid: product.vendorId,
       type: action === "approve" ? "product.approved" : "product.rejected",
       title:
-        action === "approve" ? "პროდუქტი გამოქვეყნდა" : "პროდუქტს უარი ეთქვა",
+        status === "approved"
+          ? "პროდუქტი გამოქვეყნდა"
+          : status === "suspended"
+            ? "პროდუქტი დადასტურდა"
+            : "პროდუქტს უარი ეთქვა",
       body:
-        action === "approve"
+        status === "approved"
           ? `„${product.name}" კატალოგშია და იყიდება.`
-          : `„${product.name}": ${reason!.trim()}`,
+          : status === "suspended"
+            ? `„${product.name}" საიტზე მაღაზიის აღდგენის შემდეგ გამოჩნდება.`
+            : `„${product.name}": ${reason!.trim()}`,
       href: "/vendor/products",
     },
   ]);
+
+  return { status };
 }
 
 /* ==========================================================================
@@ -397,4 +418,64 @@ export async function updateVendorProduct(
   }
 
   return backToModeration;
+}
+
+/* ==========================================================================
+   მარაგის სწრაფი შეცვლა სიიდან.
+
+   ადრე ვენდორის ბრაუზერი ბაზაში საბოლოო რიცხვს წერდა, ეკრანზე ნაჩვენებიდან
+   დათვლილს. ეკრანი ჩატვირთვის შემდეგ ბერდება: თუ ამასობაში ერთი ცალი
+   გაიყიდა, „+1" გაყიდულ ცალს მარაგში აბრუნებდა და იგივე ნივთი მეორედ
+   იყიდებოდა. წესები კი ნებისმიერ მნიშვნელობას იღებდნენ, `NaN`-საც, რაზეც
+   checkout-ის შედარება `NaN < 1` ტყუილია და ყიდვა გადიოდა (j6-vendor V3).
+
+   ახლა ბრაუზერი მხოლოდ ცვლილებას აგზავნის (`delta`), სერვერი კი მას
+   ტრანზაქციაში უმატებს იმას, რაც ბაზაშია. „ამოიწურა" პირდაპირ ნულია
+   (`set`), რადგან ის განზრახ განაცხადია და არა დათვლა.
+   ========================================================================== */
+
+/** ერთ დაჭერაზე ამაზე დიდი ცვლილება შეცდომაა და არა მარაგი */
+const MAX_STOCK_STEP = 10_000;
+
+export async function changeVendorStock(
+  uid: string,
+  productId: string,
+  body: unknown
+): Promise<number> {
+  const data = (body ?? {}) as { delta?: unknown; set?: unknown };
+  const delta = data.delta === undefined ? null : Number(data.delta);
+  const set = data.set === undefined ? null : Number(data.set);
+  if ((delta === null) === (set === null)) {
+    throw new ListingError("მიუთითეთ, რამდენით შეიცვალოს მარაგი");
+  }
+  if (
+    (delta !== null && (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_STOCK_STEP)) ||
+    (set !== null && (!Number.isInteger(set) || set < 0 || set > MAX_STOCK_STEP))
+  ) {
+    throw new ListingError("მარაგი მთელი რიცხვი უნდა იყოს");
+  }
+
+  await approvedVendor(uid);
+
+  const ref = adminDb.collection(COLLECTIONS.products).doc(productId);
+  return adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new ListingError("პროდუქტი ვერ მოიძებნა");
+    const product = snap.data() as Product;
+    if (product.vendorId !== uid) {
+      throw new ListingError("ეს პროდუქტი სხვა მაღაზიას ეკუთვნის");
+    }
+
+    // ძველი გაფუჭებული მნიშვნელობა ნულად ითვლება და არა მარაგად
+    const current = safeStock(product.stock);
+    const next = set ?? Math.max(0, current + delta!);
+    const now = Date.now();
+    tx.update(ref, {
+      stock: next,
+      inStock: next > 0,
+      stockUpdatedAt: now,
+      updatedAt: now,
+    });
+    return next;
+  });
 }

@@ -34,12 +34,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    await moderateService(
+    const { status } = await moderateService(
       serviceId,
       action,
       reason?.trim().slice(0, MAX_REASON)
     );
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, status });
   } catch (error) {
     if (error instanceof ServiceModerationError) {
       return NextResponse.json({ error: error.message }, { status: 400 });

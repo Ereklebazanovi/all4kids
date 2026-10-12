@@ -586,6 +586,13 @@ async function scenarioCancel({ customerToken, adminToken, vendorId }) {
     ),
     true
   );
+  check(
+    "გადაურიცხავი წილი რიგში ბალანსად ჩანს",
+    queue.data.rows?.find(
+      (row) => row.orderId === data.orderId && row.vendorId === vendorId
+    )?.paidOut,
+    false
+  );
 
   const done = await api("/api/admin/orders/cancellations", {
     token: adminToken,
@@ -1136,6 +1143,13 @@ async function scenarioPayoutDebt({ customerToken, adminToken }) {
     (await askCancel(first.data.orderId, vendorId)).status,
     200
   );
+  /* AD13: რიგმა უნდა იცოდეს, რომ წილი უკვე გადაირიცხა, თორემ ადმინს
+     ბალანსის შემცირებას ჰპირდება, მაშინ როცა ვალი იწერება. */
+  const debtQueue = await api("/api/admin/orders/cancellations", { token: adminToken });
+  const debtRow = debtQueue.data.rows?.find(
+    (r) => r.orderId === first.data.orderId && r.vendorId === vendorId
+  );
+  check("რიგი გადარიცხულს ცნობს", debtRow?.paidOut, true);
   const cancelled = await api("/api/admin/orders/cancellations", {
     token: adminToken,
     method: "POST",
@@ -2072,6 +2086,63 @@ async function scenarioShopCancels({ customerToken, customerUid, adminToken }) {
   check("გაუქმებულზე მოხსნა აღარ გადის", (await takeBack()).status, 409);
 }
 
+/**
+ * ადმინის ინდივიდუალური პირობები checkout-ში მართლა მოქმედებს (j6-admin AD5).
+ *
+ * ადრე ადმინის ფორმა ძველ `deliveryFee`-ს წერდა, checkout კი ზონებს
+ * კითხულობს: ადმინის 6 ლარი იგნორირდებოდა და მყიდველი 5-ს იხდიდა.
+ */
+async function scenarioAdminTerms({ customerToken, adminToken }) {
+  console.log("\n17. ადმინის პირობები: ზონური ტარიფი checkout-ში");
+
+  const vendorId = await makeVendor({
+    deliveryFee: null,
+    delivery: { tbilisi: 5, regions: 8, freeOver: 100 },
+  });
+  const productId = await makeProduct(vendorId, { stock: 3, price: 20 });
+  const terms = (body) =>
+    api("/api/admin/vendors/terms", { token: adminToken, method: "POST", body: { vendorId, ...body } });
+
+  check("ტარიფის ჭერს ზემოთ არ გადის", (await terms({
+    commissionPercent: null,
+    delivery: { tbilisi: 999, regions: 8 },
+  })).status, 400);
+  check("სხვას პირობების შეცვლა არ შეუძლია", (await api("/api/admin/vendors/terms", {
+    token: customerToken,
+    method: "POST",
+    body: { vendorId, commissionPercent: 0 },
+  })).status, 403);
+
+  const saved = await terms({ commissionPercent: 12, delivery: { tbilisi: 6, regions: 8 } });
+  check("ადმინმა პირობები შეინახა", saved.status, 200);
+  check("პასუხი ახალ ტარიფს აბრუნებს", saved.data.terms?.delivery?.tbilisi, 6);
+  const vendor = (await db.collection("vendors").doc(vendorId).get()).data();
+  check("თბილისი 6 ლარია", vendor.delivery.tbilisi, 6);
+  check("უფასო მიტანის ზღვარი ხელუხლებელია", vendor.delivery.freeOver, 100);
+  check("საკომისიო 12", vendor.commissionPercent, 12);
+  const note = (await db.collection("users").doc(vendorId).collection("notifications")
+    .where("type", "==", "vendor.terms").get()).docs[0]?.data();
+  check("მაღაზიამ ცვლილება გაიგო", note?.body.includes("მიტანა თბილისში: 6 ₾"), true);
+
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  const sub = (await db.collection("orders").doc(data.orderId)
+    .collection("subOrders").doc(vendorId).get()).data();
+  check("checkout ადმინის 6 ლარს იყენებს", sub.deliveryFee, 6);
+  check("შეკვეთის ჯამი 20 + 6", data.totalAmount, 26);
+
+  /* მიტანის გარეშე შენახვა ზონებს არ ეხება: შეუვსებელ ძველ ვენდორზე
+     ცარიელი ჩაწერა თბილისში მიტანას ჩართავდა. */
+  const legacyId = await makeVendor({ deliveryFee: 5 });
+  check("მხოლოდ საკომისიო ინახება", (await api("/api/admin/vendors/terms", {
+    token: adminToken,
+    method: "POST",
+    body: { vendorId: legacyId, commissionPercent: 9 },
+  })).status, 200);
+  const legacy = (await db.collection("vendors").doc(legacyId).get()).data();
+  check("ზონები არ გაჩენილა", legacy.delivery ?? null, null);
+  check("ძველი ტარიფი ადგილზეა", legacy.deliveryFee, 5);
+}
+
 /** ყველა სატესტო შეკვეთის მოვლენას ნომერი და მონაწილე უნდა მიჰყვებოდეს. */
 async function scenarioNoticeContext() {
   console.log("\n17. შეკვეთის შეტყობინებების კონტექსტი ყველა როლისთვის");
@@ -2121,6 +2192,7 @@ async function main() {
   await scenarioPartialRefund(context);
   await scenarioSuspendedFulfils(context);
   await scenarioShopCancels(context);
+  await scenarioAdminTerms(context);
   await scenarioNoticeContext();
 }
 

@@ -259,6 +259,87 @@ export async function vendorIsLive(
 }
 
 /**
+ * ადმინის ინდივიდუალური პირობები: საკომისიო და მიტანის ტარიფი.
+ *
+ * ადრე ადმინის ფორმა ძველ, ერთზონიან `deliveryFee`-ს წერდა, checkout კი
+ * ზონების პირობებს (`delivery`) კითხულობს, ანუ ადმინის 6 ლარი არსად
+ * მოქმედებდა და მყიდველი ისევ 5-ს იხდიდა (j6-admin AD5). ახლა იწერება
+ * სწორედ ის, რასაც checkout კითხულობს: `delivery.tbilisi` და
+ * `delivery.regions`. უფასო მიტანის ზღვარი და ვადები ვენდორისაა და
+ * ხელუხლებელი რჩება. `delivery` მხოლოდ მაშინ მოდის, როცა ადმინმა ის
+ * შეცვალა: შეუვსებელ ვენდორზე ცარიელი ჩაწერა თბილისში მიტანას ჩართავდა.
+ *
+ * ცარიელი ველის აზრი ვენდორის ფორმის იგივეა: თბილისზე პლატფორმის
+ * ტარიფი, რეგიონებზე „არ მიაქვს".
+ */
+export async function setVendorTerms(
+  vendorId: string,
+  input: {
+    commissionPercent: number | null;
+    delivery?: { tbilisi: number | null; regions: number | null };
+  },
+  maxDeliveryFee: number
+): Promise<Pick<Vendor, "commissionPercent" | "delivery" | "deliveryFee">> {
+  const { commissionPercent, delivery } = input;
+  if (
+    commissionPercent !== null &&
+    (!Number.isFinite(commissionPercent) || commissionPercent < 0 || commissionPercent > 100)
+  ) {
+    throw new VendorStatusError("საკომისიო 0-დან 100 პროცენტამდე უნდა იყოს");
+  }
+  for (const fee of delivery ? [delivery.tbilisi, delivery.regions] : []) {
+    if (fee !== null && (!Number.isFinite(fee) || fee < 0 || fee > maxDeliveryFee)) {
+      throw new VendorStatusError(`მიტანის ტარიფი 0-დან ${maxDeliveryFee} ლარამდე უნდა იყოს`);
+    }
+  }
+
+  const ref = adminDb.collection(COLLECTIONS.vendors).doc(vendorId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new VendorStatusError("ვენდორი ვერ მოიძებნა");
+  const vendor = snap.data() as Vendor;
+
+  await ref.update({
+    commissionPercent,
+    ...(delivery
+      ? {
+          "delivery.tbilisi": delivery.tbilisi,
+          "delivery.regions": delivery.regions,
+          // ძველი ველი აღარაფერს ნიშნავს და ეკრანზე აღარ უნდა ტყუოდეს
+          deliveryFee: null,
+        }
+      : {}),
+    updatedAt: Date.now(),
+  });
+
+  const after = (await ref.get()).data() as Vendor;
+
+  const lines = [
+    `საკომისიო: ${commissionPercent === null ? "პლატფორმის საერთო" : `${commissionPercent}%`}`,
+    ...(delivery
+      ? [
+          `მიტანა თბილისში: ${delivery.tbilisi === null ? "პლატფორმის საერთო ტარიფით" : `${delivery.tbilisi} ₾`}`,
+          `მიტანა რეგიონებში: ${delivery.regions === null ? "არ მიგაქვთ" : `${delivery.regions} ₾`}`,
+        ]
+      : []),
+  ];
+  await notify([
+    {
+      uid: vendor.ownerUid ?? vendorId,
+      type: "vendor.terms",
+      title: "თქვენი პირობები შეიცვალა",
+      body: `ადმინისტრაციამ განაახლა: ${lines.join(", ")}. ახალი პირობები ახალ შეკვეთებზე მოქმედებს.`,
+      href: "/vendor/profile",
+    },
+  ]);
+
+  return {
+    commissionPercent: after.commissionPercent ?? null,
+    delivery: after.delivery,
+    deliveryFee: after.deliveryFee ?? null,
+  };
+}
+
+/**
  * დამტკიცება ან აღდგენა.
  *
  * ვენდორის სტატუსი და მფლობელის როლი ატომურად იცვლება, რომ შუალედური

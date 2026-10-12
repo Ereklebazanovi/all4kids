@@ -33,6 +33,15 @@ import { MAX_ACTIVE_POSTS, closeAction, closedLabel } from "@/lib/community-inpu
  * განცხადებებით აივსებოდა, ანუ ზუსტად ის მოხდებოდა, რისგანაც ვადა იცავს.
  */
 export default function MyCommunityPostsPage() {
+  /* ანგარიშზე მიბმული (`key`): ადრე სია მხოლოდ ერთხელ იტვირთებოდა და
+     ანგარიშის შეცვლის შემდეგ წინა ადამიანის განცხადებებს აჩვენებდა
+     (j6-account A1). ახალი `key` სიას თავიდან კითხულობს, ძველი პასუხი კი
+     მოხსნილ კომპონენტს ვეღარ შეეხება. */
+  const { firebaseUser } = useAuth();
+  return <MyPosts key={firebaseUser?.uid ?? ""} />;
+}
+
+function MyPosts() {
   const router = useRouter();
   const { isSignedIn, loading } = useAuth();
 

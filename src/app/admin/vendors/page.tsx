@@ -240,7 +240,17 @@ export default function AdminVendorsPage() {
                   )}
 
                   {vendor.status === "approved" && (
-                    <VendorTerms vendor={vendor} settings={settings} />
+                    <VendorTerms
+                      vendor={vendor}
+                      settings={settings}
+                      onSaved={(patch) =>
+                        setVendors((previous) =>
+                          previous.map((item) =>
+                            item.id === vendor.id ? { ...item, ...patch } : item
+                          )
+                        )
+                      }
+                    />
                   )}
                 </div>
 
@@ -437,36 +447,76 @@ function VendorBookings({ vendor }: { vendor: Vendor }) {
   );
 }
 
+/** ვენდორის ახლანდელი ზონური ტარიფები, ძველი ერთზონიანი ველის ჩათვლით */
+function zoneFees(vendor: Vendor): { tbilisi: number | null; regions: number | null } {
+  if (vendor.delivery) {
+    return { tbilisi: vendor.delivery.tbilisi ?? null, regions: vendor.delivery.regions ?? null };
+  }
+  return { tbilisi: vendor.deliveryFee ?? null, regions: vendor.deliveryFee ?? null };
+}
+
+const asField = (value: number | null) => (value === null ? "" : String(value));
+
+/**
+ * ინდივიდუალური პირობები.
+ *
+ * მიტანა ზონებად იწერება, რადგან checkout სწორედ ზონებს კითხულობს. ადრე
+ * აქ ერთი ველი იყო, რომელიც ძველ `deliveryFee`-ს წერდა: ადმინი 6 ლარს
+ * ინახავდა, მყიდველი კი ისევ 5-ს იხდიდა (j6-admin AD5). შენახვა სერვერზეა,
+ * რომ ვენდორმა ცვლილება გაიგოს, ბარათი კი სერვერის პასუხს აჩვენებს.
+ */
 function VendorTerms({
   vendor,
   settings,
+  onSaved,
 }: {
   vendor: Vendor;
   settings: PlatformSettings | null;
+  onSaved: (patch: Pick<Vendor, "commissionPercent" | "delivery" | "deliveryFee">) => void;
 }) {
+  const fees = zoneFees(vendor);
   const [open, setOpen] = useState(false);
-  const [commission, setCommission] = useState(
-    vendor.commissionPercent?.toString() ?? ""
-  );
-  const [delivery, setDelivery] = useState(vendor.deliveryFee?.toString() ?? "");
+  const [commission, setCommission] = useState(asField(vendor.commissionPercent));
+  const [tbilisi, setTbilisi] = useState(asField(fees.tbilisi));
+  const [regions, setRegions] = useState(asField(fees.regions));
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
 
-  const custom =
-    vendor.commissionPercent !== null || vendor.deliveryFee !== null;
+  const custom = vendor.commissionPercent !== null || Boolean(vendor.delivery) || vendor.deliveryFee !== null;
+  const fallbackFee = settings?.defaultDeliveryFee ?? "?";
+
+  function startEditing() {
+    // ფორმა ყოველ გახსნაზე ბოლო შენახულიდან ივსება
+    const latest = zoneFees(vendor);
+    setCommission(asField(vendor.commissionPercent));
+    setTbilisi(asField(latest.tbilisi));
+    setRegions(asField(latest.regions));
+    setError("");
+    setOpen(true);
+  }
 
   async function save() {
     setBusy(true);
     setError("");
     try {
-      await withTimeout(
+      /* მიტანა მხოლოდ მაშინ იგზავნება, როცა შეიცვალა: შეუვსებელ ვენდორზე
+         ცარიელი ჩაწერა თბილისში მიტანას ჩართავდა. */
+      const deliveryChanged =
+        tbilisi.trim() !== asField(fees.tbilisi) || regions.trim() !== asField(fees.regions);
+      const saved = await withTimeout(
         setVendorTerms(vendor.id, {
           commissionPercent: commission.trim() === "" ? null : Number(commission),
-          deliveryFee: delivery.trim() === "" ? null : Number(delivery),
+          ...(deliveryChanged
+            ? {
+                delivery: {
+                  tbilisi: tbilisi.trim() === "" ? null : Number(tbilisi),
+                  regions: regions.trim() === "" ? null : Number(regions),
+                },
+              }
+            : {}),
         })
       );
-      setSaved(true);
+      onSaved(saved);
       setOpen(false);
     } catch (caught) {
       setError(actionError(caught));
@@ -478,13 +528,15 @@ function VendorTerms({
   if (!open) {
     return (
       <button
-        onClick={() => setOpen(true)}
+        onClick={startEditing}
         className="tnum mt-1.5 text-xs text-secondary-700 hover:underline"
       >
-        {saved || custom
+        {custom
           ? `პირობები: საკომისიო ${
               vendor.commissionPercent ?? settings?.defaultCommissionPercent ?? "?"
-            }%, მიტანა ${vendor.deliveryFee ?? settings?.defaultDeliveryFee ?? "?"} ₾`
+            }%, მიტანა თბილისში ${fees.tbilisi ?? fallbackFee} ₾, რეგიონებში ${
+              fees.regions === null ? "არ მიაქვს" : `${fees.regions} ₾`
+            }`
           : "ინდივიდუალური პირობები"}
       </button>
     );
@@ -507,15 +559,28 @@ function VendorTerms({
       </label>
 
       <label className="flex flex-col gap-1">
-        <span className="text-xs text-gray-600">მიტანა, ₾</span>
+        <span className="text-xs text-gray-600">თბილისი, ₾</span>
         <Input
           type="number"
           min={0}
           step="0.5"
           className="w-24"
           placeholder={String(settings?.defaultDeliveryFee ?? "")}
-          value={delivery}
-          onChange={(event) => setDelivery(event.target.value)}
+          value={tbilisi}
+          onChange={(event) => setTbilisi(event.target.value)}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-xs text-gray-600">რეგიონები, ₾</span>
+        <Input
+          type="number"
+          min={0}
+          step="0.5"
+          className="w-24"
+          placeholder="არ მიაქვს"
+          value={regions}
+          onChange={(event) => setRegions(event.target.value)}
         />
       </label>
 
@@ -532,19 +597,15 @@ function VendorTerms({
         </div>
       )}
 
-      {/* ციფრები და არა სიტყვა „ნაგულისხმევი".
-
-          ძველი ტექსტი ამბობდა „ცარიელი ველი ნიშნავს პლატფორმის
-          ნაგულისხმევს", რაც ფორმალურად სწორია და პრაქტიკულად არაფერს
-          ეუბნება ადმინს: ის ვერ ხედავს, რა მოხდება, თუ ველს ცარიელს
-          დატოვებს. ნამდვილი მნიშვნელობები `settings/platform`-შია და
-          აქვე გამოსატანია. */}
+      {/* ციფრები და არა სიტყვა „ნაგულისხმევი": ადმინმა უნდა დაინახოს, რა
+          მოხდება, თუ ველს ცარიელს დატოვებს. */}
       <p className="tnum w-full text-xs leading-relaxed text-gray-500">
-        ცარიელი ველი ნიშნავს პლატფორმის საერთო პირობას: საკომისიო{" "}
-        {settings?.defaultCommissionPercent ?? "?"}%, მიტანა{" "}
-        {settings?.defaultDeliveryFee ?? "?"} ₾. შევსებული ველი მხოლოდ ამ
-        ვენდორზე მოქმედებს და საერთო პირობის შეცვლისას უცვლელი რჩება.
-        უკვე გაფორმებულ შეკვეთებს ცვლილება არ ეხება.
+        ცარიელი საკომისიო ნიშნავს პლატფორმის საერთო პირობას (
+        {settings?.defaultCommissionPercent ?? "?"}%), ცარიელი თბილისი
+        საერთო ტარიფს ({fallbackFee} ₾), ცარიელი რეგიონები კი იმას, რომ
+        მაღაზიას რეგიონებში არ მიაქვს. უფასო მიტანის ზღვარს და ვადებს მაღაზია
+        თავად მართავს. ვენდორს ცვლილება შეტყობინებით ეცნობება, უკვე
+        გაფორმებულ შეკვეთებს კი არ ეხება.
       </p>
     </div>
   );

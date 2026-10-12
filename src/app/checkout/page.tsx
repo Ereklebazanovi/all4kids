@@ -63,9 +63,31 @@ export default function CheckoutPage() {
      ადამიანი ცარიელ ველებს ხედავდა და ხანდახან წერას იწყებდა კიდეც, რასაც
      შევსება მაშინვე გადააწერდა. `filledFor` იმას ინახავს, რომელი ანგარიშით
      შეივსო ფორმა, ანუ შევსება ერთხელ ხდება და შეყვანილ ტექსტს აღარ ეხება,
-     ხოლო ანგარიშის შეცვლა ველებს ახალი პატრონისას ავსებს. */
+     ხოლო ანგარიშის შეცვლა ველებს ახალი პატრონისას ავსებს.
+
+     ანგარიშიდან გასვლისას ან სხვა ანგარიშზე გადასვლისას ველები ჯერ
+     სუფთავდება: ადრე ახალი პროფილი მხოლოდ თავის შევსებულ ველებს
+     გადააწერდა, და წინა ადამიანის ნომერი და მისამართი ეკრანზე რჩებოდა
+     (j6-account A1). ფორმა ანგარიშზე `key`-ით ვერ მიება: სტუმრის სესია
+     სწორედ გაგზავნისას იქმნება, და ახალი uid შეკვეთას შუაში გადატვირთავდა.
+     ამიტომ ითვლება მხოლოდ ნამდვილი ანგარიში, ანონიმური სესია კი არა. */
+  const owner = firebaseUser && !firebaseUser.isAnonymous ? firebaseUser.uid : null;
+  const [ownerShown, setOwnerShown] = useState<string | null>(null);
   const [filledFor, setFilledFor] = useState<string | null>(null);
-  if (profile && profile.uid !== filledFor) {
+  if (owner !== ownerShown) {
+    setOwnerShown(owner);
+    // სტუმარი, რომელიც შევიდა, იგივე ადამიანია: მისი აკრეფილი რჩება
+    if (ownerShown !== null) {
+      setName("");
+      setPhone("");
+      setEmail("");
+      setAddress("");
+      setNote("");
+      setAgreed(false);
+      setFilledFor(null);
+    }
+  }
+  if (profile && profile.uid === owner && profile.uid !== filledFor) {
     setFilledFor(profile.uid);
     if (profile.displayName) setName(profile.displayName);
     if (profile.phone) setPhone(phoneDigits(profile.phone));

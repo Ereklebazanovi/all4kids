@@ -184,7 +184,10 @@ export async function createReview(
 
   /* ერთი შეფასება ერთ ნივთზე, მიუხედავად იმისა, რამდენჯერ იყიდა.
      ალტერნატივა „თითო შესყიდვაზე თითო" იქნებოდა, ის კი იმას ნიშნავს, რომ
-     ხუთჯერ მყიდველს ხუთი ხმა აქვს და საშუალო მასზეა დამოკიდებული. */
+     ხუთჯერ მყიდველს ხუთი ხმა აქვს და საშუალო მასზეა დამოკიდებული.
+
+     ეს მოთხოვნა მხოლოდ ძველ, შემთხვევითი id-ის მქონე შეფასებებს პოულობს.
+     ახლებს id ავტორიდან და ნივთიდან აქვთ და ტრანზაქციაში მოწმდება (ქვემოთ). */
   const already = await adminDb
     .collection(COLLECTIONS.reviews)
     .where("authorUid", "==", uid)
@@ -200,7 +203,13 @@ export async function createReview(
     (userSnap.exists ? (userSnap.data() as User).displayName : "") || "მყიდველი";
 
   const targetRef = adminDb.collection(targetCollection).doc(input.targetId);
-  const reviewRef = adminDb.collection(COLLECTIONS.reviews).doc();
+  /* id ავტორიდან და ნივთიდან და არა შემთხვევითი. ადრე ზემოთა შემოწმება
+     ტრანზაქციის გარეთ იდგა: ორი ერთდროული მოთხოვნა ორივე „ჯერ არ
+     შეუფასებია"-ს ხედავდა და ორივე ხმა ითვლებოდა (j6-account A5). ახლა
+     მეორე იმავე დოკუმენტს ეჯახება ტრანზაქციაში. */
+  const reviewRef = adminDb
+    .collection(COLLECTIONS.reviews)
+    .doc(`${uid}_${input.targetId}`);
   const now = Date.now();
 
   /* სახელი ტრანზაქციიდან გამოაქვს, რომ შეტყობინებამ იგივე დოკუმენტი მეორედ
@@ -209,7 +218,11 @@ export async function createReview(
   let targetName = "";
 
   await adminDb.runTransaction(async (tx) => {
-    const targetSnap = await tx.get(targetRef);
+    const [targetSnap, existing] = await Promise.all([
+      tx.get(targetRef),
+      tx.get(reviewRef),
+    ]);
+    if (existing.exists) throw new ReviewError("ეს ნივთი უკვე შეაფასეთ");
     if (!targetSnap.exists) throw new ReviewError("ნივთი ვერ მოიძებნა");
 
     const target = targetSnap.data() as RatingFields & { name?: string };
@@ -231,8 +244,16 @@ export async function createReview(
       createdAt: now,
     };
 
-    tx.set(reviewRef, { id: reviewRef.id, ...review });
+    tx.create(reviewRef, { id: reviewRef.id, ...review });
     tx.update(targetRef, writeRating(nextSum, nextCount, now));
+  }).catch((error: unknown) => {
+    /* ორი ერთდროული გაგზავნიდან მეორე შეიძლება `create`-ზე დაეჯახოს
+       (ALREADY_EXISTS, კოდი 6) და არა წაკითხვაზე: მომხმარებლისთვის ესეც
+       იგივე ამბავია. */
+    if ((error as { code?: number }).code === 6) {
+      throw new ReviewError("ეს ნივთი უკვე შეაფასეთ");
+    }
+    throw error;
   });
 
   /* შეფასება ვენდორისთვის ამბავია და დღემდე ჩუმად იწერებოდა: ვარსკვლავები

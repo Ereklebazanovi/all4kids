@@ -5,7 +5,9 @@ import {
   limit as fsLimit,
   orderBy,
   query,
-  writeBatch,
+  runTransaction,
+  startAfter,
+  type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
@@ -21,42 +23,70 @@ import type { AppNotification } from "@/types";
  */
 const FEED_LIMIT = 20;
 
+/** სად გაგრძელდეს „მეტის ჩვენება". `null`: მეტი აღარაფერია. */
+export type NotificationCursor = QueryDocumentSnapshot | null;
+
+/**
+ * ერთი გვერდი, ახლებით. `after` წინა გვერდის ბოლო დოკუმენტია და არა
+ * მისი თარიღი: ერთ მილიწამში დაწერილი ორი შეტყობინებიდან თარიღით
+ * გაგრძელება ერთს გამოტოვებდა.
+ */
 export async function getNotifications(
-  uid: string
-): Promise<AppNotification[]> {
+  uid: string,
+  after?: QueryDocumentSnapshot
+): Promise<{ notes: AppNotification[]; cursor: NotificationCursor }> {
   const snap = await getDocs(
     query(
       collection(db, COLLECTIONS.users, uid, COLLECTIONS.notifications),
       orderBy("createdAt", "desc"),
+      ...(after ? [startAfter(after)] : []),
       fsLimit(FEED_LIMIT)
     )
   );
-  return snap.docs.map((d) => ({ ...(d.data() as AppNotification), id: d.id }));
+  return {
+    notes: snap.docs.map((d) => ({ ...(d.data() as AppNotification), id: d.id })),
+    cursor: snap.docs.length === FEED_LIMIT ? snap.docs[snap.docs.length - 1] : null,
+  };
 }
 
 /**
- * ყველას მონიშვნა, სიის გახსნისთანავე.
+ * ნაჩვენების მონიშვნა წაკითხულად.
  *
- * ცალკეული მონიშვნა განზრახ არ არსებობს. ის ნიშნავდა მრიცხველის
- * `increment(-1)`-ს ყოველ დაჭერაზე, ანუ ორ ადგილას დათვლილ ერთსა და იმავე
- * რიცხვს, რომელიც ერთი ჩავარდნილი ჩაწერის შემდეგ სამუდამოდ დაშორდებოდა
- * სიმართლეს (ან მინუსში წავიდოდა). გახსნა ნიშნავს „ვნახე", და მრიცხველი
- * ერთი ჩაწერით ნულდება.
+ * ადრე გახსნა მრიცხველს ნულზე წერდა, თუმცა სიაში მხოლოდ ბოლო ოცი ჩანდა:
+ * 37 წაუკითხავიდან 17 ისე „იკითხებოდა", რომ ადამიანს არ უნახავს (j6-admin
+ * AD12). ახლა მრიცხველი ზუსტად იმდენით მცირდება, რამდენიც მართლა
+ * მოინიშნა, ძველები კი „მეტის ჩვენებით" ჩანს.
+ *
+ * ტრანზაქციაშია, რადგან ერთი და იგივე სია ორ ჩანართში შეიძლება ერთდროულად
+ * გაიხსნას: ორივე ერთსა და იმავე ჩანაწერს დათვლიდა და მრიცხველს ორჯერ
+ * დააკლებდა. ტრანზაქცია ხელახლა კითხულობს, რა არის ჯერ ისევ წაუკითხავი,
+ * და მხოლოდ მას ითვლის. ცალკეული დაჭერით მონიშვნა კვლავ განზრახ არ
+ * არსებობს: ნახვა ნიშნავს „ვნახე".
  */
-export async function markAllRead(
+export async function markShownRead(
   uid: string,
   notes: AppNotification[]
 ): Promise<void> {
   const unread = notes.filter((note) => !note.read);
   if (unread.length === 0) return;
 
-  const batch = writeBatch(db);
-  for (const note of unread) {
-    batch.update(
-      doc(db, COLLECTIONS.users, uid, COLLECTIONS.notifications, note.id),
-      { read: true }
-    );
-  }
-  batch.update(doc(db, COLLECTIONS.users, uid), { unreadNotifications: 0 });
-  await batch.commit();
+  const userRef = doc(db, COLLECTIONS.users, uid);
+  const refs = unread.map((note) =>
+    doc(db, COLLECTIONS.users, uid, COLLECTIONS.notifications, note.id)
+  );
+
+  await runTransaction(db, async (tx) => {
+    const [userSnap, ...snaps] = await Promise.all([
+      tx.get(userRef),
+      ...refs.map((ref) => tx.get(ref)),
+    ]);
+    const fresh = snaps.filter((snap) => snap.exists() && snap.data().read !== true);
+    if (fresh.length === 0) return;
+
+    for (const snap of fresh) tx.update(snap.ref, { read: true });
+    const current = Number(userSnap.data()?.unreadNotifications ?? 0);
+    tx.update(userRef, {
+      unreadNotifications: Math.max(0, (Number.isFinite(current) ? current : 0) - fresh.length),
+    });
+  });
 }

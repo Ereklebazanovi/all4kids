@@ -297,10 +297,26 @@ const STATUS_NOTICE: Record<BookingStatus, { title: string; body: string }> = {
 };
 
 /**
+ * სად შეიძლება გადავიდეს ჯავშანი. იგივე სიაა, რასაც ვენდორის ეკრანი
+ * ღილაკებად ხატავს; დასრულებული და გაუქმებული საბოლოოა.
+ */
+const NEXT_STATUS: Record<BookingStatus, BookingStatus[]> = {
+  new: ["contacted", "cancelled"],
+  contacted: ["completed", "cancelled"],
+  completed: [],
+  cancelled: [],
+};
+
+/**
  * სტატუსის შეცვლა ვენდორის მიერ.
  *
  * `vendorId` მოწმდება აქ და არა მხოლოდ წესებში: ეს ჩაწერა Admin SDK-ით
  * ხდება, ანუ წესებს გვერდს უვლის და ერთადერთი ბარიერი სწორედ ეს შემოწმებაა.
+ *
+ * გადასვლის წესიც აქაა და არა მხოლოდ ეკრანზე: ადრე პირდაპირი მოთხოვნა
+ * დასრულებულ ჯავშანს უკან აბრუნებდა, ორი ერთდროული დაჭერა კი მშობელს ორ
+ * შეტყობინებას უგზავნიდა (j6-vendor V9). ამიტომ შემოწმება ტრანზაქციაშია,
+ * და იგივე სტატუსზე განმეორებული დაჭერა არაფერს წერს და არავის ატყობინებს.
  */
 export async function setBookingStatus(
   bookingId: string,
@@ -308,16 +324,28 @@ export async function setBookingStatus(
   status: BookingStatus
 ): Promise<void> {
   const ref = adminDb.collection(COLLECTIONS.bookingRequests).doc(bookingId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new BookingError("მოთხოვნა ვერ მოიძებნა");
 
-  const booking = snap.data() as BookingRequest;
-  if (booking.vendorId !== vendorId) {
-    throw new BookingError("ეს მოთხოვნა თქვენი არ არის");
-  }
-  if (booking.status === status) return;
+  const booking = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new BookingError("მოთხოვნა ვერ მოიძებნა");
 
-  await ref.update({ status, updatedAt: Date.now() });
+    const current = snap.data() as BookingRequest;
+    if (current.vendorId !== vendorId) {
+      throw new BookingError("ეს მოთხოვნა თქვენი არ არის");
+    }
+    if (current.status === status) return null;
+    if (!NEXT_STATUS[current.status]?.includes(status)) {
+      throw new BookingError(
+        current.status === "completed" || current.status === "cancelled"
+          ? "ეს ჯავშანი უკვე დახურულია და მისი სტატუსი აღარ იცვლება. განაახლეთ გვერდი."
+          : "ჯავშანი ამ სტატუსზე პირდაპირ ვერ გადავა. განაახლეთ გვერდი."
+      );
+    }
+
+    tx.update(ref, { status, updatedAt: Date.now() });
+    return current;
+  });
+  if (!booking) return;
 
   const notice = STATUS_NOTICE[status];
   await notify([

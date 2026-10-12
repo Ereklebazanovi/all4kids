@@ -444,6 +444,32 @@ async function happyPath(ctx) {
   check("ორჯერ არ გადის", twice.status, 400);
   check("საშუალო არ შეცვლილა", (await readProduct(productId)).ratingAvg, 5);
 
+  /* A5: ორი ერთდროული გაგზავნა. ადრე ორივე გადიოდა და ხმა ორჯერ ითვლებოდა. */
+  const raceProduct = await makeProduct(ctx.vendorId);
+  const raceOrder = await makeOrder(ctx.customerUid, ctx.vendorId, raceProduct);
+  const raceBody = (rating) => ({
+    targetType: "product",
+    targetId: raceProduct,
+    sourceId: raceOrder,
+    rating,
+  });
+  const race = await Promise.all([
+    review(ctx.customerToken, raceBody(5)),
+    review(ctx.customerToken, raceBody(1)),
+  ]);
+  check(
+    "ერთდროულიდან ერთი გადის",
+    race.map((r) => r.status).sort().join(","),
+    "200,400"
+  );
+  check("ხმა ერთხელ დაითვალა", (await readProduct(raceProduct)).ratingCount, 1);
+  const raceReviews = await db
+    .collection("reviews")
+    .where("authorUid", "==", ctx.customerUid)
+    .where("targetId", "==", raceProduct)
+    .get();
+  check("შეფასება ერთია", raceReviews.size, 1);
+
   return { productId, orderId };
 }
 

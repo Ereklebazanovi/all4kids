@@ -6,7 +6,8 @@ import { Bell } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
   getNotifications,
-  markAllRead,
+  markShownRead,
+  type NotificationCursor,
 } from "@/services/notifications";
 import PushToggle from "@/components/pwa/PushToggle";
 import { formatDateTime } from "@/lib/format";
@@ -19,11 +20,24 @@ import type { AppNotification } from "@/types";
  * მოთხოვნიდან: პროფილს `AuthContext` ისედაც `onSnapshot`-ით უსმენს, ანუ
  * ციფრი უკვე ღია არხით ჩამოდის, ცოცხლად ახლდება და გვერდის გახსნას
  * არაფერს მატებს. თავად სია მხოლოდ ზარის დაჭერისას იკითხება.
+ *
+ * ზარი ანგარიშზეა მიბმული (`key`): ერთ ბრაუზერში ანგარიშის შეცვლისას
+ * წინა ადამიანის სია ეკრანზე რჩებოდა (j6-account A1). ახალი `key` ზარს
+ * თავიდან აწყობს, ძველი ანგარიშის დაგვიანებული პასუხი კი უკვე მოხსნილ
+ * კომპონენტს ვეღარ შეეხება.
  */
 export default function NotificationBell() {
-  const { firebaseUser, profile, isSignedIn } = useAuth();
+  const { firebaseUser, isSignedIn } = useAuth();
+  if (!isSignedIn || !firebaseUser) return null;
+  return <AccountBell key={firebaseUser.uid} />;
+}
+
+function AccountBell() {
+  const { firebaseUser, profile } = useAuth();
   const [open, setOpen] = useState(false);
   const [notes, setNotes] = useState<AppNotification[] | null>(null);
+  const [cursor, setCursor] = useState<NotificationCursor>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
   const unread = profile?.unreadNotifications ?? 0;
@@ -47,7 +61,7 @@ export default function NotificationBell() {
     };
   }, [open]);
 
-  if (!isSignedIn || !firebaseUser) return null;
+  if (!firebaseUser) return null;
 
   async function toggle() {
     if (open) {
@@ -58,12 +72,30 @@ export default function NotificationBell() {
     if (!firebaseUser) return;
 
     try {
-      const list = await getNotifications(firebaseUser.uid);
-      setNotes(list);
-      // გახსნა ნიშნავს „ვნახე": მრიცხველი ერთი ჩაწერით ნულდება
-      await markAllRead(firebaseUser.uid, list);
+      const page = await getNotifications(firebaseUser.uid);
+      setNotes(page.notes);
+      setCursor(page.cursor);
+      // ნახვა ნიშნავს „ვნახე", მაგრამ მხოლოდ იმას, რაც მართლა ჩანს
+      await markShownRead(firebaseUser.uid, page.notes);
     } catch {
-      setNotes([]);
+      setNotes((current) => current ?? []);
+    }
+  }
+
+  /* ძველი წაუკითხავები აქედან ჩანს. მის გარეშე ისინი მრიცხველში სამუდამოდ
+     დარჩებოდნენ, რადგან ზარი ყოველთვის მხოლოდ ბოლო ოცს აჩვენებს. */
+  async function showMore() {
+    if (!firebaseUser || !cursor) return;
+    setLoadingMore(true);
+    try {
+      const page = await getNotifications(firebaseUser.uid, cursor);
+      setNotes((current) => [...(current ?? []), ...page.notes]);
+      setCursor(page.cursor);
+      await markShownRead(firebaseUser.uid, page.notes);
+    } catch {
+      // სია ადგილზე რჩება, ღილაკი კი ხელახლა ცდის საშუალებას იძლევა
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -130,6 +162,18 @@ export default function NotificationBell() {
                   </li>
                 );
               })}
+              {cursor && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={showMore}
+                    disabled={loadingMore}
+                    className="w-full px-4 py-3 text-sm font-medium text-secondary-700 hover:bg-gray-50 disabled:text-gray-400"
+                  >
+                    {loadingMore ? "იტვირთება" : "მეტის ჩვენება"}
+                  </button>
+                </li>
+              )}
             </ul>
           )}
 

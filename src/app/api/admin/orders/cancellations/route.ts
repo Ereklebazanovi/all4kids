@@ -59,6 +59,13 @@ export interface CancellationRow {
    */
   refundStarted: boolean;
   /**
+   * ვენდორის წილი უკვე გადაირიცხა. მაშინ გაუქმება ბალანსს აღარ ეხება:
+   * წილი ვალად იწერება და მომდევნო გადარიცხვას აკლდება (`cancelSubOrder`).
+   * რიგის ტექსტი ადრე ორივე შემთხვევაში ბალანსის შემცირებას ჰპირდებოდა
+   * (j6-admin AD13).
+   */
+  paidOut: boolean;
+  /**
    * მაღაზიის ინიციატივით რამდენი შეკვეთა გაუქმდა აქამდე (`cancelCount`).
    * ვენდორის წესების 15.1 სისტემატურ გაუქმებას შეჩერების საფუძვლად
    * ასახელებს, და ადმინმა ეს რიცხვი სწორედ დადასტურების მომენტში უნდა
@@ -192,6 +199,7 @@ export async function GET(request: Request) {
           refundAmount: sub.itemsTotal + sub.deliveryFee,
           bankPaid: Boolean(order.bogOrderId),
           refundStarted: Boolean(sub.refundStartedAt),
+          paidOut: (sub.paidOutAt ?? null) !== null,
           vendorCancelCount: vendorCancels.get(sub.vendorId) ?? 0,
         };
       })

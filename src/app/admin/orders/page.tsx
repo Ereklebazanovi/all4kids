@@ -552,6 +552,16 @@ function OrderDetailPanel({
   );
 }
 
+/**
+ * რა ემართება ვენდორის წილს. უკვე გადარიცხულ წილს ბალანსი აღარ აკლდება,
+ * ის ვალად იწერება (j6-admin AD13), და ადმინმა ეს დადასტურებამდე უნდა იცოდეს.
+ */
+function vendorShare(row: CancellationRow): string {
+  return row.paidOut
+    ? `ვენდორს ${gel(row.vendorEarnings)} უკვე გადაერიცხა, ამიტომ ეს თანხა ვალად ჩაიწერება და მომდევნო გადარიცხვას გამოაკლდება`
+    : `ვენდორის ბალანსს დააკლდება ${gel(row.vendorEarnings)}`;
+}
+
 /** რიგის წამოღება. კომპონენტის გარეთ, რომ ეფექტში მხოლოდ ჯაჭვი დარჩეს. */
 async function fetchCancellations(
   user: FirebaseUser
@@ -752,9 +762,9 @@ function CancellationQueue() {
         !pendingPaid
           ? "შეკვეთა გადახდილი არ არის, ანუ თანხა არსად მოძრაობს. მარაგი დაბრუნდება."
           : auto
-            ? `მყიდველს ბანკიდან ავტომატურად დაუბრუნდება ${gel(pending.refundAmount)}, ვენდორის ბალანსს დააკლდება ${gel(pending.vendorEarnings)}, მარაგი დაბრუნდება.`
+            ? `მყიდველს ბანკიდან ავტომატურად დაუბრუნდება ${gel(pending.refundAmount)}, ${vendorShare(pending)}, მარაგი დაბრუნდება.`
             : manualRefund
-              ? `ბანკს არაფერი გაეგზავნება: ჩაიწერება, რომ ${gel(pending.refundAmount)} manager.bog.ge-ზე ხელით დააბრუნეთ. ვენდორის ბალანსს დააკლდება ${gel(pending.vendorEarnings)}, მარაგი დაბრუნდება.`
+              ? `ბანკს არაფერი გაეგზავნება: ჩაიწერება, რომ ${gel(pending.refundAmount)} manager.bog.ge-ზე ხელით დააბრუნეთ. ${vendorShare(pending)}, მარაგი დაბრუნდება.`
               : `ეს გადახდა ბანკთან კავშირის გარეშე მოხდა, ამიტომ ${gel(pending.refundAmount)} ავტომატურად ვერ დაბრუნდება. ნამდვილი გადახდა თუ იყო, დააბრუნეთ manager.bog.ge-ზე და მონიშნეთ ქვემოთ.`,
         "ეს ნაბიჯი უკან აღარ იხსნება.",
       ].join(" ")
@@ -837,13 +847,26 @@ function CancellationQueue() {
                       {" "}
                       {gel(row.refundAmount)}
                     </span>
-                    , მიტანის ტარიფის ჩათვლით. მარაგი დაბრუნდება და ვენდორის
-                    ბალანსს
-                    <span className="tnum font-semibold text-gray-900">
-                      {" "}
-                      {gel(row.vendorEarnings)}{" "}
-                    </span>
-                    დააკლდება.
+                    , მიტანის ტარიფის ჩათვლით. მარაგი დაბრუნდება.
+                    {row.paidOut ? (
+                      <>
+                        {" "}ვენდორს ეს თანხა უკვე გადაერიცხა, ამიტომ
+                        <span className="tnum font-semibold text-gray-900">
+                          {" "}
+                          {gel(row.vendorEarnings)}{" "}
+                        </span>
+                        ვალად ჩაიწერება და მომდევნო გადარიცხვას გამოაკლდება.
+                      </>
+                    ) : (
+                      <>
+                        {" "}ვენდორის ბალანსს
+                        <span className="tnum font-semibold text-gray-900">
+                          {" "}
+                          {gel(row.vendorEarnings)}{" "}
+                        </span>
+                        დააკლდება.
+                      </>
+                    )}
                     {!row.bankPaid &&
                       " ეს გადახდა ბანკთან კავშირის გარეშე მოხდა, ამიტომ თანხა ავტომატურად ვერ დაბრუნდება."}
                     {isReturn &&

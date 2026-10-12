@@ -608,6 +608,26 @@ async function statusScenario(ctx, bookingId) {
   const completedNote = await lastNotification(ctx.customerUid);
   check("დასრულების შეტყობინება შესრულებულ მოქმედებას ამბობს", completedNote?.title, "ჯავშანი დასრულებულად აღინიშნა");
   check("დასრულების ბმული კონკრეტულ ჯავშანზე მიდის", completedNote?.href, `/orders#booking-${bookingId}`);
+
+  /* V9: დასრულებული საბოლოოა, განმეორებული დაჭერა კი ჩუმია */
+  const unreadAfterDone = await unreadCount(ctx.customerUid);
+  const back = await api("/api/vendor/bookings/status", {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: { bookingId, status: "contacted" },
+  });
+  check("დასრულებული უკან არ ბრუნდება", back.status, 400);
+  check("მიზეზი დახურვას ამბობს", back.data.error?.includes("დახურულია"), true);
+  check("სტატუსი ისევ completed", (await readBooking(bookingId)).status, "completed");
+  const again = await Promise.all([1, 2].map(() =>
+    api("/api/vendor/bookings/status", {
+      token: ctx.vendorToken,
+      method: "POST",
+      body: { bookingId, status: "completed" },
+    })
+  ));
+  check("განმეორებული დაჭერა შეცდომას არ აჩენს", again.map((r) => r.status).join(","), "200,200");
+  check("მშობელს მეორე შეტყობინება არ მისვლია", await unreadCount(ctx.customerUid), unreadAfterDone);
 }
 
 async function rulesScenario(ctx, serviceId) {

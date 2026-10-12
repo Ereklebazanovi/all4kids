@@ -11,7 +11,6 @@ import {
   orderBy,
   query,
   sum,
-  updateDoc,
   where,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase/clientApp";
@@ -306,12 +305,26 @@ export async function rejectService(
  */
 export async function setVendorTerms(
   vendorId: string,
-  terms: { commissionPercent: number | null; deliveryFee: number | null }
-): Promise<void> {
-  await updateDoc(doc(db, COLLECTIONS.vendors, vendorId), {
-    ...terms,
-    updatedAt: Date.now(),
+  terms: {
+    commissionPercent: number | null;
+    /** მხოლოდ მაშინ, როცა ადმინმა მიტანა შეცვალა */
+    delivery?: { tbilisi: number | null; regions: number | null };
+  }
+): Promise<Pick<Vendor, "commissionPercent" | "delivery" | "deliveryFee">> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/admin/vendors/terms", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ vendorId, ...terms }),
   });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.terms) {
+    throw new Error(data.error ?? "პირობები ვერ შეინახა");
+  }
+  return data.terms;
 }
 
 /**

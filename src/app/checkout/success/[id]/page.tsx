@@ -27,11 +27,23 @@ import type { Order } from "@/types";
 const VERIFY_ATTEMPTS = 6;
 const VERIFY_INTERVAL_MS = 2500;
 
+/**
+ * გვერდი ანგარიშზეა მიბმული (`key`). ერთ ბრაუზერში ანგარიშის შეცვლისას
+ * წინა ადამიანის შეკვეთა ეკრანზე რჩებოდა: ახალი ანგარიშის წაკითხვა
+ * წესებზე ვარდებოდა და გვერდი ძველს აჩვენებდა (j6-account A1). სტუმრის
+ * ანგარიშად გადაქცევა uid-ს არ ცვლის (`linkWithCredential`), ანუ გვერდი
+ * ამ დროს თავიდან არ იტვირთება.
+ */
 export default function OrderResultPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const { firebaseUser } = useAuth();
+  return <OrderResult key={firebaseUser?.uid ?? ""} params={params} />;
+}
+
+function OrderResult({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { firebaseUser, loading, isGuest } = useAuth();
   const [order, setOrder] = useState<Order | null>(null);

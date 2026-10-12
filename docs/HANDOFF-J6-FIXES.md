@@ -90,7 +90,7 @@ were written by another model.
    plan: delete `payout` (payouts then refuse until filled) or refuse with a
    clear message. Success text only after the real write.
 
-### Claude, batch 2
+### Claude, batch 2 `[Done 13 Oct, 26bd3b9]`
 
 5. **A1 / V6 / AD3**: after switching accounts in the same browser the
    previous person's data stays on screen: the notification bell list, the

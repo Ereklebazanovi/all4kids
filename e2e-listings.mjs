@@ -913,6 +913,69 @@ async function suspendedScenario(ctx) {
   check("აღდგენისას მიზეზი წაიშალა", after.statusReason ?? null, null);
 }
 
+/**
+ * მაღაზიის ჩანაწერი პირადია, საჯარო ნაწილი კი სერვერიდან მოდის.
+ *
+ * ადრე `vendors/{id}` ყველასთვის იკითხებოდა, შესვლის გარეშეც: საბანკო
+ * ანგარიში, პირადი ნომერი, ბალანსი და ვალი (j6-vendor V1). მფლობელს კი
+ * ყველაფრის შეცვლა შეეძლო, რაც ცალკე არ იყო ჩაკეტილი: თანხმობის ჩანაწერი,
+ * მფლობელი, გაყინული მისამართი, გაუქმებების მრიცხველი (V2).
+ * შემოწმება ნამდვილ წესებზეა, ნამდვილი ტოკენებით: Admin SDK წესებს
+ * გვერდს უვლის და ვერაფერს დაამტკიცებდა.
+ */
+async function vendorPrivacyScenario(ctx) {
+  console.log("\n11. მაღაზიის ჩანაწერი პირადია");
+
+  const docUrl = (id) =>
+    `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/vendors/${id}`;
+  const readAs = async (idToken, id) =>
+    (
+      await fetch(docUrl(id), {
+        headers: idToken ? { Authorization: `Bearer ${idToken}` } : {},
+      })
+    ).status;
+
+  check("შესვლის გარეშე არ იკითხება", await readAs(null, ctx.vendorId), 403);
+  check("სხვა მაღაზია ვერ კითხულობს", await readAs(ctx.otherVendorToken, ctx.vendorId), 403);
+  check("მფლობელი კითხულობს", await readAs(ctx.vendorToken, ctx.vendorId), 200);
+  check("ადმინი კითხულობს", await readAs(ctx.adminToken, ctx.vendorId), 200);
+
+  const path = `vendors/${ctx.vendorId}`;
+  for (const [field, value] of [
+    ["acceptedTerms", { mapValue: { fields: { version: { stringValue: "0" } } } }],
+    ["ownerUid", { stringValue: ctx.otherVendorId }],
+    ["slug", { stringValue: "e2e-stolen" }],
+    ["cancelCount", { integerValue: "0" }],
+    ["statusReason", { nullValue: null }],
+    ["pendingBalance", { integerValue: "1000" }],
+  ]) {
+    check(`მფლობელი ვერ ცვლის: ${field}`, await restPatch(ctx.vendorToken, path, { [field]: value }), 403);
+  }
+  check(
+    "მფლობელი ცვლის აღწერას",
+    await restPatch(ctx.vendorToken, path, {
+      description: { stringValue: `${TAG} აღწერა` },
+      updatedAt: { integerValue: String(Date.now()) },
+    }),
+    200
+  );
+
+  const pub = await api(`/api/vendors/public?ids=${ctx.vendorId},${ctx.otherVendorId}`);
+  check("საჯარო ნაწილი სერვერიდან მოდის", pub.status, 200);
+  const shop = pub.data.vendors?.[ctx.vendorId] ?? {};
+  check("სახელი ჩანს", shop.businessName, `${TAG} მაღაზია 1`);
+  check("ნომერი ჩანს", shop.phone, "555000000");
+  check("მიტანის პირობები ჩანს", shop.delivery?.tbilisi, 5);
+  check(
+    "პირადი ველი არცერთი",
+    ["payout", "taxId", "pendingBalance", "payoutDebt", "ownerUid", "acceptedTerms", "cancelCount"]
+      .filter((key) => key in shop),
+    []
+  );
+  const tooMany = Array.from({ length: 31 }, (_, index) => `x${index}`).join(",");
+  check("ზედმეტად ბევრი მაღაზია ერთად არ გადის", (await api(`/api/vendors/public?ids=${tooMany}`)).status, 400);
+}
+
 /* ---------- გაშვება ---------- */
 
 async function main() {
@@ -934,6 +997,7 @@ async function main() {
   await categoryRequestScenario(ctx);
   await rulesScenario(ctx, productId);
   await suspendedScenario(ctx);
+  await vendorPrivacyScenario(ctx);
 
   console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
 }

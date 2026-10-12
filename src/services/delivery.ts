@@ -1,6 +1,4 @@
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/clientApp";
-import { COLLECTIONS } from "@/lib/firebase/collections";
+import { getPublicVendors } from "@/services/public-vendors";
 import { getSettings } from "@/services/settings";
 import {
   deliveryDaysOf,
@@ -74,24 +72,22 @@ export async function loadDeliveryTerms(
   vendorIds: string[]
 ): Promise<DeliveryTermsSnapshot> {
   const unique = [...new Set(vendorIds)];
-  const [settings, snaps] = await Promise.all([
+  /* სერვერიდან და არა `vendors`-დან პირდაპირ: ის დოკუმენტი ბრაუზერისთვის
+     დაიხურა, რადგან მასში საბანკო ანგარიშიც ინახება (j6-vendor V1). */
+  const [settings, publicVendors] = await Promise.all([
     getSettings(),
-    Promise.all(unique.map((id) => getDoc(doc(db, COLLECTIONS.vendors, id)))),
+    getPublicVendors(unique),
   ]);
 
   const vendors = new Map<string, VendorTerms>();
-  snaps.forEach((snap, index) => {
-    if (!snap.exists()) return;
-    const vendor = snap.data() as Vendor;
-    /* დამატებითი ველი დამატებით წაკითხვას არ ნიშნავს: დოკუმენტი ისედაც
-       წაკითხულია და Firestore მთელ დოკუმენტს აბრუნებს. */
-    vendors.set(unique[index], {
+  for (const [id, vendor] of publicVendors) {
+    vendors.set(id, {
       businessName: vendor.businessName,
       legalName: vendor.legalName,
       delivery: vendor.delivery,
       deliveryFee: vendor.deliveryFee,
     });
-  });
+  }
 
   return { defaultFee: settings.defaultDeliveryFee, vendors };
 }

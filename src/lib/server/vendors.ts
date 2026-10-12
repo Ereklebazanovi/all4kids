@@ -16,6 +16,7 @@ import { notify } from "@/lib/server/notify";
 import type {
   LegalType,
   ModerationStatus,
+  PublicVendor,
   Vendor,
   VendorContacts,
   VendorStatus,
@@ -350,4 +351,40 @@ export async function setVendorStatus(
   ]);
 
   return hidden;
+}
+
+/** ერთ მოთხოვნაში რამდენი მაღაზია. კალათასა და შეკვეთების სიას ამდენი ჰყოფნის. */
+export const PUBLIC_VENDOR_LIMIT = 30;
+
+/**
+ * მაღაზიების საჯარო ნაწილი, ერთი წაკითხვა თითოზე.
+ *
+ * ველები აქ ჩამოთვლილია და არა გამოკლებული: ახალი პირადი ველი, რომელიც
+ * მაღაზიას მომავალში დაემატება, ამ პასუხში თავისით არ მოხვდება. სტატუსით
+ * არ იფილტრება: შეჩერებული მაღაზიის შეკვეთაც მყიდველის სიაში რჩება და
+ * სახელი იქაც სჭირდება.
+ */
+export async function getPublicVendors(
+  ids: string[]
+): Promise<Record<string, PublicVendor>> {
+  const unique = [...new Set(ids)].filter(Boolean).slice(0, PUBLIC_VENDOR_LIMIT);
+  if (unique.length === 0) return {};
+
+  const snaps = await adminDb.getAll(
+    ...unique.map((id) => adminDb.collection(COLLECTIONS.vendors).doc(id))
+  );
+
+  const result: Record<string, PublicVendor> = {};
+  for (const snap of snaps) {
+    if (!snap.exists) continue;
+    const vendor = snap.data() as Vendor;
+    result[snap.id] = {
+      businessName: vendor.businessName ?? "",
+      ...(vendor.legalName ? { legalName: vendor.legalName } : {}),
+      ...(vendor.delivery ? { delivery: vendor.delivery } : {}),
+      deliveryFee: vendor.deliveryFee ?? null,
+      ...(vendor.contacts?.phone ? { phone: vendor.contacts.phone } : {}),
+    };
+  }
+  return result;
 }

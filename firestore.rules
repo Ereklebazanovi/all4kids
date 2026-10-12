@@ -93,8 +93,13 @@ service cloud.firestore {
 
     // ---------- ვენდორები ----------
     match /vendors/{vendorId} {
-      // საჯარო პროფილები (მაღაზიის გვერდი)
-      allow read: if true;
+      /* მხოლოდ მფლობელი და ადმინი (j6-vendor V1). ადრე აქ `if true` იდგა,
+         ანუ ნებისმიერს, შესვლის გარეშეც, შეეძლო ყველა მაღაზიის საბანკო
+         ანგარიშის, პირადი ნომრის, ბალანსისა და ვალის წაკითხვა. წესი ველებს
+         ვერ ყოფს, ამიტომ მთელი დოკუმენტი დაიხურა. საჯარო გვერდები სერვერზე
+         იხატება, კალათა და შეკვეთების სია კი საჯარო ველებს
+         `/api/vendors/public`-დან იღებს. */
+      allow read: if isSelf(vendorId) || isAdmin();
       // „გახდი პარტნიორი", მხოლოდ საკუთარი, მხოლოდ pending, ნულოვანი ბალანსით
       /* განაცხადს კლიენტი აღარ ქმნის: ის `/api/vendor/apply`-ზე გადის.
 
@@ -113,16 +118,18 @@ service cloud.firestore {
 
          საბანკო რეკვიზიტები პირიქით, ვენდორის შესავსებია: ის განაცხადში
          არ იკითხება და პანელში ივსება. */
+      /* ჩამოთვლილია, რისი შეცვლა შეუძლია, და არა რისი არა (j6-vendor V2).
+         ძველი სია ცალკეულ ველებს კეტავდა, და ყველაფერი, რაც მასში არ
+         მოხვდა, ღია რჩებოდა: ხელშეკრულებაზე თანხმობის ჩანაწერი
+         (`acceptedTerms`), მფლობელი, გაყინული მისამართი, შეჩერების მიზეზი
+         და გაუქმებების მრიცხველი. ზუსტად ის ველებია, რასაც პროფილის
+         გვერდი წერს; ახალი ველი ამ სიაში მხოლოდ შეგნებულად ემატება. */
       allow update: if isAdmin()
         || (isSelf(vendorId)
-          && request.resource.data.status == resource.data.status
-          && request.resource.data.pendingBalance == resource.data.pendingBalance
-          && request.resource.data.get('payoutDebt', 0) == resource.data.get('payoutDebt', 0)
-          && request.resource.data.commissionPercent == resource.data.commissionPercent
-          && request.resource.data.deliveryFee == resource.data.deliveryFee
-          && request.resource.data.legalType == resource.data.legalType
-          && request.resource.data.legalName == resource.data.legalName
-          && request.resource.data.taxId == resource.data.taxId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'businessName', 'description', 'contacts', 'website', 'address',
+            'logoUrl', 'delivery', 'payout', 'updatedAt'
+          ])
           && deliveryWithinCap(request.resource.data));
       allow delete: if isAdmin();
 

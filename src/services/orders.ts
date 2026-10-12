@@ -10,6 +10,7 @@ import {
   where,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase/clientApp";
+import { getPublicVendors } from "@/services/public-vendors";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
 import type {
@@ -19,7 +20,6 @@ import type {
   OrderItem,
   Product,
   SubOrder,
-  Vendor,
 } from "@/types";
 
 /**
@@ -278,20 +278,13 @@ export interface CustomerOrder extends Order {
 
 /** ვენდორების სახელები და ნომრები ქვე-შეკვეთების მიხედვით, თითოზე ერთხელ */
 async function attachVendors(subs: SubOrder[]): Promise<CustomerOrderPart[]> {
-  const vendorIds = [...new Set(subs.map((sub) => sub.vendorId))];
-  const vendorSnaps = await Promise.all(
-    vendorIds.map((id) => getDoc(doc(db, COLLECTIONS.vendors, id)))
-  );
-  const vendors = new Map(
-    vendorSnaps
-      .filter((snap) => snap.exists())
-      .map((snap) => [snap.id, snap.data() as Vendor])
-  );
+  /* სერვერიდან: `vendors` ბრაუზერისთვის დაიხურა (j6-vendor V1). */
+  const vendors = await getPublicVendors(subs.map((sub) => sub.vendorId));
 
   return subs.map((sub) => ({
     sub,
-    vendorName: vendors.get(sub.vendorId)?.businessName ?? "მაღაზია",
-    vendorPhone: vendors.get(sub.vendorId)?.contacts?.phone,
+    vendorName: vendors.get(sub.vendorId)?.businessName || "მაღაზია",
+    vendorPhone: vendors.get(sub.vendorId)?.phone,
   }));
 }
 

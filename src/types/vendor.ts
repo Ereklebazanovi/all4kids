@@ -294,3 +294,20 @@ export interface PayoutRecord {
   recordedBy: string;
   createdAt: number;
 }
+
+/**
+ * მაღაზიის ის ნაწილი, რაც მყიდველს სჭირდება: სახელი, მიტანის პირობები და
+ * საჯარო ნომერი. ყველაფერი ის, რაც მაღაზიის საჯარო გვერდზეც ისედაც წერია.
+ *
+ * `vendors/{id}` დოკუმენტი ბრაუზერისთვის აღარ არის საჯარო (j6-vendor V1):
+ * მასში საბანკო ანგარიში, პირადი ნომერი, ბალანსი და ვალიც ინახება, და
+ * Firestore-ის წესს ველების გაყოფა არ შეუძლია. ამიტომ მყიდველი მაღაზიას
+ * სერვერიდან იღებს, მხოლოდ ამ ველებით (`/api/vendors/public`).
+ */
+export interface PublicVendor {
+  businessName: string;
+  legalName?: string;
+  delivery?: Vendor["delivery"];
+  deliveryFee: number | null;
+  phone?: string;
+}

@@ -52,7 +52,7 @@ A1, V6 and AD3; the "load error shown as empty" bug as A2, V4, AD6, AD8.
 **Verify every item in the code before fixing**; the reports are good but
 were written by another model.
 
-### Claude, batch 1 (critical)
+### Claude, batch 1 (critical) `[Done 13 Oct, bb1ea7d, rules deployed]`
 
 1. **AD1, introduced by Claude's own withdraw feature.** A shop withdraws its
    cancellation request (`withdrawCancelBySeller`), but an admin whose queue

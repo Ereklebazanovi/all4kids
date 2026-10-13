@@ -127,8 +127,12 @@ were written by another model.
 assertions passed. The new browser regression is `e2e-j6-fixes.mjs`; full
 details and limits are in `docs/audit/j6-fixes.md`. Also closed the remaining
 A1 gaps in `/orders` and `AuthContext`. The two required indexes are live and
-verified. Code publication and the category-delete rules deployment follow
-the production verification step.
+verified. Code is committed locally as `eb1a569` on
+`codex/j6-fixes-2026-10-13`. Automatic approval review rejected committing
+and pushing directly to main because production publication needs explicit
+current user approval. Approval has been requested. Main, production and
+the category-delete rules are not updated yet. After approval: merge/push,
+verify production, then deploy the rules.
 
 Screen states and copy, give the IDs and let it read the reports:
 A2/V4/AD6/AD8 (error vs empty, with retry, one pattern everywhere), A3

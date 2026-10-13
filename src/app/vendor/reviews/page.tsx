@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { getVendorReviews } from "@/services/reviews";
+import LoadError from "@/components/ui/LoadError";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import Stars from "@/components/reviews/Stars";
 import { Card, EmptyState, Skeleton } from "@/components/ui/Surface";
@@ -16,11 +17,13 @@ export default function VendorReviewsPage() {
   const { firebaseUser } = useAuth();
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!firebaseUser) return;
     getVendorReviews(firebaseUser.uid)
       .then(setReviews)
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, [firebaseUser]);
 
@@ -45,7 +48,7 @@ export default function VendorReviewsPage() {
 
       {loading ? (
         <Skeleton className="h-48" />
-      ) : reviews.length === 0 ? (
+      ) : failed ? <LoadError onRetry={() => window.location.reload()} /> : reviews.length === 0 ? (
         <EmptyState
           title="შეფასებები ჯერ არ არის"
           description="პირველი შეფასება მაშინ გამოჩნდება, როცა მყიდველი შეკვეთის ჩაბარების შემდეგ შეფასებას დატოვებს."

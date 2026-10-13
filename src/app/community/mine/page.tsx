@@ -5,12 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Button, ButtonLink } from "@/components/ui/Button";
+import LoadError from "@/components/ui/LoadError";
 import {
   Badge,
   Card,
   Container,
   EmptyState,
-  Notice,
   Skeleton,
 } from "@/components/ui/Surface";
 import { useAuth } from "@/context/AuthContext";
@@ -115,7 +115,7 @@ function MyPosts() {
 
       {error && (
         <div className="mb-4">
-          <Notice>{error}</Notice>
+          <LoadError message={error} onRetry={load} busy={busy !== ""} reconnect={false} />
         </div>
       )}
 
@@ -124,7 +124,7 @@ function MyPosts() {
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-24 w-full" />
         </div>
-      ) : posts.length === 0 ? (
+      ) : posts.length === 0 && error ? null : posts.length === 0 ? (
         <EmptyState
           title="განცხადება ჯერ არ დაგიდიათ"
           description="გააჩუქეთ ნივთები, რომლებიც აღარ გჭირდებათ, ან იპოვეთ საჭირო ნივთი სხვა მშობლებისგან. განცხადების დადება სრულიად უფასოა."

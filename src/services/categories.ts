@@ -1,9 +1,13 @@
 import {
   addDoc,
   collection,
-  deleteDoc,
   doc,
-  getDocs,
+  getDocsFromServer as getDocs,
+  runTransaction,
+  limit,
+  orderBy,
+  startAfter,
+  type QueryDocumentSnapshot,
   query,
   updateDoc,
   where,
@@ -55,13 +59,20 @@ export async function createCategory(input: CategoryInput): Promise<string> {
     )
   );
 
-  const ref = await addDoc(collection(db, COLLECTIONS.categories), {
+  const ref = doc(collection(db, COLLECTIONS.categories));
+  await runTransaction(db, async (tx) => {
+    if (input.parentId) {
+      const parent = await tx.get(doc(db, COLLECTIONS.categories, input.parentId));
+      if (!parent.exists()) throw new Error("მშობელი კატეგორია აღარ არსებობს. განაახლეთ სია.");
+    }
+    tx.set(ref, {
     name: input.name,
     slug: makeSlug(input.name),
     parentId: input.parentId,
     kind: input.kind,
     sortOrder: siblings.size,
     ...(input.description ? { description: input.description } : {}),
+    });
   });
   return ref.id;
 }
@@ -104,17 +115,20 @@ export async function setCategoryImage(
 }
 
 export async function deleteCategory(categoryId: string): Promise<void> {
-  await deleteDoc(doc(db, COLLECTIONS.categories, categoryId));
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch(`/api/admin/categories/${encodeURIComponent(categoryId)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error ?? "კატეგორია ვერ წაიშალა. სცადეთ ხელახლა."); }
 }
 
 /** რამდენი პროდუქტი ეყრდნობა ამ კატეგორიას, წაშლამდე შესამოწმებლად */
 export async function countProductsInCategories(
   categoryIds: string[]
 ): Promise<number> {
-  const snap = await getDocs(collection(db, COLLECTIONS.products));
-  return snap.docs.filter((d) =>
-    categoryIds.includes((d.data() as { categoryId: string }).categoryId)
-  ).length;
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/admin/categories/usage", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ categoryIds }) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || typeof data.count !== "number") throw new Error(data.error ?? "კატეგორიის გამოყენება ვერ შემოწმდა. სცადეთ ხელახლა.");
+  return data.count;
 }
 
 /* ---------- კატეგორიის მოთხოვნები ---------- */
@@ -135,14 +149,16 @@ export async function requestCategory(input: {
   });
 }
 
-export async function getCategoryRequests(): Promise<CategoryRequest[]> {
-  const snap = await getDocs(collection(db, COLLECTIONS.categoryRequests));
-  return snap.docs
+export type CategoryRequestCursor = QueryDocumentSnapshot | null;
+export interface CategoryRequestPage { requests: CategoryRequest[]; cursor: CategoryRequestCursor }
+export async function getCategoryRequests(after?: QueryDocumentSnapshot): Promise<CategoryRequestPage> {
+  const snap = await getDocs(query(collection(db, COLLECTIONS.categoryRequests), where("status", "==", "pending"), orderBy("createdAt", "asc"), ...(after ? [startAfter(after)] : []), limit(20)));
+  return { cursor: snap.size === 20 ? snap.docs.at(-1)! : null, requests: snap.docs
     .map((d) => ({ ...(d.data() as Omit<CategoryRequest, "id">), id: d.id }))
     .sort((a, b) => {
       const order = { pending: 0, approved: 1, rejected: 2 } as const;
-      return order[a.status] - order[b.status] || b.createdAt - a.createdAt;
-    });
+      return order[a.status] - order[b.status] || a.createdAt - b.createdAt;
+    }) };
 }
 
 export async function getVendorCategoryRequests(

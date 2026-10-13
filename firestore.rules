@@ -155,7 +155,8 @@ service cloud.firestore {
     // ტაქსონომიას მხოლოდ ადმინი ცვლის, ვენდორი მხოლოდ ირჩევს
     match /categories/{categoryId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin();
+      allow delete: if false;
     }
 
     // ვენდორი კატეგორიას ვერ ქმნის, მაგრამ მოთხოვნის გაგზავნა შეუძლია

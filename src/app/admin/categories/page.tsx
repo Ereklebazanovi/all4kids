@@ -11,8 +11,11 @@ import {
   renameCategory,
   setCategoryImage,
   setCategoryRequestStatus,
+  type CategoryRequestPage,
+  type CategoryRequestCursor,
 } from "@/services/categories";
 import ImageUploader from "@/components/ImageUploader";
+import LoadError from "@/components/ui/LoadError";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { buildCategoryTree, type CategoryNode } from "@/lib/taxonomy";
 import { PanelHeading } from "@/components/panel/PanelShell";
@@ -37,13 +40,16 @@ import type { Category, CategoryRequest } from "@/types";
  * მხოლოდ მონაცემის მოტანა სჭირდება, ხოლო ჩაწერა უკვე პასუხის callback-ში
  * ხდება.
  */
-async function fetchCategoryData(): Promise<[Category[], CategoryRequest[]]> {
+async function fetchCategoryData(): Promise<[Category[], CategoryRequestPage]> {
   return Promise.all([getAllCategories(), getCategoryRequests()]);
 }
 
 export default function AdminCategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [requests, setRequests] = useState<CategoryRequest[]>([]);
+  const [requestCursor, setRequestCursor] = useState<CategoryRequestCursor>(null);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -68,9 +74,11 @@ export default function AdminCategoriesPage() {
 
   /** პასუხის ჩაწერა. ჩატვირთვაც და ყოველი ცვლილების შემდგომი განახლებაც აქ მოდის. */
   const apply = useCallback(
-    ([all, list]: [Category[], CategoryRequest[]]) => {
+    ([all, list]: [Category[], CategoryRequestPage]) => {
       setCategories(all);
-      setRequests(list);
+      setRequests(list.requests);
+      setRequestCursor(list.cursor);
+      setLoadFailed(false);
       setLoading(false);
     },
     []
@@ -90,7 +98,7 @@ export default function AdminCategoriesPage() {
     let alive = true;
     fetchCategoryData().then((data) => {
       if (alive) apply(data);
-    });
+    }).catch(() => { if (alive) { setLoadFailed(true); setLoading(false); } });
     return () => {
       alive = false;
     };
@@ -179,8 +187,8 @@ export default function AdminCategoriesPage() {
     }
     if (inUse > 0) {
       setError(
-        `„${node.name}" ვერ წაიშლება: ${inUse} პროდუქტი ამ კატეგორიაშია. ` +
-          "ჯერ გადაიტანეთ პროდუქტები სხვა კატეგორიაში."
+        `„${node.name}" ვერ წაიშლება: ${inUse} პროდუქტი ან სერვისი ამ კატეგორიაშია. ` +
+          "ჯერ გადაიტანეთ პროდუქტები და სერვისები სხვა კატეგორიაში."
       );
       return;
     }
@@ -190,13 +198,11 @@ export default function AdminCategoriesPage() {
     setDeleting({ node, children });
   }
 
-  async function confirmDelete(node: Category, children: Category[]) {
+  async function confirmDelete(node: Category) {
     setDeleteBusy(true);
     setError("");
     try {
-      for (const id of [node.id, ...children.map((item) => item.id)]) {
-        await withTimeout(deleteCategory(id));
-      }
+      await withTimeout(deleteCategory(node.id));
       setDeleting(null);
       await reload();
     } catch (caught) {
@@ -234,6 +240,16 @@ export default function AdminCategoriesPage() {
     }
   }
 
+  async function showMoreRequests() {
+    if (!requestCursor || moreBusy) return;
+    setMoreBusy(true);
+    try { const page = await getCategoryRequests(requestCursor); setRequests((current) => [...current, ...page.requests]); setRequestCursor(page.cursor); setError(""); }
+    catch { setError("კატეგორიის მოთხოვნები ვერ ჩაიტვირთა. სცადეთ ხელახლა."); }
+    finally { setMoreBusy(false); }
+  }
+
+  if (loadFailed) return <><PanelHeading title="კატეგორიები" /><LoadError onRetry={() => { void reload().catch(() => setLoadFailed(true)); }} /></>;
+
   if (loading) {
     return (
       <>
@@ -268,9 +284,9 @@ export default function AdminCategoriesPage() {
                   <Card
                     as="li"
                     key={request.id}
-                    className="flex flex-wrap items-center gap-4 p-4"
+                    className="flex flex-col items-start gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-center"
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="w-full min-w-0 break-words sm:w-auto sm:flex-1">
                       <p className="font-medium text-gray-900">
                         {request.suggestedName}
                       </p>
@@ -288,7 +304,7 @@ export default function AdminCategoriesPage() {
                         <p className="mt-1 text-sm text-gray-600">{request.note}</p>
                       )}
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         size="sm"
                         disabled={resolvingId === request.id}
@@ -315,6 +331,8 @@ export default function AdminCategoriesPage() {
         )}
 
         {/* ახლის დამატება */}
+        {requestCursor && <Button variant="outline" onClick={showMoreRequests} disabled={moreBusy}>{moreBusy ? "იტვირთება" : "მეტი მოთხოვნის ჩვენება"}</Button>}
+
         <section className="flex flex-col gap-3">
           <SectionHeading title="ახალი კატეგორია" />
           <Card className="p-5">
@@ -432,7 +450,7 @@ export default function AdminCategoriesPage() {
         busy={deleteBusy}
         error={deleting && error ? error : undefined}
         onConfirm={() =>
-          deleting && confirmDelete(deleting.node, deleting.children)
+          deleting && confirmDelete(deleting.node)
         }
         onCancel={() => {
           setDeleting(null);

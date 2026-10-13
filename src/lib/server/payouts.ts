@@ -137,6 +137,10 @@ export interface VendorPayoutSummary {
   debtLeft: number;
   /** ვენდორს ეკუთვნის, მაგრამ ვადა ჯერ არ დამდგარა (ან ჯერ არ ჩაბარებულა) */
   maturing: number;
+  totalSales: number;
+  totalCommission: number;
+  totalPaidOut: number;
+  payoutCount: number;
 }
 
 /**
@@ -152,7 +156,7 @@ export async function getVendorPayoutSummary(
 ): Promise<VendorPayoutSummary> {
   const now = Date.now();
   const earnings = { total: AggregateField.sum("vendorEarnings") };
-  const [maturedSnap, maturingSnap, vendorSnap] = await Promise.all([
+  const [maturedSnap, maturingSnap, vendorSnap, salesSnap, payoutSnap] = await Promise.all([
     maturedQuery(now, vendorId).aggregate(earnings).get(),
     adminDb
       .collectionGroup(COLLECTIONS.subOrders)
@@ -162,6 +166,13 @@ export async function getVendorPayoutSummary(
       .aggregate(earnings)
       .get(),
     adminDb.collection(COLLECTIONS.vendors).doc(vendorId).get(),
+    adminDb.collectionGroup(COLLECTIONS.subOrders)
+      .where("vendorId", "==", vendorId)
+      .where("paymentStatus", "in", ["paid", "refunded"])
+      .where("status", "in", ["new", "confirmed", "shipped", "delivered"])
+      .aggregate({ sales: AggregateField.sum("itemsTotal"), commission: AggregateField.sum("commissionAmount") }).get(),
+    adminDb.collection(COLLECTIONS.vendors).doc(vendorId).collection(COLLECTIONS.payouts)
+      .aggregate({ amount: AggregateField.sum("amount"), count: AggregateField.count() }).get(),
   ]);
 
   const matured = money(maturedSnap.data().total ?? 0);
@@ -175,6 +186,10 @@ export async function getVendorPayoutSummary(
     nextPayout: payable,
     debtLeft,
     maturing: money(maturingSnap.data().total ?? 0),
+    totalSales: money(salesSnap.data().sales ?? 0),
+    totalCommission: money(salesSnap.data().commission ?? 0),
+    totalPaidOut: money(payoutSnap.data().amount ?? 0),
+    payoutCount: payoutSnap.data().count,
   };
 }
 

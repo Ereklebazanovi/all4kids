@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getVendorBookings, setBookingStatus } from "@/services/bookings";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import LoadError from "@/components/ui/LoadError";
 import {
   Badge,
   Card,
@@ -52,17 +53,23 @@ export default function VendorBookingsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [failedId, setFailedId] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!firebaseUser) return;
     getVendorBookings(firebaseUser.uid)
       .then(setBookings)
+      .then(() => setLoadFailed(false))
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
-  }, [firebaseUser]);
+  }, [firebaseUser, attempt]);
 
   async function changeStatus(booking: BookingRequest, next: BookingStatus) {
     setBusyId(booking.id);
     setError("");
+    setFailedId(null);
     try {
       await setBookingStatus(booking.id, next);
       setBookings((previous) =>
@@ -73,6 +80,7 @@ export default function VendorBookingsPage() {
         )
       );
     } catch (caught) {
+      setFailedId(booking.id);
       setError(
         caught instanceof Error ? caught.message : "ოპერაცია ვერ შესრულდა"
       );
@@ -99,7 +107,7 @@ export default function VendorBookingsPage() {
         </div>
       )}
 
-      {error && (
+      {error && !failedId && (
         <div className="mb-5">
           <Notice>{error}</Notice>
         </div>
@@ -107,7 +115,7 @@ export default function VendorBookingsPage() {
 
       {loading ? (
         <Skeleton className="h-48" />
-      ) : bookings.length === 0 ? (
+      ) : loadFailed ? <LoadError onRetry={() => setAttempt((value) => value + 1)} /> : bookings.length === 0 ? (
         <EmptyState
           title="ჯავშნები ჯერ არ არის"
           description="როგორც კი მშობელი თქვენს სერვისზე მოთხოვნას დატოვებს, ის აქ გამოჩნდება."
@@ -122,9 +130,9 @@ export default function VendorBookingsPage() {
               <Card
                 as="li"
                 key={booking.id}
-                className="flex flex-wrap items-start gap-4 p-4"
+                className="flex flex-col items-start gap-4 p-4 sm:flex-row sm:flex-wrap"
               >
-                <div className="min-w-0 flex-1">
+                <div className="w-full min-w-0 break-words sm:w-auto sm:flex-1">
                   <p className="font-medium text-gray-900">
                     {booking.customerName}
                   </p>
@@ -155,7 +163,7 @@ export default function VendorBookingsPage() {
                 <Badge tone={badge.tone}>{badge.label}</Badge>
 
                 {actions.length > 0 && (
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {actions.map((action) => (
                       <Button
                         key={action}
@@ -169,6 +177,7 @@ export default function VendorBookingsPage() {
                     ))}
                   </div>
                 )}
+                {failedId === booking.id && error && <div role="alert" className="w-full"><Notice>{error}</Notice></div>}
               </Card>
             );
           })}

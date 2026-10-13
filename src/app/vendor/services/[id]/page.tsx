@@ -61,7 +61,7 @@ export default function EditServicePage({
         description={
           service.status === "approved"
             ? "ფასი, ქალაქები და ასაკი მაშინვე აისახება საიტზე. სახელის, აღწერის ან ფოტოს შეცვლა კი სერვისს ხელახლა მოდერაციაზე გაუშვებს და დამტკიცებამდე სიიდან მოხსნის."
-            : undefined
+            : service.status === "rejected" ? "გაასწორეთ უარის მიზეზი და ხელახლა გაგზავნეთ. ადმინისტრაცია სერვისს თავიდან განიხილავს." : undefined
         }
       />
 
@@ -76,7 +76,7 @@ export default function EditServicePage({
           ageGroups: service.ageGroups,
           tags: service.tags,
         }}
-        submitLabel="ცვლილებების შენახვა"
+        submitLabel={service.status === "rejected" ? "ხელახლა განხილვაზე გაგზავნა" : "ცვლილებების შენახვა"}
         vendorId={firebaseUser.uid}
         vendorName={vendorName}
         onSubmit={handleSubmit}

@@ -6,11 +6,12 @@ import { CldImage } from "next-cloudinary";
 import { MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { deleteService, getVendorServices } from "@/services/services";
+import LoadError from "@/components/ui/LoadError";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import ReadinessGate from "@/components/vendor/ReadinessGate";
 import { ButtonLink } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import { Badge, Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
+import { Badge, Card, EmptyState, Skeleton } from "@/components/ui/Surface";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import { actionError, withTimeout } from "@/lib/action";
 import type { ModerationStatus, Service } from "@/types";
@@ -85,7 +86,7 @@ export default function VendorServicesPage() {
       {loading ? (
         <Skeleton className="h-48" />
       ) : loadError ? (
-        <Notice>{loadError}</Notice>
+        <LoadError message={loadError} onRetry={() => window.location.reload()} />
       ) : services.length === 0 ? (
         <EmptyState
           title="სერვისები ჯერ არ გაქვთ"

@@ -64,8 +64,8 @@ export default function EditProductPage({
         title="პროდუქტის რედაქტირება"
         description={
           product.status === "approved"
-            ? "ფასი და მარაგი მაშინვე აისახება საიტზე. სახელის, აღწერის ან ფოტოს შეცვლა კი ნივთს ხელახლა მოდერაციაზე გაუშვებს და დამტკიცებამდე კატალოგიდან მოხსნის."
-            : undefined
+            ? "ფასი და მარაგი მაშინვე აისახება საიტზე. სახელის, აღწერის, ფოტოს ან უსაფრთხოების გაფრთხილების შეცვლა ნივთს ხელახლა მოდერაციაზე გაუშვებს და დამტკიცებამდე კატალოგიდან მოხსნის."
+            : product.status === "rejected" ? "გაასწორეთ უარის მიზეზი და ხელახლა გაგზავნეთ. ადმინისტრაცია პროდუქტს თავიდან განიხილავს." : undefined
         }
       />
 
@@ -92,8 +92,9 @@ export default function EditProductPage({
           brand: product.brand,
           tags: product.tags,
           warrantyMonths: product.warrantyMonths,
+          safetyWarning: product.safetyWarning,
         }}
-        submitLabel="ცვლილებების შენახვა"
+        submitLabel={product.status === "rejected" ? "ხელახლა განხილვაზე გაგზავნა" : "ცვლილებების შენახვა"}
         vendorId={firebaseUser.uid}
         vendorName={vendorName}
         onSubmit={handleSubmit}

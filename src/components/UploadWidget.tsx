@@ -1,89 +1,70 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { CldUploadWidget } from "next-cloudinary";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { Notice } from "@/components/ui/Surface";
 
-/* ==========================================================================
-   Cloudinary-ის ატვირთვის ვიჯეტი, ერთი შესასვლელით.
-
-   რატომ არსებობს ეს ფაილი და არა პირდაპირ `CldUploadWidget`.
-
-   ვიჯეტი გვერდზე სრულეკრანიან `position: fixed` iframe-ს აჩენს
-   `z-index: 1000000`-ით. სანამ ის დახურულია, iframe `visibility: hidden`-ია
-   და ზომა ნულოვანი აქვს, ანუ ხელს არავის უშლის. გახსნისას ის მთელ ეკრანს
-   იკავებს, რაც ნორმალურია.
-
-   პრობლემა მაშინ იწყება, როცა კომპონენტი ეშვება ღია ვიჯეტით. სამივე ჩვენი
-   ფორმა ერთსა და იმავე ნიმუშს იყენებდა:
-
-       {coverImage ? <ფოტო /> : <CldUploadWidget>...</CldUploadWidget>}
-
-   ატვირთვა წარმატდება, `setCoverImage` ეშვება, ტერნარი გადაირთვება და
-   ვიჯეტი ეშვება **სწორედ იმ წამს, როცა მისი ფენა ღიაა**. `next-cloudinary`
-   ეშვებისას `widget.destroy()`-ს იძახებს, ღია ვიჯეტის განადგურება კი
-   iframe-ს ობლად ტოვებს: ის რჩება ხილული, მთელ ეკრანზე, ყველაფერზე ზემოთ.
-   ეკრანზე გვერდი ჩვეულებრივ გამოიყურება, მაგრამ სქროლი აღარ მუშაობს და
-   დაწკაპუნებები ფენას ხვდება. სწორედ ეს იყო „საიტი იბაგება" და სწორედ ამის
-   გამო ვერ ჩამოდიოდა ადმინი ტექსტის გადასახედად.
-
-   ორი წესი, რომელსაც ეს კომპონენტი იცავს:
-
-   პირველი, ვიჯეტი **არასდროს ეშვება ატვირთვის შედეგად**. მიმაგრებული რჩება
-   და იცვლება მხოლოდ ის, რასაც `children` ხატავს. ღილაკის გაქრობა შეიძლება,
-   ვიჯეტის მიმაგრება რჩება.
-
-   მეორე, რიგის დასრულებისას ვიჯეტი ცხადად იხურება. `onSuccess` ამისთვის არ
-   გამოდგება: ის თითო ფაილზე ეშვება, ანუ პირველივე ფაილზე დახურვა
-   მრავალფაილიან ატვირთვას შუაზე გაწყვეტდა. `onQueuesEnd` ზუსტად ის
-   მოვლენაა, რომელიც ამბობს „ყველაფერი აიტვირთა".
-   ========================================================================== */
-
-/** რა გვაინტერესებს ატვირთულ ფაილში */
 export interface UploadedAsset {
-  /** Cloudinary-ის იდენტიფიკატორი. ბაზაში სწორედ ეს ინახება */
   publicId: string;
-  /** სრული მისამართი. რედაქტორის `<img>`-ს ის სჭირდება და არა იდენტიფიკატორი */
   url: string;
 }
 
-interface Props {
-  /** თითო ატვირთულ ფაილზე ერთხელ */
+/** ქართული ატვირთვა იმავე unsigned preset-ით, რომელსაც ვიჯეტი იყენებდა. */
+export default function UploadWidget({ onUploaded, maxFiles = 1, children }: {
   onUploaded: (asset: UploadedAsset) => void;
-  /** რამდენი ფაილი ერთდროულად. ერთზე ვიჯეტი ატვირთვისთანავე იხურება */
   maxFiles?: number;
-  /**
-   * ღილაკი. `open`-ს იძახებს.
-   *
-   * `null`-ის დაბრუნება ნებადართულია და სწორედ ესაა აზრი: როცა ღილაკი აღარ
-   * სჭირდება (ფოტო უკვე ატვირთულია, ან ლიმიტი ამოიწურა), ვიჯეტი მაინც
-   * მიმაგრებული რჩება.
-   */
   children: (open: () => void) => ReactNode;
-}
+}) {
+  const inputId = useId();
+  const inFlight = useRef(false);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
 
-export default function UploadWidget({
-  onUploaded,
-  maxFiles = 1,
-  children,
-}: Props) {
-  return (
-    <CldUploadWidget
-      uploadPreset={process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET}
-      options={{ multiple: maxFiles > 1, maxFiles }}
-      onSuccess={(result) => {
-        const info = result?.info;
-        if (!info || typeof info !== "object") return;
-        if (!("public_id" in info) || !("secure_url" in info)) return;
-        onUploaded({
-          publicId: info.public_id as string,
-          url: info.secure_url as string,
+  async function upload(files: File[]) {
+    if (inFlight.current || files.length === 0) return;
+    setError("");
+    if (files.length > maxFiles) {
+      setError(`ერთ ჯერზე მაქსიმუმ ${maxFiles} ფოტო აირჩიეთ.`);
+      return;
+    }
+    if (files.some((file) => !file.type.startsWith("image/"))) {
+      setError("აირჩიეთ მხოლოდ ფოტოები და სცადეთ ხელახლა.");
+      return;
+    }
+    const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+    const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
+    if (!cloud || !preset) {
+      setError("ფოტოების ატვირთვა არ არის გამართული. დაუკავშირდით ადმინისტრაციას.");
+      return;
+    }
+    inFlight.current = true;
+    try {
+      for (const [index, file] of files.entries()) {
+        setProgress(`იტვირთება ფოტო ${index + 1} / ${files.length}`);
+        const body = new FormData();
+        body.append("file", file);
+        body.append("upload_preset", preset);
+        const response = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`, {
+          method: "POST", body, signal: AbortSignal.timeout(120_000),
         });
-      }}
-      /* რიგი დასრულდა: ვიჯეტი თავად უნდა გაქრეს, თორემ ადმინი მას ხელით
-         ხურავს და ხანდახან ვერც ხვდება, რომ ის ჯერ კიდევ ღიაა. */
-      onQueuesEnd={(_result, { close }) => close()}
-    >
-      {({ open }) => <>{children(() => open())}</>}
-    </CldUploadWidget>
-  );
+        const data = await response.json();
+        if (!response.ok || typeof data.public_id !== "string" || typeof data.secure_url !== "string") {
+          throw new Error(`„${file.name}" ვერ აიტვირთა. შეამოწმეთ ფოტო და კავშირი, შემდეგ სცადეთ ხელახლა.`);
+        }
+        onUploaded({ publicId: data.public_id, url: data.secure_url });
+      }
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message.startsWith("„") ? caught.message : "ფოტო ვერ აიტვირთა. შეამოწმეთ კავშირი და სცადეთ ხელახლა.");
+    } finally {
+      inFlight.current = false;
+      setProgress("");
+    }
+  }
+
+  return <>
+    <input id={inputId} type="file" accept="image/*" multiple={maxFiles > 1} hidden aria-label="ფოტოების არჩევა"
+      onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void upload(files); }} />
+    {children(() => { if (!progress) document.getElementById(inputId)?.click(); })}
+    {progress && <p role="status" className="tnum text-sm text-gray-600">{progress}</p>}
+    {error && <div role="alert"><Notice>{error}</Notice></div>}
+  </>;
 }

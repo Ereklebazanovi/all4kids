@@ -1,4 +1,4 @@
-import { collection, getDocs, limit as fbLimit, orderBy, query } from "firebase/firestore";
+import { collection, getDocsFromServer, limit as fbLimit, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
@@ -22,7 +22,7 @@ import type { SearchMiss } from "@/types";
  * ავტომატური ინდექსი ჰყოფნის. თარიღი სიაში ისედაც ჩანს.
  */
 export async function getSearchMisses(): Promise<SearchMiss[]> {
-  const snap = await getDocs(
+  const snap = await getDocsFromServer(
     query(
       collection(db, COLLECTIONS.searchMisses),
       orderBy("count", "desc"),

@@ -1,4 +1,5 @@
 import "server-only";
+import type { DocumentReference, DocumentData } from "firebase-admin/firestore";
 
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
@@ -19,6 +20,16 @@ import type { AgeGroup, Category, NotificationType, Vendor } from "@/types";
 
 /** ვენდორის შეცდომა: მიზეზი პირდაპირ მას ეჩვენება */
 export class ListingError extends Error {}
+
+/** კატეგორიის წაშლა და მასში ახალი ჩანაწერის შენახვა ერთმანეთს ვერ ასცდება. */
+export async function writeListing(ref: DocumentReference, categoryId: string, data: DocumentData, create = false) {
+  await adminDb.runTransaction(async (tx) => {
+    const category = await tx.get(adminDb.collection(COLLECTIONS.categories).doc(categoryId));
+    if (!category.exists) throw new ListingError("არჩეული კატეგორია აღარ არსებობს. აირჩიეთ სხვა და შეინახეთ ხელახლა.");
+    if (create) tx.create(ref, data);
+    else tx.update(ref, data);
+  });
+}
 
 /* ჭერები. ფორმა თავადაც ჭრის თეგებს, მაგრამ ფორმა მოთხოვნის ერთადერთი
    ავტორი არ არის: ჭერი აქ იმისთვისაა, რომ ერთმა დოკუმენტმა ინდექსი არ

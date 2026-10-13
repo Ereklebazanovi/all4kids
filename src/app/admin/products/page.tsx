@@ -11,6 +11,9 @@ import {
 } from "@/services/admin";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import ListingInspection from "@/components/admin/ListingInspection";
+import LoadError from "@/components/ui/LoadError";
+import { getAllCategories } from "@/services/categories";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
 import { actionError, withTimeout } from "@/lib/action";
@@ -32,6 +35,7 @@ export default function AdminModerationPage() {
   /* სია ვერ ჩაიტვირთა. ცალკე მდგომარეობაა, რომ ცარიელ რიგად არ ჩაითვალოს:
      „მოდერაციაზე არაფერია" და „ვერ წავიკითხეთ" სხვადასხვა ამბავია. */
   const [loadError, setLoadError] = useState("");
+  const [categories, setCategories] = useState<Map<string, string>>(new Map());
   /* დადასტურდა, მაგრამ მაღაზია შეჩერებულია: რიგიდან ქრება, საიტზე კი არ
      ჩანს, და ადმინმა უნდა იცოდეს რატომ (j6-admin AD2) */
   const [held, setHeld] = useState("");
@@ -39,7 +43,8 @@ export default function AdminModerationPage() {
   useEffect(() => {
     (async () => {
       try {
-        const products = await getPendingProducts();
+        const [products, allCategories] = await Promise.all([getPendingProducts(), getAllCategories()]);
+        setCategories(new Map(allCategories.map((category) => [category.id, category.name])));
         // ვენდორის სახელს თითო ვენდორზე ერთხელ ვკითხულობთ
         const vendorIds = [...new Set(products.map((item) => item.vendorId))];
         const vendors = await Promise.all(vendorIds.map(getVendor));
@@ -111,7 +116,7 @@ export default function AdminModerationPage() {
       {loading ? (
         <Skeleton className="h-48" />
       ) : loadError ? (
-        <Notice>{loadError}</Notice>
+        <LoadError message={loadError} onRetry={() => window.location.reload()} />
       ) : rows.length === 0 ? (
         <EmptyState
           title="მოდერაციის რიგი ცარიელია"
@@ -124,7 +129,7 @@ export default function AdminModerationPage() {
             return (
               <Card as="li" key={product.id} className="flex flex-col gap-4 p-4">
                 <div className="flex flex-wrap items-start gap-4">
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {product.images.slice(0, 3).map((image) => (
                       <CldImage
                         key={image}
@@ -138,7 +143,7 @@ export default function AdminModerationPage() {
                     ))}
                   </div>
 
-                  <div className="min-w-0 flex-1">
+                  <div className="w-full min-w-0 sm:w-auto sm:flex-1">
                     <p className="font-medium text-gray-900">{product.name}</p>
                     <p className="tnum text-sm text-gray-500">
                       {product.vendorName}
@@ -156,6 +161,8 @@ export default function AdminModerationPage() {
                     </p>
                   </div>
                 </div>
+
+                <ListingInspection listing={product} categoryName={categories.get(product.categoryId) ?? "კატეგორია აღარ არსებობს"} />
 
                 <div className="flex gap-2 border-t border-gray-200 pt-3">
                   <Button

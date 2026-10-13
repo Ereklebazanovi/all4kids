@@ -6,6 +6,7 @@ import { CldImage } from "next-cloudinary";
 import { Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { deleteProduct, getVendorProducts, setStock } from "@/services/products";
+import LoadError from "@/components/ui/LoadError";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import ReadinessGate from "@/components/vendor/ReadinessGate";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -160,7 +161,7 @@ export default function VendorProductsPage() {
       {loading ? (
         <Skeleton className="h-48" />
       ) : loadError ? (
-        <Notice>{loadError}</Notice>
+        <LoadError message={loadError} onRetry={() => window.location.reload()} />
       ) : products.length === 0 ? (
         <EmptyState
           title="პროდუქტები ჯერ არ გაქვთ"

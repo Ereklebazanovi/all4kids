@@ -13,6 +13,7 @@ import {
 import { DEFAULT_SITE_COPY } from "@/lib/site-copy-defaults";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import LoadError from "@/components/ui/LoadError";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Card, Notice, Skeleton } from "@/components/ui/Surface";
 import type { MarqueeItem, SiteCopy } from "@/types";
@@ -105,7 +106,7 @@ export default function AdminCopyPage() {
     return (
       <>
         <PanelHeading title="ტექსტები" />
-        <Skeleton className="h-64" />
+        {error ? <LoadError message={error} onRetry={() => window.location.reload()} /> : <Skeleton className="h-64" />}
       </>
     );
   }

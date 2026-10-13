@@ -10,6 +10,7 @@ import {
   requestBuyerCancel,
   requestReturn,
   type CustomerOrder,
+  type CustomerOrderCursor,
 } from "@/services/orders";
 import { getMyReviewedIds } from "@/services/reviews";
 import { getCustomerBookings } from "@/services/bookings";
@@ -17,6 +18,7 @@ import ReviewForm from "@/components/reviews/ReviewForm";
 import { useCart } from "@/lib/cartStore";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import LoadError from "@/components/ui/LoadError";
 import RequestActionBox from "@/components/orders/RequestActionBox";
 import OrderTotals, {
   RefundNote,
@@ -61,7 +63,16 @@ const bookingMeta: Record<
 };
 
 export default function CustomerOrdersPage() {
+  const { firebaseUser } = useAuth();
+  return <CustomerOrders key={firebaseUser?.uid ?? ""} />;
+}
+
+function CustomerOrders() {
   const { firebaseUser, loading } = useAuth();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [cursor, setCursor] = useState<CustomerOrderCursor>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   /* დრო სიასთან ერთად ინახება. „გადახდის ვადა ჯერ არ გასულა" დროზეა
      დამოკიდებული, ხოლო რენდერისას დროის კითხვა ნიშნავს, რომ ერთი და იგივე
      მონაცემი ორ რენდერზე ორ სხვადასხვა პასუხს იძლევა. */
@@ -96,16 +107,36 @@ export default function CustomerOrdersPage() {
 
   useEffect(() => {
     if (loading || !firebaseUser) return;
-    getCustomerOrders(firebaseUser.uid)
-      .then((orders) => setData({ orders, at: Date.now() }))
-      .catch(() => setData({ orders: [], at: Date.now() }));
+    let alive = true;
+    Promise.all([getCustomerOrders(firebaseUser.uid), getCustomerBookings(firebaseUser.uid)])
+      .then(([page, found]) => {
+        if (!alive) return;
+        setData({ orders: page.orders, at: Date.now() });
+        setCursor(page.cursor);
+        setBookings(found);
+        setError("");
+      })
+      .catch(() => { if (alive) setError("შეკვეთები ვერ ჩაიტვირთა. შეამოწმეთ კავშირი და სცადეთ ხელახლა."); });
     getMyReviewedIds(firebaseUser.uid)
-      .then(setReviewed)
-      .catch(() => setReviewed(new Set()));
-    getCustomerBookings(firebaseUser.uid)
-      .then(setBookings)
-      .catch(() => setBookings([]));
-  }, [firebaseUser, loading]);
+      .then((found) => { if (alive) setReviewed(found); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [firebaseUser, loading, attempt]);
+
+  async function showMore() {
+    if (!firebaseUser || !cursor || loadingMore) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const page = await getCustomerOrders(firebaseUser.uid, cursor);
+      setData((current) => current && ({ ...current, orders: [...current.orders, ...page.orders] }));
+      setCursor(page.cursor);
+    } catch {
+      setError("ძველი შეკვეთები ვერ ჩაიტვირთა. სცადეთ ხელახლა.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   /* ჯავშნები გვიან იტვირთება, ამიტომ ბმულის სამიზნეს მათი გამოჩენის შემდეგ ვეძებთ. */
   useEffect(() => {
@@ -267,7 +298,7 @@ export default function CustomerOrdersPage() {
   if (data === null) {
     return (
       <Container size="narrow" className="py-10">
-        <Skeleton className="h-64" />
+        {error ? <LoadError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : <Skeleton className="h-64" />}
       </Container>
     );
   }
@@ -291,6 +322,7 @@ export default function CustomerOrdersPage() {
 
   return (
     <Container size="narrow" className="py-10">
+      {error && <LoadError message={error} onRetry={cursor ? showMore : () => setAttempt((value) => value + 1)} busy={loadingMore} />}
       <h1 className="font-display text-3xl font-bold text-gray-900">
         ჩემი შეკვეთები
       </h1>
@@ -386,6 +418,7 @@ export default function CustomerOrdersPage() {
                                     targetId={item.productId}
                                     sourceId={order.id}
                                     targetName={item.name}
+                                    onCancel={() => setWriting(null)}
                                     onDone={() => {
                                       setWriting(null);
                                       setReviewed((previous) =>
@@ -575,6 +608,7 @@ export default function CustomerOrdersPage() {
                         targetId={booking.serviceId}
                         sourceId={booking.id}
                         targetName={booking.serviceName}
+                        onCancel={() => setWriting(null)}
                         onDone={() => {
                           setWriting(null);
                           setReviewed((previous) =>
@@ -604,6 +638,8 @@ export default function CustomerOrdersPage() {
           ყიდვის გაგრძელება
         </Link>
       </p>
+
+      {cursor && <Button variant="outline" onClick={showMore} disabled={loadingMore} className="mt-6">{loadingMore ? "იტვირთება" : "ძველი შეკვეთების ჩვენება"}</Button>}
 
       <ConfirmDialog
         open={returning !== null}

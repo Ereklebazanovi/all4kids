@@ -2,8 +2,8 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
-  getDocs,
+  getDocFromServer,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -77,7 +77,7 @@ export async function deleteProduct(productId: string): Promise<void> {
 }
 
 export async function getProduct(productId: string): Promise<Product | null> {
-  const snap = await getDoc(doc(db, COLLECTIONS.products, productId));
+  const snap = await getDocFromServer(doc(db, COLLECTIONS.products, productId));
   return snap.exists() ? ({ id: snap.id, ...snap.data() } as Product) : null;
 }
 
@@ -128,7 +128,7 @@ export async function getVendorProducts(vendorId: string): Promise<Product[]> {
     orderBy("createdAt", "desc"),
     limit(PANEL_LIMIT)
   );
-  const snap = await getDocs(q);
+  const snap = await getDocsFromServer(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Product);
 }
 
@@ -151,7 +151,7 @@ export async function getProductsStock(
   productIds: string[]
 ): Promise<Map<string, CartProductState>> {
   const snaps = await Promise.all(
-    productIds.map((id) => getDoc(doc(db, COLLECTIONS.products, id)))
+    productIds.map((id) => getDocFromServer(doc(db, COLLECTIONS.products, id)))
   );
   const result = new Map<string, CartProductState>();
   snaps.forEach((snap) => {

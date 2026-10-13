@@ -15,6 +15,7 @@ import {
   approvedVendor,
   listingAgeGroups,
   listingCategory,
+  writeListing,
   listingDescription,
   listingImages,
   listingName,
@@ -298,7 +299,8 @@ export async function createVendorProduct(
   ]);
 
   const now = Date.now();
-  const ref = await adminDb.collection(COLLECTIONS.products).add({
+  const ref = adminDb.collection(COLLECTIONS.products).doc();
+  await writeListing(ref, input.categoryId, {
     ...(await productFields(input, category)),
     vendorId: uid,
     slug: makeSlug(input.name),
@@ -307,7 +309,7 @@ export async function createVendorProduct(
     ratingCount: 0,
     createdAt: now,
     updatedAt: now,
-  });
+  }, true);
 
   await notifyModerationQueue({
     type: "product.submitted",
@@ -377,10 +379,10 @@ export async function updateVendorProduct(
   }
 
   const backToModeration =
-    before.status === "approved" && contentChanged(before, input);
+    before.status === "rejected" || (before.status === "approved" && contentChanged(before, input));
 
   const fields = await productFields(input, category);
-  await ref.update({
+  await writeListing(ref, input.categoryId, {
     ...fields,
     ...(backToModeration
       ? // ძველი უარყოფის მიზეზი ახალ განხილვას არ უნდა ერეოდეს

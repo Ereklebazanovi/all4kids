@@ -25,6 +25,7 @@ import { useAuth } from "@/context/AuthContext";
 import PanelShell, { type PanelNavItem } from "@/components/panel/PanelShell";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
+import LoadError from "@/components/ui/LoadError";
 import { COMPANY } from "@/content/legal/company";
 import type { Vendor } from "@/types";
 
@@ -86,15 +87,21 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
   const [answer, setAnswer] = useState<{
     uid: string;
     vendor: Vendor | null;
+    error?: boolean;
   } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (loading || !firebaseUser) return;
     const current = firebaseUser.uid;
     // live: ადმინის მიერ დამტკიცება პანელს მაშინვე ხსნის
+    const timeout = setTimeout(() => setAnswer((previous) => ({ uid: current, vendor: previous?.uid === current ? previous.vendor : null, error: true })), 12_000);
     const unsubscribe = onSnapshot(
       doc(db, COLLECTIONS.vendors, current),
+      { includeMetadataChanges: true },
       (snap) => {
+        if (snap.metadata.fromCache) return;
+        clearTimeout(timeout);
         setAnswer({
           uid: current,
           vendor: snap.exists()
@@ -102,10 +109,10 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
             : null,
         });
       },
-      () => setAnswer({ uid: current, vendor: null })
+      () => setAnswer((previous) => ({ uid: current, vendor: previous?.uid === current ? previous.vendor : null, error: true }))
     );
-    return unsubscribe;
-  }, [firebaseUser, loading]);
+    return () => { clearTimeout(timeout); unsubscribe(); };
+  }, [firebaseUser, loading, attempt]);
 
   /* პასუხი მხოლოდ მაშინ ითვლება, როცა ის მიმდინარე ანგარიშისაა.
      უავტორიზაციოდ საკითხავი არაფერია, ანუ ლოდინიც არ არსებობს. */
@@ -122,6 +129,7 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
   }
 
   const suspended = vendor?.status === "suspended";
+  if (answer?.uid === uid && answer.error) return <Container className="py-10"><LoadError message="მაღაზიის მონაცემები ვერ ჩაიტვირთა. შეამოწმეთ კავშირი და სცადეთ ხელახლა." onRetry={() => setAttempt((value) => value + 1)} /></Container>;
 
   if (!firebaseUser || !vendor || (vendor.status !== "approved" && !suspended)) {
     const state = !firebaseUser
@@ -192,7 +200,7 @@ export default function VendorLayout({ children }: { children: ReactNode }) {
             action={<ButtonLink href="/vendor/orders">შეკვეთების ნახვა</ButtonLink>}
           />
         ) : (
-          children
+          <div key={uid}>{children}</div>
         )}
       </PanelShell>
     </VendorContext.Provider>

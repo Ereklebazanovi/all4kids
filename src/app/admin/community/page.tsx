@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Badge, Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
 import {
   getCommunityPostsForAdmin,
@@ -44,6 +45,19 @@ export default function AdminCommunityPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<CommunityListItem | null>(null);
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    setBusyId(deleting.id);
+    setError("");
+    try {
+      await removeCommunityPost(deleting.id);
+      setPosts((current) => current.filter((post) => post.id !== deleting.id));
+      setDeleting(null);
+    } catch { setError("განცხადება ვერ წაიშალა. სცადეთ ხელახლა."); }
+    finally { setBusyId(null); }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -200,7 +214,7 @@ export default function AdminCommunityPage() {
 
                   <Button
                     variant="danger"
-                    onClick={() => run(post.id, () => removeCommunityPost(post.id))}
+                    onClick={() => { setError(""); setDeleting(post); }}
                     disabled={busyId === post.id}
                   >
                     <Trash2 size={14} />
@@ -212,6 +226,7 @@ export default function AdminCommunityPage() {
           ))}
         </ul>
       )}
+      <ConfirmDialog open={deleting !== null} title="განცხადების წაშლა" description={deleting ? `„${deleting.title}" სამუდამოდ წაიშლება. აღდგენა შეუძლებელია.` : undefined} confirmLabel="წაშლა" tone="danger" busy={busyId === deleting?.id} error={deleting ? error : undefined} onConfirm={confirmDelete} onCancel={() => setDeleting(null)} />
     </>
   );
 }

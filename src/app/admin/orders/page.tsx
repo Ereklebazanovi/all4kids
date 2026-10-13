@@ -5,8 +5,8 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   collection,
   doc,
-  getDoc,
-  getDocs,
+  getDocFromServer as getDoc,
+  getDocsFromServer as getDocs,
   limit,
   orderBy,
   query,
@@ -21,6 +21,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getOrderStats, type OrderStats } from "@/services/admin";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import LoadError from "@/components/ui/LoadError";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import {
   Badge,
@@ -177,6 +178,9 @@ export default function AdminOrdersPage() {
      ბაზაში იყო, უბრალოდ აგრეგაციას ინდექსი აკლდა. ადმინი ხედავდა მშვიდ
      ეკრანს და არა პრობლემას, ანუ ხარვეზი თავად ინტერფეისს დაემალა. */
   const [loadFailed, setLoadFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [searchError, setSearchError] = useState("");
+  const [detailError, setDetailError] = useState("");
 
   useEffect(() => {
     /* დროშა მხოლოდ პასუხის მოსვლისას იწერება და არა ეფექტის სხეულში:
@@ -191,7 +195,23 @@ export default function AdminOrdersPage() {
       })
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
-  }, [showAll]);
+  }, [showAll, revision]);
+
+  async function refresh() {
+    setDetails({});
+    setRevision((value) => value + 1);
+    if (openId) {
+      try {
+        const detail = await loadOrderDetail(openId);
+        setDetails((previous) => ({ ...previous, [openId]: detail }));
+        setDetailError("");
+      } catch { setDetailError("შეკვეთის დეტალები ვერ განახლდა. სცადეთ ხელახლა."); }
+    }
+    if (found !== null && phone.trim()) {
+      try { setFound(await searchByPhone(phone.trim())); setSearchError(""); }
+      catch { setSearchError("ძებნის შედეგი ვერ განახლდა. სცადეთ ძებნა ხელახლა."); }
+    }
+  }
 
   async function showMore() {
     if (!cursor) return;
@@ -216,31 +236,34 @@ export default function AdminOrdersPage() {
     }
     setOpenId(orderId);
     if (details[orderId]) return;
+    await readDetail(orderId);
+  }
 
+  async function readDetail(orderId: string) {
     setDetailBusy(orderId);
+    setDetailError("");
     try {
       const detail = await loadOrderDetail(orderId);
       setDetails((previous) => ({ ...previous, [orderId]: detail }));
     } catch {
-      // ვერ ჩაიტვირთა: მწკრივი ღიაა და ცარიელი, სია კი მუშაობს
-      setOpenId(null);
+      setDetailError("შეკვეთის დეტალები ვერ ჩაიტვირთა. სცადეთ ხელახლა.");
     } finally {
       setDetailBusy(null);
     }
   }
 
-  async function search(event: React.FormEvent) {
-    event.preventDefault();
+  async function runSearch() {
     const value = phone.trim();
     if (!value) {
       setFound(null);
       return;
     }
     setSearching(true);
+    setSearchError("");
     try {
       setFound(await searchByPhone(value));
     } catch {
-      setFound([]);
+      setSearchError("ძებნა ვერ შესრულდა. შეამოწმეთ კავშირი და სცადეთ ხელახლა.");
     } finally {
       setSearching(false);
     }
@@ -256,16 +279,12 @@ export default function AdminOrdersPage() {
         description="ყველა ტრანზაქცია პლატფორმაზე. თანხა თქვენს საბანკო ანგარიშზე შემოდის."
       />
 
-      <CancellationQueue />
+      <CancellationQueue onChanged={refresh} />
 
       {loading ? (
         <Skeleton className="h-48" />
       ) : loadFailed ? (
-        <Notice tone="danger">
-          შეკვეთების სია ვერ ჩაიტვირთა. განაახლეთ გვერდი, და თუ შეცდომა
-          მეორდება, შეამოწმეთ Firestore-ის ინდექსები: ბრაუზერის კონსოლში
-          ჩავარდნილი მოთხოვნა ბმულს იძლევა.
-        </Notice>
+        <LoadError onRetry={() => setRevision((value) => value + 1)} />
       ) : orders.length === 0 ? (
         <EmptyState title="შეკვეთები ჯერ არ არის" />
       ) : (
@@ -285,7 +304,7 @@ export default function AdminOrdersPage() {
           </div>
 
           {/* ძებნა ნომრით: მყიდველი რეკავს და შეკვეთის ID მას არ აქვს */}
-          <form onSubmit={search} className="flex flex-wrap items-end gap-2">
+          <form onSubmit={(event) => { event.preventDefault(); void runSearch(); }} className="flex flex-wrap items-end gap-2">
             <Input
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
@@ -333,6 +352,9 @@ export default function AdminOrdersPage() {
               ნაპოვნია {found.length} შეკვეთა ამ ნომერზე.
             </p>
           )}
+
+          {searchError && <LoadError message={searchError} onRetry={runSearch} busy={searching} />}
+          {detailError && <LoadError message={detailError} onRetry={() => { if (openId) void readDetail(openId); }} busy={detailBusy !== null} />}
 
           <Card className="overflow-x-auto">
             <table className="w-full min-w-2xl text-sm">
@@ -391,6 +413,7 @@ export default function AdminOrdersPage() {
                               order={order}
                               detail={details[order.id]}
                               loading={detailBusy === order.id}
+                              failed={!!detailError && openId === order.id}
                             />
                           </td>
                         </tr>
@@ -442,11 +465,14 @@ function OrderDetailPanel({
   order,
   detail,
   loading,
+  failed,
 }: {
   order: Order;
   detail?: OrderDetail;
   loading: boolean;
+  failed: boolean;
 }) {
+  if (failed && !detail) return <p className="text-sm text-gray-600">დეტალები ვერ ჩაიტვირთა. გამოიყენეთ „ხელახლა ცდა“.</p>;
   if (loading || !detail) return <Skeleton className="h-24" />;
 
   return (
@@ -589,7 +615,7 @@ async function fetchCancellations(
  * რიგი ცარიელი რომ იყოს, სექცია საერთოდ არ ჩანს: ცარიელი ბლოკი პანელის
  * თავში ყოველდღიურ ხედს ტვირთავს.
  */
-function CancellationQueue() {
+function CancellationQueue({ onChanged }: { onChanged: () => void }) {
   const { firebaseUser } = useAuth();
   const [rows, setRows] = useState<CancellationRow[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -685,6 +711,7 @@ function CancellationQueue() {
         )
       );
       setPending(null);
+      void onChanged();
     } catch (caught) {
       setError(actionError(caught));
     } finally {

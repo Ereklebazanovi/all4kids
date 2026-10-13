@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useEffect, useState, type FormEvent } from "react";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDocFromServer as getDoc } from "firebase/firestore";
 import { CircleX, Clock, Phone, Store } from "lucide-react";
 import { CldImage } from "next-cloudinary";
 import { db } from "@/lib/firebase/clientApp";
@@ -13,6 +13,7 @@ import { getOrderParts, type CustomerOrderPart } from "@/services/orders";
 import KidArt from "@/components/KidArt";
 import PushAsk from "@/components/pwa/PushAsk";
 import { Button, ButtonLink } from "@/components/ui/Button";
+import LoadError from "@/components/ui/LoadError";
 import { Field, Input } from "@/components/ui/Field";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Card, Container, Notice, Skeleton } from "@/components/ui/Surface";
@@ -49,6 +50,8 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
   const [order, setOrder] = useState<Order | null>(null);
   const [parts, setParts] = useState<CustomerOrderPart[]>([]);
   const [checking, setChecking] = useState(true);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   /** ბანკს ახლა ვეკითხებით: შეკვეთა `pending`-ია, პასუხი კი გზაშია */
   const [verifying, setVerifying] = useState(false);
 
@@ -116,8 +119,10 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
             break;
           }
         }
-      } catch {
-        // ქსელის ჩავარდნა: ის რჩება, რაც უკვე ვაჩვენეთ
+      } catch (caught) {
+        if (alive) setError((caught as { code?: string }).code === "permission-denied"
+          ? "ამ შეკვეთაზე წვდომა არ გაქვთ. შედით იმ ანგარიშით, რომლითაც შეიძინეთ, ან გახსენით SMS-ში მიღებული ბმული."
+          : "შეკვეთის შედეგი ვერ ჩაიტვირთა. შეამოწმეთ კავშირი და სცადეთ ხელახლა.");
       } finally {
         if (alive) {
           setChecking(false);
@@ -129,7 +134,15 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
     return () => {
       alive = false;
     };
-  }, [id, firebaseUser, loading]);
+  }, [id, firebaseUser, loading, attempt]);
+
+  if (!loading && !firebaseUser) {
+    return <Container size="form" className="py-16"><h1 className="text-2xl font-bold">შესვლა საჭიროა</h1><p className="my-4 text-gray-600">შეკვეთის სანახავად შედით იმ ანგარიშით, რომლითაც შეიძინეთ, ან გახსენით SMS-ში მიღებული ბმული.</p><ButtonLink href={`/login?next=${encodeURIComponent(`/checkout/success/${id}`)}`}>შესვლა</ButtonLink></Container>;
+  }
+
+  if (!loading && !checking && !order) {
+    return <Container size="form" className="py-16"><LoadError message={error || "შეკვეთა ვერ მოიძებნა. გადაამოწმეთ ბმული ან გახსენით SMS-ში მიღებული შეკვეთის გვერდი."} onRetry={() => { setChecking(true); setError(""); setAttempt((value) => value + 1); }} /></Container>;
+  }
 
   if (loading || checking) {
     return (
@@ -140,6 +153,7 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
   }
 
   const paid = order?.paymentStatus === "paid";
+  const refunded = order?.paymentStatus === "refunded";
   /* `pending` ცალკე მდგომარეობაა და არა ჩავარდნა: ფული შეიძლება უკვე
      ჩამოჭრილი იყოს და დადასტურება გზაში. „ვერ შესრულდა" აქ ტყუილი იქნებოდა. */
   const pending = order?.paymentStatus === "pending";
@@ -147,11 +161,12 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Container size="form" className="py-8 sm:py-16">
       <div className="flex flex-col items-center gap-4 text-center">
+        {error && <LoadError message={error} onRetry={() => { setError(""); setAttempt((value) => value + 1); }} />}
         {/* ილუსტრაცია მხოლოდ სიხარულის მომენტში. ჩავარდნილ გადახდაზე
             მოხტუნავე ბავშვი მომხმარებელს დასცინიდა. */}
         {paid ? (
           <KidArt kid={7} className="h-24 sm:h-64" />
-        ) : pending ? (
+        ) : pending || refunded ? (
           <Clock size={52} className="text-secondary-500" strokeWidth={1.5} />
         ) : (
           <CircleX size={52} className="text-primary-500" strokeWidth={1.5} />
@@ -160,6 +175,8 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
         <h1 className="font-display text-2xl font-bold text-gray-900">
           {paid
             ? "შეკვეთა მიღებულია"
+            : refunded
+              ? "თანხა დაბრუნებულია"
             : pending
               ? "გადახდა მოწმდება"
               : "გადახდა ვერ შესრულდა"}
@@ -180,7 +197,7 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
           </Card>
         )}
 
-        {paid && order?.linkCode && (
+        {(paid || refunded) && order?.linkCode && (
           <div className="flex w-full flex-col items-center gap-1.5">
             <ButtonLink href={orderLinkPath(order.linkCode)} size="lg" variant="outline">
               შეკვეთის გვერდი
@@ -194,6 +211,8 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
         <p className="max-w-sm leading-relaxed text-gray-600">
           {paid
             ? "გმადლობთ! მაღაზიები შეტყობინებას მიიღებენ და დაგიკავშირდებიან მიტანის დასაზუსტებლად."
+            : refunded
+              ? `დაბრუნებულია ${gel(order?.refundedAmount ?? order?.totalAmount ?? 0)}. თანხის ასახვის ვადა თქვენს ბანკზეა დამოკიდებული. დეტალები შეკვეთის გვერდზე ნახეთ.`
             : pending
               ? verifying
                 ? "ბანკს ვეკითხებით, დასრულდა თუ არა გადახდა. ეს რამდენიმე წამს გრძელდება."

@@ -22,6 +22,7 @@ export default function ReviewForm({
   sourceId,
   targetName,
   onDone,
+  onCancel,
 }: {
   targetType: "product" | "service";
   targetId: string;
@@ -29,6 +30,7 @@ export default function ReviewForm({
   sourceId: string;
   targetName: string;
   onDone: () => void;
+  onCancel: () => void;
 }) {
   const [rating, setRating] = useState(0);
   const [hover, setHover] = useState(0);
@@ -114,7 +116,7 @@ export default function ReviewForm({
         <Button type="submit" size="sm" disabled={sending}>
           {sending ? "იგზავნება" : "შეფასების გაგზავნა"}
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={sending}>
           გაუქმება
         </Button>
       </div>

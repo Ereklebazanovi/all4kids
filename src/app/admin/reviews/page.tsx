@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { deleteReview, getRecentReviews } from "@/services/reviews";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import Stars from "@/components/reviews/Stars";
+import LoadError from "@/components/ui/LoadError";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
 import { formatDate } from "@/lib/format";
@@ -17,12 +18,16 @@ export default function AdminReviewsPage() {
   const [error, setError] = useState("");
   /* რომელი შეფასება ელოდება წაშლის დადასტურებას */
   const [deleting, setDeleting] = useState<Review | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     getRecentReviews()
       .then(setReviews)
+      .then(() => setLoadFailed(false))
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
-  }, []);
+  }, [attempt]);
 
   async function handleDelete(review: Review) {
     setBusyId(review.id);
@@ -53,7 +58,7 @@ export default function AdminReviewsPage() {
 
       {loading ? (
         <Skeleton className="h-48" />
-      ) : reviews.length === 0 ? (
+      ) : loadFailed ? <LoadError onRetry={() => setAttempt((value) => value + 1)} /> : reviews.length === 0 ? (
         <EmptyState
           title="შეფასებები ჯერ არ არის"
           description="პირველი შეფასება მაშინ გამოჩნდება, როცა მყიდველი ჩაბარებულ შეკვეთას შეაფასებს."
@@ -83,7 +88,7 @@ export default function AdminReviewsPage() {
                 <div className="flex items-center gap-2">
                   <Stars value={review.rating} />
                   <button
-                    onClick={() => setDeleting(review)}
+                    onClick={() => { setError(""); setDeleting(review); }}
                     disabled={busyId === review.id}
                     aria-label="შეფასების წაშლა"
                     className="rounded-md p-2 text-gray-500 transition-colors hover:bg-sale-50 hover:text-sale-600 disabled:text-gray-300"
@@ -121,6 +126,7 @@ export default function AdminReviewsPage() {
         cancelLabel="დახურვა"
         tone="danger"
         busy={busyId === deleting?.id}
+        error={deleting ? error : undefined}
         onConfirm={() => deleting && handleDelete(deleting)}
         onCancel={() => setDeleting(null)}
       />

@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDocFromServer, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import type { PlatformSettings } from "@/types";
@@ -15,7 +15,7 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
 };
 
 export async function getSettings(): Promise<PlatformSettings> {
-  const snap = await getDoc(doc(db, COLLECTIONS.settings, SETTINGS_DOC_ID));
+  const snap = await getDocFromServer(doc(db, COLLECTIONS.settings, SETTINGS_DOC_ID));
   if (!snap.exists()) return DEFAULT_SETTINGS;
   return { ...DEFAULT_SETTINGS, ...(snap.data() as Partial<PlatformSettings>) };
 }

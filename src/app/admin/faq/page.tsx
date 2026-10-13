@@ -11,6 +11,7 @@ import {
 import { getFaqForAdmin, saveFaq } from "@/services/faq";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import LoadError from "@/components/ui/LoadError";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Card, Notice, Skeleton } from "@/components/ui/Surface";
 import type { FaqSettings } from "@/types";
@@ -91,7 +92,7 @@ export default function AdminFaqPage() {
     return (
       <>
         <PanelHeading title="FAQ მეგზური" />
-        {error ? <Notice>{error}</Notice> : <Skeleton className="h-72" />}
+        {error ? <LoadError message={error} onRetry={() => window.location.reload()} /> : <Skeleton className="h-72" />}
       </>
     );
   }

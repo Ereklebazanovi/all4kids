@@ -5,8 +5,8 @@ import {
   documentId,
   getAggregateFromServer,
   getCountFromServer,
-  getDoc,
-  getDocs,
+  getDocFromServer,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -74,7 +74,7 @@ export async function getOrderStats(): Promise<OrderStats> {
  * სწორედ ის ფანჯარაა, სადაც მოსაგვარებელი ვენდორები სხედან.
  */
 export async function getAllVendors(): Promise<Vendor[]> {
-  const snap = await getDocs(
+  const snap = await getDocsFromServer(
     query(
       collection(db, COLLECTIONS.vendors),
       orderBy("createdAt", "desc"),
@@ -113,7 +113,7 @@ export async function getVendorEmails(uids: string[]): Promise<Map<string, strin
 
   for (let from = 0; from < unique.length; from += 30) {
     const chunk = unique.slice(from, from + 30);
-    const snap = await getDocs(
+    const snap = await getDocsFromServer(
       query(collection(db, COLLECTIONS.users), where(documentId(), "in", chunk))
     );
     for (const d of snap.docs) {
@@ -198,7 +198,7 @@ export async function getPendingProducts(): Promise<Product[]> {
     orderBy("createdAt", "asc"),
     limit(PANEL_LIMIT)
   );
-  const snap = await getDocs(q);
+  const snap = await getDocsFromServer(q);
   return snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Product);
 }
 
@@ -255,7 +255,7 @@ export async function getPendingServices(): Promise<Service[]> {
     orderBy("createdAt", "asc"),
     limit(PANEL_LIMIT)
   );
-  const snap = await getDocs(q);
+  const snap = await getDocsFromServer(q);
   return snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Service);
 }
 
@@ -334,7 +334,7 @@ export async function setVendorTerms(
  * რომელშიც რამდენიმე ადამიანია. დალაგება კოდში ხდება.
  */
 export async function getAdmins(): Promise<User[]> {
-  const snap = await getDocs(
+  const snap = await getDocsFromServer(
     query(
       collection(db, COLLECTIONS.users),
       where("role", "==", "superadmin" satisfies User["role"]),
@@ -379,6 +379,6 @@ export async function removeAdmin(uid: string): Promise<void> {
 }
 
 export async function getVendor(vendorId: string): Promise<Vendor | null> {
-  const snap = await getDoc(doc(db, COLLECTIONS.vendors, vendorId));
+  const snap = await getDocFromServer(doc(db, COLLECTIONS.vendors, vendorId));
   return snap.exists() ? ({ ...snap.data(), id: snap.id } as Vendor) : null;
 }

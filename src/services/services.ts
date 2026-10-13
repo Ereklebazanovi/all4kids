@@ -2,8 +2,8 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
-  getDocs,
+  getDocFromServer,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -71,7 +71,7 @@ export async function deleteService(serviceId: string): Promise<void> {
 }
 
 export async function getService(serviceId: string): Promise<Service | null> {
-  const snap = await getDoc(doc(db, COLLECTIONS.services, serviceId));
+  const snap = await getDocFromServer(doc(db, COLLECTIONS.services, serviceId));
   return snap.exists() ? ({ id: snap.id, ...snap.data() } as Service) : null;
 }
 
@@ -88,6 +88,6 @@ export async function getVendorServices(vendorId: string): Promise<Service[]> {
     orderBy("createdAt", "desc"),
     limit(PANEL_LIMIT)
   );
-  const snap = await getDocs(q);
+  const snap = await getDocsFromServer(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Service);
 }

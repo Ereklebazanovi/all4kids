@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import LoadError from "@/components/ui/LoadError";
 import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
 import { formatIban } from "@/lib/identifiers";
 import { gel } from "@/lib/format";
@@ -171,7 +172,7 @@ export default function AdminPayoutsPage() {
       />
 
       <div className="flex flex-col gap-4">
-        {error && <Notice>{error}</Notice>}
+        {error && !paying && <LoadError message={error} onRetry={refresh} busy={loading} reconnect={false} />}
         {message && <Notice tone="success">{message}</Notice>}
 
         {/* შეკვეცილი სია ღიად უნდა ითქვას: ადმინი ჯამს ენდობა და თუ ის
@@ -185,7 +186,7 @@ export default function AdminPayoutsPage() {
 
         {loading ? (
           <Skeleton className="h-48" />
-        ) : previews.length === 0 ? (
+        ) : error && previews.length === 0 ? null : previews.length === 0 ? (
           /* ადრე ეწერა „ყველა ვენდორთან ანგარიშსწორება დასრულებულია".
              ეს ცარიელი სიის ერთ მიზეზს ასახელებდა, სინამდვილეში კი ორია და
              უფრო ხშირი მეორეა: თანხა ჯერ არ მომწიფებულა. ვენდორს ბალანსზე
@@ -256,7 +257,7 @@ export default function AdminPayoutsPage() {
                   <Button
                     size="sm"
                     disabled={busyId === preview.vendorId || !preview.iban}
-                    onClick={() => setPaying(preview)}
+                    onClick={() => { setError(""); setPaying(preview); }}
                   >
                     <Banknote size={14} />
                     {busyId === preview.vendorId
@@ -291,6 +292,7 @@ export default function AdminPayoutsPage() {
         confirmLabel="დაფიქსირება"
         cancelLabel="დახურვა"
         busy={busyId === paying?.vendorId}
+        error={paying ? error : undefined}
         onConfirm={(note) => paying && handlePayout(paying, note)}
         onCancel={() => setPaying(null)}
       />

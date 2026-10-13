@@ -10,6 +10,7 @@ import {
   type NotificationCursor,
 } from "@/services/notifications";
 import PushToggle from "@/components/pwa/PushToggle";
+import LoadError from "@/components/ui/LoadError";
 import { formatDateTime } from "@/lib/format";
 import type { AppNotification } from "@/types";
 
@@ -38,6 +39,8 @@ function AccountBell() {
   const [notes, setNotes] = useState<AppNotification[] | null>(null);
   const [cursor, setCursor] = useState<NotificationCursor>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const [reading, setReading] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
   const unread = profile?.unreadNotifications ?? 0;
@@ -71,6 +74,13 @@ function AccountBell() {
     setOpen(true);
     if (!firebaseUser) return;
 
+    await readNotes();
+  }
+
+  async function readNotes() {
+    if (!firebaseUser || reading) return;
+    setReading(true);
+    setError("");
     try {
       const page = await getNotifications(firebaseUser.uid);
       setNotes(page.notes);
@@ -78,7 +88,9 @@ function AccountBell() {
       // ნახვა ნიშნავს „ვნახე", მაგრამ მხოლოდ იმას, რაც მართლა ჩანს
       await markShownRead(firebaseUser.uid, page.notes);
     } catch {
-      setNotes((current) => current ?? []);
+      setError("შეტყობინებები ვერ ჩაიტვირთა ან წაკითხულად ვერ მოინიშნა. სცადეთ ხელახლა.");
+    } finally {
+      setReading(false);
     }
   }
 
@@ -87,13 +99,14 @@ function AccountBell() {
   async function showMore() {
     if (!firebaseUser || !cursor) return;
     setLoadingMore(true);
+    setError("");
     try {
       const page = await getNotifications(firebaseUser.uid, cursor);
       setNotes((current) => [...(current ?? []), ...page.notes]);
       setCursor(page.cursor);
       await markShownRead(firebaseUser.uid, page.notes);
     } catch {
-      // სია ადგილზე რჩება, ღილაკი კი ხელახლა ცდის საშუალებას იძლევა
+      setError("შეტყობინებები ვერ ჩაიტვირთა ან წაკითხულად ვერ მოინიშნა. სცადეთ ხელახლა.");
     } finally {
       setLoadingMore(false);
     }
@@ -110,7 +123,7 @@ function AccountBell() {
       >
         <Bell size={18} />
         {unread > 0 && (
-          <span className="tnum absolute -top-0.5 -right-0.5 flex min-w-4.5 items-center justify-center rounded-full bg-sale-600 px-1 text-[10px] font-semibold text-white">
+          <span className="tnum absolute -top-0.5 -right-0.5 flex min-w-4.5 items-center justify-center rounded-full bg-accent-200 px-1 text-[10px] font-semibold text-accent-900">
             {unread > 9 ? "9+" : unread}
           </span>
         )}
@@ -122,7 +135,8 @@ function AccountBell() {
             შეტყობინებები
           </p>
 
-          {notes === null ? (
+          {error && <div className="p-4"><LoadError message={error} onRetry={readNotes} busy={reading} /></div>}
+          {notes === null && error ? null : notes === null ? (
             <p className="px-4 py-6 text-center text-sm text-gray-500">
               იტვირთება
             </p>

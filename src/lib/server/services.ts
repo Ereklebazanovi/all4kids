@@ -12,6 +12,7 @@ import {
   approvedVendor,
   listingAgeGroups,
   listingCategory,
+  writeListing,
   listingDescription,
   listingImages,
   listingName,
@@ -178,7 +179,8 @@ export async function createVendorService(
   ]);
 
   const now = Date.now();
-  const ref = await adminDb.collection(COLLECTIONS.services).add({
+  const ref = adminDb.collection(COLLECTIONS.services).doc();
+  await writeListing(ref, input.categoryId, {
     ...serviceFields(input, category),
     vendorId: uid,
     slug: makeSlug(input.name),
@@ -187,7 +189,7 @@ export async function createVendorService(
     ratingCount: 0,
     createdAt: now,
     updatedAt: now,
-  });
+  }, true);
 
   await notifyModerationQueue({
     type: "service.submitted",
@@ -243,9 +245,9 @@ export async function updateVendorService(
   }
 
   const backToModeration =
-    before.status === "approved" && contentChanged(before, input);
+    before.status === "rejected" || (before.status === "approved" && contentChanged(before, input));
 
-  await ref.update({
+  await writeListing(ref, input.categoryId, {
     ...serviceFields(input, category),
     ...(backToModeration
       ? // ძველი უარყოფის მიზეზი ახალ განხილვას არ უნდა ერეოდეს

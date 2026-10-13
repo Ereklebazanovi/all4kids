@@ -123,6 +123,13 @@ were written by another model.
 
 ### Codex work chat, after Claude's batches
 
+**Implemented 13 Oct 2026, all 22 IDs below.** Build, lint and 885 e2e
+assertions passed. The new browser regression is `e2e-j6-fixes.mjs`; full
+details and limits are in `docs/audit/j6-fixes.md`. Also closed the remaining
+A1 gaps in `/orders` and `AuthContext`. The two required indexes are live and
+verified. Code publication and the category-delete rules deployment follow
+the production verification step.
+
 Screen states and copy, give the IDs and let it read the reports:
 A2/V4/AD6/AD8 (error vs empty, with retry, one pattern everywhere), A3
 (`/orders` beyond 20, cursor pagination), V13 (vendor payout history paged,

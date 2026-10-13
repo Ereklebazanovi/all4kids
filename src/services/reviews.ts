@@ -1,6 +1,6 @@
 import {
   collection,
-  getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
@@ -52,7 +52,7 @@ export async function getMyReviewedIds(uid: string): Promise<Set<string>> {
     where("authorUid", "==", uid),
     limit(200)
   );
-  const snap = await getDocs(q);
+  const snap = await getDocsFromServer(q);
   return new Set(snap.docs.map((d) => (d.data() as Review).targetId));
 }
 
@@ -70,7 +70,7 @@ export async function getVendorReviews(vendorId: string): Promise<Review[]> {
     orderBy("createdAt", "desc"),
     limit(PANEL_LIMIT)
   );
-  const snap = await getDocs(q);
+  const snap = await getDocsFromServer(q);
   return snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Review);
 }
 
@@ -81,7 +81,7 @@ export async function getRecentReviews(): Promise<Review[]> {
     orderBy("createdAt", "desc"),
     limit(PANEL_LIMIT)
   );
-  const snap = await getDocs(q);
+  const snap = await getDocsFromServer(q);
   return snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Review);
 }
 

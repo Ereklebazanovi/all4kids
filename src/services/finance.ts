@@ -1,17 +1,16 @@
 import type { User as FirebaseUser } from "firebase/auth";
-import { collection, doc, getDoc, getDocs } from "firebase/firestore";
+import { collection, doc, getDocFromServer as getDoc, getDocsFromServer as getDocs, query, orderBy, limit, startAfter, type QueryDocumentSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import type { PayoutRecord, Vendor } from "@/types";
 
 /** გადარიცხვების ისტორია, ახლები პირველ ადგილას */
-export async function getVendorPayouts(vendorId: string): Promise<PayoutRecord[]> {
+export type PayoutCursor = QueryDocumentSnapshot | null;
+export async function getVendorPayouts(vendorId: string, after?: QueryDocumentSnapshot): Promise<{ payouts: PayoutRecord[]; cursor: PayoutCursor }> {
   const snap = await getDocs(
-    collection(db, COLLECTIONS.vendors, vendorId, COLLECTIONS.payouts)
+    query(collection(db, COLLECTIONS.vendors, vendorId, COLLECTIONS.payouts), orderBy("createdAt", "desc"), ...(after ? [startAfter(after)] : []), limit(20))
   );
-  return snap.docs
-    .map((d) => ({ ...(d.data() as PayoutRecord), id: d.id }))
-    .sort((a, b) => b.createdAt - a.createdAt);
+  return { payouts: snap.docs.map((d) => ({ ...(d.data() as PayoutRecord), id: d.id })), cursor: snap.size === 20 ? snap.docs.at(-1)! : null };
 }
 
 /** რაც ვენდორს შემდეგ გადაერიცხება, ადმინის სიის წესით */
@@ -22,6 +21,10 @@ export interface VendorPayoutSummary {
   nextPayout: number;
   debtLeft: number;
   maturing: number;
+  totalSales: number;
+  totalCommission: number;
+  totalPaidOut: number;
+  payoutCount: number;
 }
 
 /**

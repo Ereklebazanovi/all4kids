@@ -10,6 +10,7 @@ import {
   setVendorTerms,
 } from "@/services/admin";
 import { getSettings } from "@/services/settings";
+import LoadError from "@/components/ui/LoadError";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -134,7 +135,7 @@ export default function AdminVendorsPage() {
       {loading ? (
         <Skeleton className="h-48" />
       ) : loadError ? (
-        <Notice>{loadError}</Notice>
+        <LoadError message={loadError} onRetry={() => window.location.reload()} />
       ) : vendors.length === 0 ? (
         <EmptyState
           title="განაცხადები ჯერ არ არის"
@@ -150,9 +151,9 @@ export default function AdminVendorsPage() {
               <Card
                 as="li"
                 key={vendor.id}
-                className="flex flex-wrap items-center gap-4 p-4"
+                className="flex flex-col items-start gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-center"
               >
-                <div className="min-w-0 flex-1">
+                <div className="w-full min-w-0 break-words sm:w-auto sm:flex-1">
                   <p className="font-medium text-gray-900">{vendor.businessName}</p>
                   {/* ნომერი და ელფოსტა ერთ რიგში.
 
@@ -256,7 +257,7 @@ export default function AdminVendorsPage() {
 
                 <Badge tone={meta.tone}>{meta.label}</Badge>
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {vendor.status === "pending" && (
                     <>
                       <Button

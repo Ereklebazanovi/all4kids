@@ -2,11 +2,13 @@ import {
   collection,
   collectionGroup,
   doc,
-  getDoc,
-  getDocs,
+  getDocFromServer as getDoc,
+  getDocsFromServer as getDocs,
   limit as fsLimit,
   orderBy,
   query,
+  startAfter,
+  type QueryDocumentSnapshot,
   where,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase/clientApp";
@@ -307,6 +309,7 @@ export async function getOrderParts(
 
 /** ერთდროულად რამდენი შეკვეთა ჩანს. ისტორია ჭერის გარეშე არ იკითხება. */
 const CUSTOMER_ORDERS_LIMIT = 20;
+export type CustomerOrderCursor = QueryDocumentSnapshot | null;
 
 /**
  * მყიდველის შეკვეთები, ახლები პირველ ადგილას.
@@ -318,13 +321,15 @@ const CUSTOMER_ORDERS_LIMIT = 20;
  * ვენდორების სახელები თითო id-ზე ერთხელ იკითხება და არა თითო ნაწილზე.
  */
 export async function getCustomerOrders(
-  customerUid: string
-): Promise<CustomerOrder[]> {
+  customerUid: string,
+  after?: QueryDocumentSnapshot
+): Promise<{ orders: CustomerOrder[]; cursor: CustomerOrderCursor }> {
   const ordersSnap = await getDocs(
     query(
       collection(db, COLLECTIONS.orders),
       where("customerUid", "==", customerUid),
       orderBy("createdAt", "desc"),
+      ...(after ? [startAfter(after)] : []),
       fsLimit(CUSTOMER_ORDERS_LIMIT)
     )
   );
@@ -332,7 +337,7 @@ export async function getCustomerOrders(
   const orders = ordersSnap.docs.map(
     (d) => ({ ...(d.data() as Order), id: d.id }) as Order
   );
-  if (orders.length === 0) return [];
+  if (orders.length === 0) return { orders: [], cursor: null };
 
   const subsByOrder = await Promise.all(
     orders.map(async (order) => {
@@ -350,7 +355,7 @@ export async function getCustomerOrders(
     parts.map((part) => [`${part.sub.orderId}:${part.sub.vendorId}`, part])
   );
 
-  return orders.map((order, index) => ({
+  return { orders: orders.map((order, index) => ({
     ...order,
     parts: subsByOrder[index].map(
       (sub) =>
@@ -359,5 +364,5 @@ export async function getCustomerOrders(
           vendorName: "მაღაზია",
         }
     ),
-  }));
+  })), cursor: ordersSnap.size === CUSTOMER_ORDERS_LIMIT ? ordersSnap.docs.at(-1)! : null };
 }

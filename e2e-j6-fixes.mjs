@@ -1,0 +1,234 @@
+/** J6-ის ეკრანები ნამდვილ Chrome-ში. ქმნის და შლის მხოლოდ საკუთარ მონაცემებს. */
+import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cert, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
+
+const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
+const PORT = 9348;
+const stamp = Date.now(), tag = `[e2e] J6 ${stamp}`, password = `J6fixes-${stamp}`;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+initializeApp({ credential: cert({ projectId: process.env.FIREBASE_ADMIN_PROJECT_ID, clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL, privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n") }) });
+const db = getFirestore(), auth = getAuth(), refs = [], accounts = [], tokens = new Map();
+let passed = 0, failed = 0, chrome, profile, ws, nextId = 0, mock = null, mockStatus = 503;
+const pending = new Map();
+function check(label, ok) { console.log(`${ok ? "✓" : "✗"} ${label}`); if (ok) passed++; else failed++; }
+async function own(collection, id, data) { const ref = db.collection(collection).doc(id); refs.push(ref); await ref.set(data); return ref; }
+async function account(role) {
+  const user = await auth.createUser({ email: `e2e-j6-${role}-${stamp}@example.com`, password, displayName: `${tag} ${role}` });
+  accounts.push(user);
+  await own("users", user.uid, { uid: user.uid, email: user.email, displayName: user.displayName, role, createdAt: stamp, updatedAt: stamp, unreadNotifications: 0 });
+  const custom = await auth.createCustomToken(user.uid);
+  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${process.env.NEXT_PUBLIC_FIREBASE_API_KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: custom, returnSecureToken: true }) });
+  const data = await response.json(); if (!data.idToken) throw new Error("სატესტო ტოკენი ვერ მივიღე"); tokens.set(user.uid, data.idToken);
+  return user;
+}
+async function api(user, path, method = "GET", body) {
+  const response = await fetch(BASE + path, { method, headers: { "Content-Type": "application/json", ...(user ? { Authorization: `Bearer ${tokens.get(user.uid)}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  return { status: response.status, data: await response.json().catch(() => ({})) };
+}
+async function until(test, timeout = 35_000) { const end = Date.now() + timeout; do { if (await test().catch(() => false)) return true; await wait(200); } while (Date.now() < end); return false; }
+function send(method, params = {}) { const id = ++nextId; return new Promise((resolve, reject) => { const timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method}: timeout`)); }, 30_000); pending.set(id, { resolve, reject, timer }); ws.send(JSON.stringify({ id, method, params })); }); }
+async function evaluate(code) { const r = await send("Runtime.evaluate", { expression: `(async()=>{${code}})()`, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "შეცდომა ბრაუზერში"); return r.result.value; }
+async function text() { return evaluate("return document.querySelector('main')?.innerText ?? ''; "); }
+async function goto(path) { await send("Page.navigate", { url: BASE + path }); if (!await until(() => evaluate(`return location.pathname === ${JSON.stringify(path.split('?')[0])} && document.readyState === 'complete' && !!document.querySelector('main');`))) throw new Error(`გვერდი არ გაიხსნა: ${path}`); await wait(500); await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='გასაგებია')?.click();return true;"); }
+async function clickText(label, scope = "main") {
+  return evaluate(`const root=document.querySelector(${JSON.stringify(scope)}); const button=[...root.querySelectorAll('button,a,summary')].find(el=>el.textContent.trim()===${JSON.stringify(label)}); if(!button)return false; button.scrollIntoView({block:'center',behavior:'instant'}); button.click(); return true;`);
+}
+async function fill(selector, value) { await evaluate(`const el=document.querySelector(${JSON.stringify(selector)}); el.focus(); el.select(); return true;`); await send("Input.insertText", { text: value }); }
+async function login(user, next = "/orders") {
+  await send("Network.setBlockedURLs", { urls: [] }); await send("Fetch.disable");
+  await send("Page.navigate", { url: "about:blank" }); await wait(100);
+  await send("Storage.clearDataForOrigin", { origin: BASE, storageTypes: "all" });
+  await goto(`/login?next=${encodeURIComponent(next)}`);
+  if (!await until(() => evaluate("return !!document.querySelector('input[type=password]');"))) throw new Error("შესვლის ფორმა ვერ მოიძებნა");
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await fill('input[type=email]', user.email); await fill('input[type=password]', password);
+    await evaluate("document.querySelector('input[type=password]').form.requestSubmit();return true;");
+    if (await until(() => evaluate(`return location.pathname === ${JSON.stringify(next)} && !document.querySelector('input[type=password]');`), 12_000)) { await wait(1500); return; }
+  }
+  throw new Error("სატესტო ანგარიშით შესვლა ვერ დასრულდა");
+}
+async function mockRequest(pattern, body = { error: "სატესტო მოქმედება ვერ შესრულდა. სცადეთ ხელახლა." }, status = 503) { mock = body; mockStatus = status; await send("Fetch.enable", { patterns: [{ urlPattern: pattern, requestStage: "Request" }] }); }
+async function noOverflow() { return evaluate("return document.documentElement.scrollWidth === document.documentElement.clientWidth;"); }
+async function layoutSweep(label) {
+  for (const width of [360, 390, 640, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+    await wait(100);
+    check(`${label}: ${width}px`, await noOverflow());
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width:390,height:700,deviceScaleFactor:1,mobile:false });
+}
+async function screenshot(label) { const shot = await send("Page.captureScreenshot", { format:"png" }); await writeFile(`.tmp-j6-fixes-${label}.png`,Buffer.from(shot.data,"base64")); }
+async function clickInCard(marker, label) { return evaluate(`const card=[...document.querySelectorAll('main li,main article')].find(el=>el.textContent.includes(${JSON.stringify(marker)}));const b=card&&[...card.querySelectorAll('button')].find(el=>el.textContent.trim()===${JSON.stringify(label)}); b?.scrollIntoView({block:'center',behavior:'instant'});b?.click();return !!b;`); }
+
+try {
+  if (!/^(127\.0\.0\.1|localhost)$/.test(new URL(BASE).hostname)) throw new Error("ტესტი მხოლოდ ადგილობრივ სერვერზე მუშაობს");
+  const admin = await account("superadmin"), vendor = await account("vendor"), buyer = await account("customer");
+  await own("vendors", vendor.uid, { id: vendor.uid, ownerUid: vendor.uid, businessName: `${tag} მაღაზია`, slug: `e2e-j6-${stamp}`, status: "approved", contacts: { phone: "555000000" }, delivery: { tbilisi: 5, regions: null }, payout: { iban: "GE00TB0000000000000000", accountHolder: tag }, pendingBalance: 294, payoutDebt: 0, createdAt: stamp, updatedAt: stamp });
+  const parent = await own("categories", `e2e-j6-parent-${stamp}`, { name: `${tag} განყოფილება`, slug: `e2e-j6-parent-${stamp}`, parentId: null, kind: "product", sortOrder: 1000 });
+  const category = await own("categories", `e2e-j6-child-${stamp}`, { name: `${tag} კატეგორია`, slug: `e2e-j6-child-${stamp}`, parentId: parent.id, kind: "product", sortOrder: 0 });
+  const serviceCategory = await own("categories", `e2e-j6-service-${stamp}`, { name: `${tag} სერვისის კატეგორია`, slug: `e2e-j6-service-${stamp}`, parentId: null, kind: "service", sortOrder: 1000 });
+  const productBody = { name: `${tag} პროდუქტი`, description: `${tag} სრული აღწერა `.repeat(12), price: 10, salePrice: null, stock: 100, categoryId: category.id, images: ["sample", "sample", "sample", "sample"], ageGroups: ["3-6"], gender: "unisex", tags: [], warrantyMonths: 12, safetyWarning: `${tag} უსაფრთხოების გაფრთხილება` };
+  const product = await own("products", `e2e-j6-product-${stamp}`, { ...productBody, vendorId: vendor.uid, status: "approved", slug: `e2e-j6-product-${stamp}`, parentCategoryId: parent.id, ratingCount: 0, ratingAvg: 0, createdAt: stamp, updatedAt: stamp });
+  const serviceBody = { name: `${tag} სერვისი`, description: `${tag} სერვისის სრული აღწერა `.repeat(12), priceInfo: "10 ₾", categoryId: serviceCategory.id, images: ["sample", "sample", "sample", "sample"], ageGroups: ["3-6"], cities: ["თბილისი"], tags: [] };
+  const service = await own("services", `e2e-j6-service-${stamp}`, { ...serviceBody, vendorId: vendor.uid, slug: `e2e-j6-service-${stamp}`, parentCategoryId: null, status: "rejected", rejectionReason: "შეცვალეთ აღწერა", ratingCount: 0, ratingAvg: 0, createdAt: stamp, updatedAt: stamp });
+  const orderRefs = [];
+  for (let i = 0; i < 21; i++) {
+    const order = await own("orders", `e2e-j6-${stamp}-${String(i).padStart(2,"0")}`, { customerUid: buyer.uid, customerName: buyer.displayName, customerPhone: "555000000", customerEmail: buyer.email, city: "თბილისი", deliveryAddress: tag, itemsTotal: 10, deliveryTotal: 5, totalAmount: 15, vendorIds: [vendor.uid], vendorCount: 1, paymentStatus: "paid", createdAt: stamp, updatedAt: stamp }); orderRefs.push(order);
+    await own(`orders/${order.id}/subOrders`, vendor.uid, { orderId: order.id, vendorId: vendor.uid, customerName: buyer.displayName, customerPhone: "555000000", city: "თბილისი", deliveryAddress: tag, paymentStatus: "paid", items: [{ productId: product.id, name: `${tag} ${"გრძელი ტექსტი ".repeat(15)}`, price: 10, quantity: 1, image: "sample" }], itemsTotal: 10, deliveryFee: 5, commissionPercent: 10, commissionAmount: 1, vendorEarnings: 14, status: i === 0 ? "new" : "delivered", ...(i === 0 ? { cancelRequested: true, cancelRequestedBy: "vendor", cancelRequestedAt: stamp, cancelReason: tag } : { deliveredAt: stamp - 1000 }), awaitingPayout: true, payoutEligibleAt: stamp - 1000, createdAt: stamp, updatedAt: stamp });
+    await own(`vendors/${vendor.uid}/payouts`, `p${String(i).padStart(2,"0")}`, { vendorId: vendor.uid, amount: 1, grossSales: 10, commissionAmount: 1, orderCount: 1, note: `${tag} გადარიცხვა ${i}`, createdAt: stamp });
+    await own("categoryRequests", `e2e-j6-${stamp}-${String(i).padStart(2,"0")}`, { vendorId: vendor.uid, vendorName: `${tag} მაღაზია`, suggestedName: `${tag} მოთხოვნა ${i}`, parentCategoryId: parent.id, kind: "product", status: "pending", createdAt: stamp });
+  }
+  const refunded = await own("orders", `e2e-j6-refunded-${stamp}`, { customerUid: buyer.uid, customerName: buyer.displayName, customerPhone: "555000000", paymentStatus: "refunded", totalAmount: 15, refundedAmount: 15, vendorIds: [], vendorCount: 0, createdAt: stamp - 1 });
+  const booking = await own("bookingRequests", `e2e-j6-booking-${stamp}`, { customerUid: buyer.uid, customerName: `${tag} ${"გრძელი სახელი ".repeat(10)}`, customerPhone: "555000000", serviceId: service.id, serviceName: serviceBody.name, vendorId: vendor.uid, status: "new", note: `${tag} ${"ჯავშნის გრძელი ტექსტი ".repeat(18)}`, createdAt: stamp, updatedAt: stamp });
+  const review = await own("reviews", `e2e-j6-review-${stamp}`, { authorUid: buyer.uid, authorName: buyer.displayName, targetType: "product", targetId: product.id, targetName: productBody.name, vendorId: vendor.uid, rating: 5, comment: tag, createdAt: stamp });
+  const blog = await own("blogPosts", `e2e-j6-blog-${stamp}`, { title: `${tag} სტატია`, slug: `e2e-j6-blog-${stamp}`, excerpt: tag, contentHtml: `<p>${tag}</p>`, published: false, publishedAt: null, readMinutes: 1, authorName: admin.displayName, createdAt: stamp, updatedAt: stamp });
+  const post = await own("communityPosts", `e2e-j6-post-${stamp}`, { title: `${tag} განცხადება`, authorUid: buyer.uid, authorName: buyer.displayName, kind: "giveaway", status: "active", isHidden: true, description: tag, images: [], city: "თბილისი", createdAt: stamp, bumpedAt: stamp, expiresAt: stamp + 86400000 });
+  await own(`users/${buyer.uid}/notifications`, "j6", { title: `${tag} მყიდველის შეტყობინება`, body: tag, read: false, createdAt: stamp, type: "order.paid", href: "/orders" });
+  await db.collection("users").doc(buyer.uid).update({ unreadNotifications: 1 });
+
+  const summary = await api(vendor, "/api/vendor/payout-summary");
+  check("V13: ჯამი მთელ ისტორიას ითვლის", summary.status === 200 && summary.data.totalSales === 210 && summary.data.totalCommission === 21 && summary.data.totalPaidOut === 21 && summary.data.payoutCount === 21);
+  check("AD15: გამოყენებული ტოტი არ იშლება", (await api(admin, `/api/admin/categories/${parent.id}`, "DELETE")).status === 409);
+  check("AD15: სერვისიც ბლოკავს კატეგორიის წაშლას", (await api(admin, `/api/admin/categories/${serviceCategory.id}`, "DELETE")).status === 409);
+  check("AD15: გამოყენების სერვერული რაოდენობა", (await api(admin, "/api/admin/categories/usage", "POST", { categoryIds: [category.id, serviceCategory.id] })).data.count === 2);
+  check("AD15: ვენდორი კატეგორიას ვერ შლის", (await api(vendor, `/api/admin/categories/${parent.id}`, "DELETE")).status === 403);
+  const unused = await own("categories", `e2e-j6-unused-${stamp}`, { name: tag, slug: tag, parentId: null, kind: "product", sortOrder: 0 });
+  check("AD15: გამოუყენებელი კატეგორია იშლება", (await api(admin, `/api/admin/categories/${unused.id}`, "DELETE")).status === 200 && !(await unused.get()).exists);
+  const deletedWrite = await api(vendor, "/api/vendor/products", "POST", { ...productBody, categoryId: unused.id });
+  check("AD15: წაშლილ კატეგორიაში პროდუქტი არ იწერება", deletedWrite.status === 400);
+  await product.update({ status: "rejected", rejectionReason: "შეცვალეთ აღწერა" });
+  check("V8: პროდუქტი ხელახლა იგზავნება", (await api(vendor, `/api/vendor/products/${product.id}`, "POST", productBody)).data.backToModeration === true && (await product.get()).data().status === "pending" && !(await product.get()).data().rejectionReason);
+  check("V8: სერვისი ხელახლა იგზავნება", (await api(vendor, `/api/vendor/services/${service.id}`, "POST", serviceBody)).data.backToModeration === true && (await service.get()).data().status === "pending" && !(await service.get()).data().rejectionReason);
+
+  profile = await mkdtemp(join(tmpdir(),"all4kids-j6-fixes-"));
+  if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then(()=>true).catch(()=>false)) throw new Error("Chrome-ის სატესტო პორტი დაკავებულია");
+  chrome = spawn(process.env.CHROME_PATH ?? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", ["--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu", "about:blank"], { stdio: "ignore", windowsHide: true });
+  if (!await until(async () => (await fetch(`http://127.0.0.1:${PORT}/json/version`)).ok)) throw new Error("Chrome ვერ გაეშვა");
+  const targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); ws = new WebSocket(targets.find(t=>t.type==="page").webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.addEventListener("open",resolve,{once:true});ws.addEventListener("error",reject,{once:true});});
+  ws.addEventListener("message", event => { const data=JSON.parse(event.data); if(data.method==="Fetch.requestPaused") { void send("Fetch.fulfillRequest", {requestId:data.params.requestId,responseCode:mockStatus,responseHeaders:[{name:"Content-Type",value:"application/json"},{name:"Access-Control-Allow-Origin",value:"*"}],body:Buffer.from(JSON.stringify(mock)).toString("base64")}).catch(()=>{}); } if(!pending.has(data.id))return; const p=pending.get(data.id);pending.delete(data.id);clearTimeout(p.timer);if(data.error)p.reject(new Error(JSON.stringify(data.error)));else p.resolve(data.result); });
+  await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable"); await send("Network.setCacheDisabled", { cacheDisabled: true });
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: false });
+  await login(buyer);
+  check("A3: პირველი გვერდი 20 შეკვეთაა", await until(()=>evaluate("return document.querySelectorAll('main ul.mt-8 > li').length === 20;")));
+  await clickText("ძველი შეკვეთების ჩვენება");
+  check("A3: ერთნაირი თარიღის ძველი შეკვეთებიც ჩანს", await until(()=>evaluate("return document.querySelectorAll('main ul.mt-8 > li').length === 22;")));
+  await review.delete();
+  await goto("/orders"); await until(()=>clickText("შეფასების დატოვება")); await clickText("გაუქმება");
+  check("A4: დახურვა შეფასებას არ წერს", !(await text()).includes("შეფასებულია") && (await text()).includes("შეფასების დატოვება"));
+  await goto(`/checkout/success/${refunded.id}`);
+  check("A6: დაბრუნებას საკუთარი შედეგი აქვს", await until(async()=> (await text()).includes("თანხა დაბრუნებულია")) && !(await text()).includes("გადახდა ვერ შესრულდა"));
+  await goto(`/checkout/success/${orderRefs[0].id}`);
+  check("A8: ზარის ნიშანი ყურადღების ფერია", await until(()=>evaluate("return !!document.querySelector('button[aria-label^=შეტყობინებები] .bg-accent-200');")));
+  await send("Network.setBlockedURLs", { urls: ["*firestore.googleapis.com*"] }); await goto("/orders");
+  check("A2: კავშირის შეცდომა სიცარიელედ არ ჩანს", await until(async()=> (await text()).includes("ხელახლა ცდა")) && !(await text()).includes("შეკვეთები ჯერ არ არის"));
+  await send("Network.setBlockedURLs", { urls: [] }); await clickText("ხელახლა ცდა");
+  check("A2: ხელახალი ცდა სიას აბრუნებს", await until(()=>evaluate("return document.querySelectorAll('main ul.mt-8 > li').length === 20;")));
+  await evaluate("document.querySelector('button[aria-label^=შეტყობინებები]')?.click();return true;");
+  await until(()=>evaluate(`return document.body.innerText.includes(${JSON.stringify(tag+" მყიდველის შეტყობინება")});`));
+  const firstSocket = ws;
+  const second = await send("Target.createTarget", { url:"about:blank" });
+  const allTargets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+  ws = new WebSocket(allTargets.find(target=>target.id===second.targetId).webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.addEventListener("open",resolve,{once:true});ws.addEventListener("error",reject,{once:true});});
+  ws.addEventListener("message",event=>{const data=JSON.parse(event.data);if(!pending.has(data.id))return;const p=pending.get(data.id);pending.delete(data.id);clearTimeout(p.timer);if(data.error)p.reject(new Error(JSON.stringify(data.error)));else p.resolve(data.result);});
+  await send("Page.enable");await send("Runtime.enable");await goto("/orders");
+  await until(()=>evaluate("const b=document.querySelector('button[aria-label=გასვლა]');b?.click();return !!b;"));
+  await wait(800);await goto("/login?next=%2Fvendor%2Ffinance");
+  await until(()=>evaluate("return !!document.querySelector('input[type=password]');"));
+  await fill('input[type=email]',vendor.email);await fill('input[type=password]',password);
+  await evaluate("document.querySelector('input[type=password]').form.requestSubmit();return true;");
+  await until(()=>evaluate("return location.pathname==='/vendor/finance';"));
+  const secondSocket = ws; ws = firstSocket;
+  check("A1: მეორე ჩანართში ანგარიშის შეცვლა ძველ შეკვეთებს შლის",await until(async()=> (await text()).includes("შეკვეთები ჯერ არ არის")) && !await evaluate(`return document.body.innerText.includes(${JSON.stringify(tag+" მყიდველის შეტყობინება")}) || document.body.innerText.includes(${JSON.stringify(buyer.displayName)});`));
+  await send("Target.closeTarget",{targetId:second.targetId});secondSocket.close();
+  await goto("/vendor/finance");
+  check("V13: გადარიცხვების პირველი გვერდი შეზღუდულია", await until(()=>evaluate(`return [...document.querySelectorAll('main li')].filter(el=>el.textContent.includes(${JSON.stringify(tag+" გადარიცხვა")})).length===20;`)));
+  await clickText("ძველი გადარიცხვების ჩვენება");
+  check("V13: 21-ე გადარიცხვა ჩანს", await until(()=>evaluate(`return [...document.querySelectorAll('main li')].filter(el=>el.textContent.includes(${JSON.stringify(tag+" გადარიცხვა")})).length===21;`)));
+  await product.update({ status: "approved" }); await goto(`/vendor/products/${product.id}`);
+  check("V7: გაფრთხილება ფორმაში შენარჩუნებულია", await until(()=>evaluate(`return [...document.querySelectorAll('textarea,input')].some(el=>el.value===${JSON.stringify(productBody.safetyWarning)});`)));
+  const uploadFile = join(profile, "j6-upload.png");
+  await writeFile(uploadFile, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64"));
+  await mockRequest("*api.cloudinary.com*");
+  const dom = await send("DOM.getDocument"); const fileInput = await send("DOM.querySelector", { nodeId:dom.root.nodeId, selector:'main input[type=file]' });
+  await send("DOM.setFileInputFiles", {nodeId:fileInput.nodeId,files:[uploadFile]});
+  check("V12: ატვირთვის ჩავარდნა ქართულად ჩანს", await until(async()=> (await text()).includes("ვერ აიტვირთა")));
+  await mockRequest("*api.cloudinary.com*", {public_id:"j6-preview",secure_url:"https://res.cloudinary.com/demo/image/upload/sample.jpg"}, 200);
+  await send("DOM.setFileInputFiles", {nodeId:fileInput.nodeId,files:[uploadFile]});
+  check("V12: ფოტოს განმეორებით არჩევა მუშაობს", await until(()=>evaluate("return document.querySelectorAll('main img').length===5;"))); await send("Fetch.disable");
+  const result = await api(vendor, `/api/vendor/products/${product.id}`, "POST", { ...productBody, price: 11 });
+  check("V7: ფასის ცვლილება გაფრთხილებას არ შლის", result.status===200 && result.data.backToModeration===false && (await product.get()).data().safetyWarning===productBody.safetyWarning);
+  const large = 123456789.99, earnings = Math.round((large * 0.9 + 5) * 100) / 100;
+  const longOrder = await own("orders", `e2e-j6-long-${stamp}`, { customerUid:buyer.uid,customerName:buyer.displayName,customerPhone:"555000000",city:"თბილისი",deliveryAddress:tag,totalAmount:large+5,itemsTotal:large,deliveryTotal:5,vendorIds:[vendor.uid],vendorCount:1,paymentStatus:"paid",createdAt:stamp+1 });
+  await own(`orders/${longOrder.id}/subOrders`,vendor.uid,{orderId:longOrder.id,vendorId:vendor.uid,customerName:buyer.displayName,customerPhone:"555000000",city:"თბილისი",deliveryAddress:tag,paymentStatus:"paid",items:[{productId:product.id,name:productBody.name.repeat(6),price:large,quantity:1,image:"sample"}],itemsTotal:large,deliveryFee:5,commissionAmount:Math.round(large*0.1*100)/100,vendorEarnings:earnings,status:"new",awaitingPayout:true,payoutEligibleAt:stamp+30*86400000,createdAt:stamp+1});
+  await db.collection("vendors").doc(vendor.uid).update({pendingBalance:FieldValue.increment(earnings)});
+  await goto("/vendor/orders"); await until(async()=> (await text()).includes("123")); await layoutSweep("V10: შეკვეთის დიდი ფასი");
+  await goto("/vendor/bookings"); await until(async()=> (await text()).includes(booking.id) || (await text()).includes("დავუკავშირდი"));
+  check("V10: ჯავშნის ტექსტს სრული სიგანე აქვს", await evaluate("const el=document.querySelector('main li > div');return el && el.getBoundingClientRect().width>200;") && await noOverflow());
+  await screenshot("vendor-bookings"); await layoutSweep("V10: ჯავშანი");
+  await mockRequest("*/api/vendor/bookings/status"); await clickText("დავუკავშირდი");
+  check("V11: შეცდომა ჯავშნის ბარათშივეა", await until(()=>evaluate("return !!document.querySelector('main li [role=alert]');"))); await send("Fetch.disable");
+  await send("Network.setBlockedURLs", { urls: ["*firestore.googleapis.com*"] }); await goto("/vendor/finance");
+  check("V4: ფინანსების შეცდომა გაყიდვების ნულს არ აჩვენებს", await until(async()=> (await text()).includes("ხელახლა ცდა")) && !(await text()).includes("გაყიდვები ჯერ არ არის"));
+  await login(admin,"/admin/products"); await product.update({ status: "pending" }); await goto("/admin/products");
+  await until(()=>evaluate(`const card=[...document.querySelectorAll('main li')].find(el=>el.textContent.includes(${JSON.stringify(productBody.name)}));const summary=card?.querySelector('summary');summary?.click();return !!summary;`));
+  check("AD9: სრული აღწერა და უსაფრთხოება ჩანს", await evaluate(`const details=[...document.querySelectorAll('main details[open]')].find(el=>el.textContent.includes(${JSON.stringify(productBody.safetyWarning)}));return !!details && details.textContent.includes(${JSON.stringify(productBody.description.trim())});`));
+  check("AD9: ოთხივე ფოტო ჩანს", await evaluate("return document.querySelectorAll('main details img').length>=4;"));
+  await screenshot("moderation");
+  await goto("/admin/services"); await until(()=>evaluate(`const card=[...document.querySelectorAll('main li')].find(el=>el.textContent.includes(${JSON.stringify(serviceBody.name)}));const summary=card?.querySelector('summary');summary?.click();return !!summary;`));
+  check("AD9: სერვისის სრული აღწერა ჩანს", await evaluate(`return [...document.querySelectorAll('main details[open]')].some(el=>el.textContent.includes(${JSON.stringify(serviceBody.description.trim())}));`));
+  await goto("/admin/categories"); await until(async()=> (await text()).includes(tag+" მოთხოვნა"));
+  check("AD10: მოთხოვნის ტექსტი მობილურზე იკითხება", await evaluate(`const card=[...document.querySelectorAll('main li')].find(el=>el.textContent.includes(${JSON.stringify(tag+" მოთხოვნა")}));return !!card && card.querySelector('div').getBoundingClientRect().width>200;`) && await noOverflow());
+  await layoutSweep("AD10: კატეგორიის მოთხოვნა");
+  check("AD15: მოთხოვნების ისტორია გვერდებადაა", await clickText("მეტი მოთხოვნის ჩვენება") && await until(async()=> (await text()).includes(tag+" მოთხოვნა 20")));
+  await goto("/admin/vendors"); await until(async()=> (await text()).includes(tag+" მაღაზია"));
+  check("AD10: ვენდორის ტექსტი მობილურზე იკითხება", await evaluate(`const card=[...document.querySelectorAll('main li')].find(el=>el.textContent.includes(${JSON.stringify(tag+" მაღაზია")}));return !!card && card.querySelector('div').getBoundingClientRect().width>200;`) && await noOverflow());
+  await layoutSweep("AD10: ვენდორი");
+  await goto("/admin/community"); await until(()=>clickInCard(tag+" განცხადება","წაშლა"));
+  check("AD11: წაშლას დადასტურება სჭირდება", await until(()=>evaluate("return !!document.querySelector('dialog[open]');")) && (await post.get()).exists); await clickText("გაუქმება","dialog[open]");
+  await review.set({ authorUid: buyer.uid, authorName: buyer.displayName, targetType:"product", targetId:product.id, targetName:productBody.name, vendorId:vendor.uid, rating:5, comment:tag, createdAt:stamp });
+  await goto("/admin/reviews"); await until(()=>evaluate(`const card=[...document.querySelectorAll('main li')].find(el=>el.textContent.includes(${JSON.stringify(tag)}));card?.querySelector('button')?.click();return !!card;`));
+  await mockRequest("*/api/admin/reviews/delete"); await clickText("წაშლა","dialog[open]");
+  check("AD7: შეფასების შეცდომა ფანჯარაში ჩანს", await until(()=>evaluate("return document.querySelector('dialog[open]')?.textContent.includes('სატესტო მოქმედება');"))); await send("Fetch.disable"); await clickText("დახურვა","dialog[open]");
+  await goto("/admin/payouts"); await until(()=>clickInCard(tag+" მაღაზია","გადარიცხვის დაფიქსირება")); await mockRequest("*/api/admin/payouts"); await clickText("დაფიქსირება","dialog[open]");
+  check("AD7: გადარიცხვის შეცდომა ფანჯარაში ჩანს", await until(()=>evaluate("return document.querySelector('dialog[open]')?.textContent.includes('სატესტო მოქმედება');"))); await send("Fetch.disable"); await clickText("დახურვა","dialog[open]");
+  await goto("/admin/blog"); await until(()=>evaluate(`const button=document.querySelector('button[aria-label='+CSS.escape(${JSON.stringify(tag+" სტატია წაშლა")})+']');button?.click();return !!button;`));
+  if (await evaluate("return !!document.querySelector('dialog[open]');")) { await clickText("წაშლა","dialog[open]"); }
+  check("AD14: წაშლის შემდეგ ფანჯარა იხურება", await until(()=>evaluate("return !document.querySelector('dialog[open]');")) && !(await blog.get()).exists);
+  await goto("/admin/orders"); await until(async()=> (await text()).includes(tag));
+  const paidBefore = await evaluate("const label=[...document.querySelectorAll('main p.label-caps')].find(el=>el.textContent==='გადახდილი');return Number(label?.nextElementSibling?.textContent);");
+  const returnedBefore = await evaluate("return [...document.querySelectorAll('main tbody > tr')].filter(row=>row.textContent.includes('დაბრუნებული')).length;");
+  await until(()=>clickText("გაუქმების დადასტურება")); await clickText("დადასტურება","dialog[open]");
+  check("AD4: დაბრუნება მთავარი სიის მდგომარეობასაც ცვლის", await until(async()=> (await orderRefs[0].get()).data()?.paymentStatus==="refunded") && await until(()=>evaluate(`const label=[...document.querySelectorAll('main p.label-caps')].find(el=>el.textContent==='გადახდილი');return Number(label?.nextElementSibling?.textContent)===${paidBefore-1} && [...document.querySelectorAll('main tbody > tr')].filter(row=>row.textContent.includes('დაბრუნებული')).length===${returnedBefore+1};`)));
+  await send("Network.emulateNetworkConditions", {offline:true,latency:0,downloadThroughput:-1,uploadThroughput:-1});await wait(500);
+  await send("Network.setBlockedURLs", { urls: ["*firestore.googleapis.com*"] });
+  await send("Network.emulateNetworkConditions", {offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+  await evaluate("document.querySelector('a[href=\"/admin/settings\"]').click();return true;");
+  check("AD8: პარამეტრების შეცდომაზე ფორმა არ იხსნება", await until(async()=> (await text()).includes("ხელახლა ცდა")) && !await evaluate("return !!document.querySelector('main form');"));
+  await send("Network.setBlockedURLs", { urls: [] });
+  await send("Page.navigate", { url:"about:blank" }); await wait(100); await send("Storage.clearDataForOrigin", { origin:BASE, storageTypes:"all" }); await goto(`/checkout/success/${refunded.id}`);
+  check("A7: გასულ მომხმარებელს შესვლის გზა აქვს", await until(async()=> (await text()).includes("შესვლა საჭიროა")) && await evaluate(`return document.querySelector('main a')?.getAttribute('href').includes(${JSON.stringify(encodeURIComponent(`/checkout/success/${refunded.id}`))});`));
+} catch (error) { console.error(error); failed++; }
+finally {
+  ws?.close(); chrome?.kill(); await wait(500);
+  if(profile?.startsWith(join(tmpdir(), "all4kids-j6-fixes-"))) await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:300});
+  for (const user of accounts) { await db.recursiveDelete(db.collection("users").doc(user.uid)); await auth.deleteUser(user.uid).catch(()=>{}); }
+  for (const ref of refs.reverse()) {
+    if (ref.parent.id === "orders") { const links = await db.collection("orderLinks").where("orderId","==",ref.id).get(); for(const link of links.docs) await link.ref.delete(); }
+    await db.recursiveDelete(ref);
+  }
+  const remaining = await db.getAll(...new Map(refs.map(ref=>[ref.path,ref])).values());
+  check("საკუთარი Firestore მონაცემები გასუფთავებულია",remaining.every(snap=>!snap.exists));
+  const deletedAccounts = await Promise.all(accounts.map(user=>auth.getUser(user.uid).then(()=>false).catch(error=>error.code==="auth/user-not-found")));
+  check("საკუთარი Auth ანგარიშები გასუფთავებულია",deletedAccounts.every(Boolean));
+  const admins = await db.collection("users").where("role","==","superadmin").get();
+  for(const admin of admins.docs) { const notes=await admin.ref.collection("notifications").orderBy("createdAt","desc").limit(200).get(); let unread=0; for(const note of notes.docs) if(String(note.data().body).includes(tag)){if(note.data().read===false)unread++;await note.ref.delete();} if(unread)await admin.ref.update({unreadNotifications:FieldValue.increment(-unread)}); }
+  console.log(`J6 fixes: ${passed} passed, ${failed} failed. Own fixtures cleaned.`);
+  process.exitCode=failed?1:0;
+}

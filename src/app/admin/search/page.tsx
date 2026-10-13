@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { getSearchMisses } from "@/services/search-misses";
+import LoadError from "@/components/ui/LoadError";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
-import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
+import { Card, EmptyState, Skeleton } from "@/components/ui/Surface";
 import { formatDate } from "@/lib/format";
 import type { SearchMiss } from "@/types";
 
@@ -49,13 +50,13 @@ export default function AdminSearchMissesPage() {
 
       {error && (
         <div className="mb-5">
-          <Notice>{error}</Notice>
+          <LoadError message={error} onRetry={() => window.location.reload()} />
         </div>
       )}
 
       {loading ? (
         <Skeleton className="h-48" />
-      ) : misses.length === 0 ? (
+      ) : error && misses.length === 0 ? null : misses.length === 0 ? (
         <EmptyState
           title="ჩიხი ჯერ არ დაფიქსირებულა"
           description="აქ სიტყვა მაშინ გამოჩნდება, როცა მშობელი მას საძიებოში ჩაწერს და კატალოგი ვერაფერს დააბრუნებს."

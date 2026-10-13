@@ -41,11 +41,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let unsubProfile: (() => void) | undefined;
+    let generation = 0;
 
     const unsubAuth = onAuthStateChanged(auth, (user) => {
+      const current = ++generation;
       unsubProfile?.();
       unsubProfile = undefined;
+      setProfile(null);
       setFirebaseUser(user);
+      setLoading(!!user);
 
       if (!user) {
         setProfile(null);
@@ -57,10 +61,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubProfile = onSnapshot(
         doc(db, COLLECTIONS.users, user.uid),
         (snap) => {
+          if (current !== generation) return;
           setProfile(snap.exists() ? (snap.data() as User) : null);
           setLoading(false);
         },
-        () => setLoading(false)
+        () => { if (current === generation) setLoading(false); }
       );
     });
 

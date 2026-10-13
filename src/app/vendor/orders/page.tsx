@@ -13,6 +13,7 @@ import {
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import LoadError from "@/components/ui/LoadError";
 import {
   Badge,
   Card,
@@ -149,6 +150,7 @@ export default function VendorOrdersPage() {
      არ ჩაითვალოს: „შეკვეთები არ არის" ვენდორს მშვიდად ტოვებს მაშინ, როცა
      შეკვეთა შეიძლება ელოდებოდეს. */
   const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   /* `null` ნიშნავს „ჯერ არ აურჩევია" და არა „ყველა".
 
@@ -174,10 +176,10 @@ export default function VendorOrdersPage() {
   useEffect(() => {
     if (!firebaseUser) return;
     getVendorOrders(firebaseUser.uid)
-      .then(setOrders)
+      .then((found) => { setOrders(found); setLoadError(""); })
       .catch((error) => setLoadError(actionError(error)))
       .finally(() => setLoading(false));
-  }, [firebaseUser]);
+  }, [firebaseUser, attempt]);
 
   async function advance(
     order: VendorOrder,
@@ -295,7 +297,7 @@ export default function VendorOrdersPage() {
       {loading ? (
         <Skeleton className="h-48" />
       ) : loadError ? (
-        <Notice>{loadError}</Notice>
+        <LoadError message={loadError} onRetry={() => setAttempt((value) => value + 1)} />
       ) : orders.length === 0 ? (
         <EmptyState
           title="შეკვეთები ჯერ არ არის"
@@ -346,8 +348,8 @@ export default function VendorOrdersPage() {
                   </Badge>
                 </div>
 
-                <div className="grid gap-4 p-4 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
+                <div className="grid min-w-0 gap-4 p-4 sm:grid-cols-2">
+                  <div className="flex min-w-0 flex-col gap-1.5">
                     <p className="label-caps text-gray-500">მიმღები</p>
                     <p className="font-medium text-gray-900">
                       {order.customerName}
@@ -372,15 +374,15 @@ export default function VendorOrdersPage() {
                     </p>
                   </div>
 
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex min-w-0 flex-col gap-1.5">
                     <p className="label-caps text-gray-500">შეკვეთილი</p>
                     <ul className="flex flex-col gap-1">
                       {order.items.map((item) => (
                         <li
                           key={item.productId}
-                          className="tnum flex justify-between gap-3 text-sm text-gray-700"
+                          className="tnum flex min-w-0 flex-wrap justify-between gap-3 text-sm text-gray-700"
                         >
-                          <span className="truncate">
+                          <span className="min-w-0 flex-1 break-words">
                             {item.name}
                             <span className="text-gray-400"> × {item.quantity}</span>
                           </span>

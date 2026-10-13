@@ -7,8 +7,11 @@ import {
   getVendorPayoutSummary,
   getVendorPayouts,
   type VendorPayoutSummary,
+  type PayoutCursor,
 } from "@/services/finance";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
+import { Button } from "@/components/ui/Button";
+import LoadError from "@/components/ui/LoadError";
 import {
   Badge,
   Card,
@@ -27,6 +30,10 @@ export default function VendorFinancePage() {
   const [money, setMoney] = useState<VendorPayoutSummary | null>(null);
   const [moneyError, setMoneyError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [cursor, setCursor] = useState<PayoutCursor>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -34,18 +41,30 @@ export default function VendorFinancePage() {
     Promise.all([
       getVendorOrders(uid),
       getVendorPayouts(uid),
-      getVendorPayoutSummary(firebaseUser).catch((error: Error) => {
-        setMoneyError(error.message);
-        return null;
-      }),
+      getVendorPayoutSummary(firebaseUser),
     ])
       .then(([vendorOrders, vendorPayouts, summary]) => {
         setOrders(vendorOrders);
-        setPayouts(vendorPayouts);
+        setPayouts(vendorPayouts.payouts);
+        setCursor(vendorPayouts.cursor);
         setMoney(summary);
+        setMoneyError("");
       })
+      .catch(() => setMoneyError("ფინანსები ვერ ჩაიტვირთა. შეამოწმეთ კავშირი და სცადეთ ხელახლა."))
       .finally(() => setLoading(false));
-  }, [firebaseUser]);
+  }, [firebaseUser, attempt]);
+
+  async function showMore() {
+    if (!firebaseUser || !cursor || loadingMore) return;
+    setLoadingMore(true);
+    setMoreError("");
+    try {
+      const page = await getVendorPayouts(firebaseUser.uid, cursor);
+      setPayouts((current) => [...current, ...page.payouts]);
+      setCursor(page.cursor);
+    } catch { setMoreError("ძველი გადარიცხვები ვერ ჩაიტვირთა. სცადეთ ხელახლა."); }
+    finally { setLoadingMore(false); }
+  }
 
   if (loading) {
     return (
@@ -57,12 +76,8 @@ export default function VendorFinancePage() {
   }
 
   const active = orders.filter((order) => order.status !== "cancelled");
-  const totalSales = active.reduce((sum, order) => sum + order.itemsTotal, 0);
-  const totalCommission = active.reduce(
-    (sum, order) => sum + order.commissionAmount,
-    0
-  );
-  const totalPaidOut = payouts.reduce((sum, payout) => sum + payout.amount, 0);
+  if (!money) return <><PanelHeading title="ფინანსები" /><LoadError message={moneyError} onRetry={() => setAttempt((value) => value + 1)} /></>;
+  const { totalSales, totalCommission, totalPaidOut } = money;
 
   return (
     <>
@@ -72,7 +87,7 @@ export default function VendorFinancePage() {
       />
 
       <div className="flex flex-col gap-8">
-        {moneyError && <Notice>{moneyError}</Notice>}
+        {moneyError && <LoadError message={moneyError} onRetry={() => setAttempt((value) => value + 1)} />}
 
         {/* ვალი ცალკე და სიტყვებით: ვენდორი ხედავს, რომ შემდეგი გადარიცხვა
             გაყიდვებზე ნაკლებია, და მიზეზი აქვე უნდა ეწეროს. ადრე ვალი
@@ -123,7 +138,7 @@ export default function VendorFinancePage() {
           <StatTile
             label="უკვე გადარიცხულია"
             value={gel(totalPaidOut)}
-            hint={`${payouts.length} გადარიცხვა`}
+            hint={`${money.payoutCount} გადარიცხვა`}
           />
         </div>
 
@@ -184,6 +199,7 @@ export default function VendorFinancePage() {
 
         <section className="flex flex-col gap-4">
           <SectionHeading title="გადარიცხვების ისტორია" />
+          {moreError && <LoadError message={moreError} onRetry={showMore} busy={loadingMore} />}
           {payouts.length === 0 ? (
             <EmptyState title="გადარიცხვები ჯერ არ არის" />
           ) : (
@@ -219,6 +235,7 @@ export default function VendorFinancePage() {
               ))}
             </ul>
           )}
+          {cursor && <Button variant="outline" onClick={showMore} disabled={loadingMore}>{loadingMore ? "იტვირთება" : "ძველი გადარიცხვების ჩვენება"}</Button>}
         </section>
       </div>
     </>

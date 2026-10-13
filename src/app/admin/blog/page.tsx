@@ -74,6 +74,7 @@ export default function AdminBlogPage() {
     setBusyId(post.id);
     try {
       await deleteBlogPost(post.id);
+      setDeleting(null);
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "სტატია ვერ წაიშალა.");
@@ -265,6 +266,7 @@ export default function AdminBlogPage() {
         cancelLabel="დახურვა"
         tone="danger"
         busy={busyId === deleting?.id}
+        error={deleting ? error : undefined}
         onConfirm={() => deleting && remove(deleting)}
         onCancel={() => setDeleting(null)}
       />

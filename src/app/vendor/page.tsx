@@ -6,6 +6,7 @@ import { useVendor } from "@/app/vendor/layout";
 import { getVendorProducts } from "@/services/products";
 import { getVendorOrders } from "@/services/orders";
 import { getVendorPayoutSummary, type VendorPayoutSummary } from "@/services/finance";
+import LoadError from "@/components/ui/LoadError";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import ReadinessGate from "@/components/vendor/ReadinessGate";
 import PushAsk from "@/components/pwa/PushAsk";
@@ -36,6 +37,7 @@ export default function VendorHomePage() {
      და ღილაკი, რომელიც შეცდომით მთავრდება, ზოლის ახსნას ეწინააღმდეგება. */
   const suspended = useVendor().status === "suspended";
   const [stats, setStats] = useState<Stats | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -43,7 +45,7 @@ export default function VendorHomePage() {
     Promise.all([
       getVendorProducts(uid),
       getVendorOrders(uid),
-      getVendorPayoutSummary(firebaseUser).catch(() => null),
+      getVendorPayoutSummary(firebaseUser),
     ]).then(([products, orders, money]) =>
       setStats({
         products: products.length,
@@ -53,7 +55,7 @@ export default function VendorHomePage() {
         newOrders: orders.filter((item) => item.status === "new").length,
         money,
       })
-    );
+    ).catch(() => setFailed(true));
   }, [firebaseUser]);
 
   return (
@@ -72,7 +74,8 @@ export default function VendorHomePage() {
         <PushAsk reason="ახალი შეკვეთა და ჯავშნის მოთხოვნა მაშინვე გაიგეთ, პანელის გახსნის გარეშე." />
       </div>
 
-      {!stats ? (
+      {failed && <LoadError onRetry={() => window.location.reload()} />}
+      {!stats && failed ? null : !stats ? (
         <div className="grid gap-4 sm:grid-cols-3">
           <Skeleton className="h-24" />
           <Skeleton className="h-24" />

@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { getSettings, saveSettings } from "@/services/settings";
 import { PanelHeading } from "@/components/panel/PanelShell";
+import LoadError from "@/components/ui/LoadError";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { Card, Notice, Skeleton } from "@/components/ui/Surface";
@@ -17,6 +18,8 @@ export default function AdminSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     getSettings()
@@ -26,12 +29,16 @@ export default function AdminSettingsPage() {
         setMaxDelivery(String(settings.maxDeliveryFee));
         setSubscription(String(settings.serviceSubscriptionPrice));
         setCheckoutEnabled(settings.checkoutEnabled);
+        setReady(true);
+        setError("");
       })
+      .catch(() => setError("პარამეტრები ვერ ჩაიტვირთა. შეამოწმეთ კავშირი და სცადეთ ხელახლა."))
       .finally(() => setLoading(false));
-  }, []);
+  }, [attempt]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (!ready) return;
     setError("");
     setSaved(false);
 
@@ -87,6 +94,8 @@ export default function AdminSettingsPage() {
       </>
     );
   }
+
+  if (!ready) return <><PanelHeading title="პარამეტრები" /><LoadError message={error} onRetry={() => { setLoading(true); setAttempt((value) => value + 1); }} /></>;
 
   return (
     <>

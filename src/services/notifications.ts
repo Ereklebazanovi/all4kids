@@ -1,7 +1,7 @@
 import {
   collection,
   doc,
-  getDocs,
+  getDocsFromServer as getDocs,
   limit as fsLimit,
   orderBy,
   query,

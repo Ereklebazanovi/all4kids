@@ -1,6 +1,6 @@
 import {
   collection,
-  getDocs,
+  getDocsFromServer as getDocs,
   limit,
   orderBy,
   query,

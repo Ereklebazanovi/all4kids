@@ -197,7 +197,14 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
               tone={money.nextPayout > 0 ? "success" : "neutral"}
               hint={money.debtApplied > 0 ? `ვალი დაფარავს ${gel(money.debtApplied)}` : undefined}
             />
-            <StatTile label="მწიფდება" value={gel(money.maturing)} hint="ჩაბარებამდე ან ვადამდე" />
+            {/* იგივე სიტყვა, რაც ვენდორის ფინანსებში: ერთ თანხას ორ ეკრანზე
+                ერთი სახელი უნდა ჰქონდეს, თორემ ზარისას ადმინი და მაღაზია
+                სხვადასხვა რამეზე ლაპარაკობენ. */}
+            <StatTile
+              label="მოლოდინში"
+              value={gel(money.maturing)}
+              hint="გადაირიცხება ჩაბარებიდან 14 დღის შემდეგ"
+            />
             <StatTile
               label="დავალიანება"
               value={gel(money.debtLeft)}

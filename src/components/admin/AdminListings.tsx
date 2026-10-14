@@ -21,6 +21,7 @@ import { actionError, withTimeout } from "@/lib/action";
 import { formatDate, gel } from "@/lib/format";
 import { ageRangeLabel } from "@/lib/taxonomy";
 import { cn } from "@/lib/cn";
+import type { Product } from "@/types";
 
 const labels: Record<ListingStatus, string> = {
   pending: "მოდერაციაზე", approved: "საიტზეა", rejected: "უარყოფილი", suspended: "დამალულია",
@@ -150,7 +151,7 @@ function ListingResults({ kind, status, vendorId, onModerated }: {
       if (reason !== undefined) {
         await withTimeout(kind === "products" ? rejectProduct(row.id, reason) : rejectService(row.id, reason));
       } else {
-        suspended = await withTimeout("stock" in row ? approveProduct(row) : approveService(row.id));
+        suspended = await withTimeout(kind === "products" ? approveProduct(row as Product) : approveService(row.id));
       }
       setRows(previous => previous.filter(item => item.id !== row.id)); setRejecting(null);
       onModerated(reason !== undefined ? "rejected" : suspended ? "suspended" : "approved");

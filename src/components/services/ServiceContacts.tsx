@@ -6,6 +6,7 @@ import {
   Phone,
   type LucideIcon,
 } from "lucide-react";
+import ContactLinkAnchor from "@/components/ContactLinkAnchor";
 import { contactLinks, type ContactChannel } from "@/lib/contact-links";
 import type { VendorContacts } from "@/types";
 
@@ -46,17 +47,14 @@ export default function ServiceContacts({
         {links.map((link) => {
           const Icon = ICONS[link.channel];
           return (
-            <a
+            <ContactLinkAnchor
               key={link.channel}
-              href={link.href}
-              {...(link.external
-                ? { target: "_blank", rel: "noopener noreferrer" }
-                : {})}
+              link={link}
               className="tnum flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 transition-colors hover:border-gray-400 hover:bg-gray-50"
             >
               <Icon size={14} className="shrink-0 text-gray-500" />
               {link.label}
-            </a>
+            </ContactLinkAnchor>
           );
         })}
       </div>

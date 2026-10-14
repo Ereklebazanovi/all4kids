@@ -49,7 +49,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubProfile = undefined;
       setProfile(null);
       setFirebaseUser(user);
-      setLoading(!!user);
+      /* ახალი ნამდვილი ანგარიში თავის პროფილს ელოდება. სტუმრის სესია კი
+         checkout-ის გაგზავნისას იქმნება, პროფილი მას არ აქვს, და `loading`
+         ფორმას წამით ჩონჩხად აქცევდა სწორედ შეკვეთის გაგზავნის დროს. */
+      setLoading(!!user && !user.isAnonymous);
 
       if (!user) {
         setProfile(null);

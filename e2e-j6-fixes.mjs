@@ -58,7 +58,11 @@ async function layoutSweep(label) {
   for (const width of [360, 390, 640, 1280]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
     await wait(100);
-    check(`${label}: ${width}px`, await noOverflow());
+    const fits = await noOverflow();
+    check(`${label}: ${width}px`, fits);
+    /* ჩავარდნისას ვინ გადის გარეთ: მის გარეშე ჩავარდნა მხოლოდ ამბობს, რომ
+       რაღაც ფართოა, და მიზეზი თვალით უნდა მოიძებნოს. */
+    if (!fits) console.log("    გარეთ გადის:", await evaluate("const w=document.documentElement.clientWidth;return 'scroll '+document.documentElement.scrollWidth+'/'+w+': '+[...document.querySelectorAll('body *')].filter(el=>(el.getBoundingClientRect().right>w||el.scrollWidth>el.clientWidth+1&&getComputedStyle(el).overflowX==='visible')&&!(()=>{for(let p=el.parentElement;p;p=p.parentElement){const o=getComputedStyle(p).overflowX;if(o==='auto'||o==='scroll')return true;}return false;})()).slice(-3).map(el=>el.tagName+'.'+String(el.className).slice(0,60)+' '+Math.round(el.getBoundingClientRect().right)+'px '+el.textContent.slice(0,30)).join(' | ');"));
   }
   await send("Emulation.setDeviceMetricsOverride", { width:390,height:700,deviceScaleFactor:1,mobile:false });
 }
@@ -174,6 +178,8 @@ try {
   await screenshot("vendor-bookings"); await layoutSweep("V10: ჯავშანი");
   await mockRequest("*/api/vendor/bookings/status"); await clickText("დავუკავშირდი");
   check("V11: შეცდომა ჯავშნის ბარათშივეა", await until(()=>evaluate("return !!document.querySelector('main li [role=alert]');"))); await send("Fetch.disable");
+  await clickText("არ შედგა");
+  check("ჯავშნის დახურვას დადასტურება სჭირდება", await until(()=>evaluate("return !!document.querySelector('dialog[open]');")) && (await db.collection("bookingRequests").doc(booking.id).get()).data().status === "new"); await clickText("დახურვა","dialog[open]");
   await send("Network.setBlockedURLs", { urls: ["*firestore.googleapis.com*"] }); await goto("/vendor/finance");
   check("V4: ფინანსების შეცდომა გაყიდვების ნულს არ აჩვენებს", await until(async()=> (await text()).includes("ხელახლა ცდა")) && !(await text()).includes("გაყიდვები ჯერ არ არის"));
   await login(admin,"/admin/products"); await product.update({ status: "pending" }); await goto("/admin/products");
@@ -190,6 +196,11 @@ try {
   await goto("/admin/vendors"); await until(async()=> (await text()).includes(tag+" მაღაზია"));
   check("AD10: ვენდორის ტექსტი მობილურზე იკითხება", await evaluate(`const card=[...document.querySelectorAll('main li')].find(el=>el.textContent.includes(${JSON.stringify(tag+" მაღაზია")}));return !!card && card.querySelector('div').getBoundingClientRect().width>200;`) && await noOverflow());
   await layoutSweep("AD10: ვენდორი");
+  await goto(`/admin/vendors/${vendor.uid}`);
+  check("მაღაზიის გვერდი ფულს და შეკვეთებს აჩვენებს", await until(async()=>{ const t=await text(); return t.includes("შემდეგი გადარიცხვა") && t.includes("ბოლო შეკვეთები") && t.includes(tag+" მაღაზია"); }));
+  await layoutSweep("მაღაზიის გვერდი");
+  await clickText("შეჩერება");
+  check("შეჩერებას დადასტურება სჭირდება", await until(()=>evaluate("return !!document.querySelector('dialog[open]');")) && (await db.collection("vendors").doc(vendor.uid).get()).data().status === "approved"); await clickText("დახურვა","dialog[open]");
   await goto("/admin/community"); await until(()=>clickInCard(tag+" განცხადება","წაშლა"));
   check("AD11: წაშლას დადასტურება სჭირდება", await until(()=>evaluate("return !!document.querySelector('dialog[open]');")) && (await post.get()).exists); await clickText("გაუქმება","dialog[open]");
   await review.set({ authorUid: buyer.uid, authorName: buyer.displayName, targetType:"product", targetId:product.id, targetName:productBody.name, vendorId:vendor.uid, rating:5, comment:tag, createdAt:stamp });
@@ -202,10 +213,16 @@ try {
   if (await evaluate("return !!document.querySelector('dialog[open]');")) { await clickText("წაშლა","dialog[open]"); }
   check("AD14: წაშლის შემდეგ ფანჯარა იხურება", await until(()=>evaluate("return !document.querySelector('dialog[open]');")) && !(await blog.get()).exists);
   await goto("/admin/orders"); await until(async()=> (await text()).includes(tag));
-  const paidBefore = await evaluate("const label=[...document.querySelectorAll('main p.label-caps')].find(el=>el.textContent==='გადახდილი');return Number(label?.nextElementSibling?.textContent);");
+  /* ჯამი სიაზე გვიან იტვირთება: ადრე წაკითხული ცარიელი იყო, და შემოწმება
+     დროზე დამოკიდებულად ვარდებოდა, თუმცა დაბრუნება სწორად მუშაობდა. */
+  let paidBefore;
+  await until(async()=>{ paidBefore = await evaluate("const label=[...document.querySelectorAll('main p.label-caps')].find(el=>el.textContent==='გადახდილი');return Number(label?.nextElementSibling?.textContent);"); return Number.isFinite(paidBefore); });
   const returnedBefore = await evaluate("return [...document.querySelectorAll('main tbody > tr')].filter(row=>row.textContent.includes('დაბრუნებული')).length;");
   await until(()=>clickText("გაუქმების დადასტურება")); await clickText("დადასტურება","dialog[open]");
-  check("AD4: დაბრუნება მთავარი სიის მდგომარეობასაც ცვლის", await until(async()=> (await orderRefs[0].get()).data()?.paymentStatus==="refunded") && await until(()=>evaluate(`const label=[...document.querySelectorAll('main p.label-caps')].find(el=>el.textContent==='გადახდილი');return Number(label?.nextElementSibling?.textContent)===${paidBefore-1} && [...document.querySelectorAll('main tbody > tr')].filter(row=>row.textContent.includes('დაბრუნებული')).length===${returnedBefore+1};`)));
+  const ad4Refunded = await until(async()=> (await orderRefs[0].get()).data()?.paymentStatus==="refunded");
+  const ad4Ui = ad4Refunded && await until(()=>evaluate(`const label=[...document.querySelectorAll('main p.label-caps')].find(el=>el.textContent==='გადახდილი');return Number(label?.nextElementSibling?.textContent)===${paidBefore-1} && [...document.querySelectorAll('main tbody > tr')].filter(row=>row.textContent.includes('დაბრუნებული')).length===${returnedBefore+1};`));
+  if (!ad4Refunded || !ad4Ui) console.log("    AD4:", { refunded: ad4Refunded, paymentStatus: (await orderRefs[0].get()).data()?.paymentStatus, paidBefore, returnedBefore, dialogOpen: await evaluate("return document.querySelector('dialog[open]')?.textContent.slice(0,200) ?? null;") });
+  check("AD4: დაბრუნება მთავარი სიის მდგომარეობასაც ცვლის", ad4Ui);
   await send("Network.emulateNetworkConditions", {offline:true,latency:0,downloadThroughput:-1,uploadThroughput:-1});await wait(500);
   await send("Network.setBlockedURLs", { urls: ["*firestore.googleapis.com*"] });
   await send("Network.emulateNetworkConditions", {offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});

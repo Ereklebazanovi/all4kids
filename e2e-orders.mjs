@@ -2130,6 +2130,21 @@ async function scenarioAdminTerms({ customerToken, adminToken }) {
   check("checkout ადმინის 6 ლარს იყენებს", sub.deliveryFee, 6);
   check("შეკვეთის ჯამი 20 + 6", data.totalAmount, 26);
 
+  /* მაღაზიის გვერდი ადმინისთვის: ნივთები სტატუსებით და ბოლო შეკვეთები.
+     შეკვეთა გადახდამდე სიაში არ ჩანს, ამიტომ ჯერ გადახდა. */
+  await pay(customerToken, data.orderId, true);
+  check("მაღაზიის გვერდი სხვას არ ეხსნება", (await api(`/api/admin/vendors/${vendorId}/overview`, {
+    token: customerToken,
+  })).status, 403);
+  const overview = await api(`/api/admin/vendors/${vendorId}/overview`, { token: adminToken });
+  check("მაღაზიის გვერდი იხსნება", overview.status, 200);
+  check("საიტზე მდგარი პროდუქტი დაითვალა", overview.data.listings?.products.approved, 1);
+  check("ბოლო შეკვეთებში ეს შეკვეთაა", overview.data.recentOrders?.[0]?.orderId, data.orderId);
+  check("ფული გადარიცხვების ფუნქციით ითვლება", typeof overview.data.money?.nextPayout, "number");
+  check("უცნობი მაღაზია 404", (await api("/api/admin/vendors/no-such-vendor/overview", {
+    token: adminToken,
+  })).status, 404);
+
   /* მიტანის გარეშე შენახვა ზონებს არ ეხება: შეუვსებელ ძველ ვენდორზე
      ცარიელი ჩაწერა თბილისში მიტანას ჩართავდა. */
   const legacyId = await makeVendor({ deliveryFee: 5 });

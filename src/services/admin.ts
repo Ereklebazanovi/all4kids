@@ -17,6 +17,7 @@ import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
 import type { ListingCounts } from "@/lib/listing-count";
+import type { VendorOverview } from "@/lib/server/vendor-overview";
 import type { AdminGrantInput } from "@/lib/admin-input";
 import type {
   Product,
@@ -376,6 +377,23 @@ export async function removeAdmin(uid: string): Promise<void> {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა");
   }
+}
+
+/**
+ * ერთი მაღაზიის სრული სურათი ადმინის მაღაზიის გვერდისთვის: ჩანაწერი,
+ * ფული, ნივთები სტატუსებით, ბოლო შეკვეთები და გადარიცხვები. სერვერიდან,
+ * რომ ფულის ციფრი გადარიცხვების სიის იმავე ფუნქციით დაითვალოს.
+ */
+export async function getVendorOverview(vendorId: string): Promise<VendorOverview> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch(`/api/admin/vendors/${vendorId}/overview`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error ?? "მაღაზიის მონაცემები ვერ ჩაიტვირთა. სცადეთ ხელახლა.");
+  }
+  return data as VendorOverview;
 }
 
 export async function getVendor(vendorId: string): Promise<Vendor | null> {

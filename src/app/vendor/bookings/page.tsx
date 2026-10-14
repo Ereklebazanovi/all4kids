@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getVendorBookings, setBookingStatus } from "@/services/bookings";
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import LoadError from "@/components/ui/LoadError";
 import {
   Badge,
@@ -56,6 +57,11 @@ export default function VendorBookingsPage() {
   const [failedId, setFailedId] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  /* „შესრულდა" და „არ შედგა" საბოლოოა: სერვერი ჯავშანს უკან აღარ აბრუნებს,
+     მშობელს კი შეტყობინება მაშინვე მიდის. ასეთი ნაბიჯი ერთი შემთხვევითი
+     დაჭერით არ უნდა გადიოდეს. „დავუკავშირდი" ფანჯრის გარეშე რჩება: ის
+     ჩვეულებრივი, ყოველდღიური ნაბიჯია. */
+  const [asking, setAsking] = useState<{ booking: BookingRequest; action: BookingStatus } | null>(null);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -170,7 +176,11 @@ export default function VendorBookingsPage() {
                         size="sm"
                         variant={action === "cancelled" ? "ghost" : "primary"}
                         disabled={busy}
-                        onClick={() => changeStatus(booking, action)}
+                        onClick={() =>
+                          action === "contacted"
+                            ? changeStatus(booking, action)
+                            : setAsking({ booking, action })
+                        }
                       >
                         {ACTION_LABEL[action]}
                       </Button>
@@ -183,6 +193,28 @@ export default function VendorBookingsPage() {
           })}
         </ul>
       )}
+
+      <ConfirmDialog
+        open={asking !== null}
+        title={asking?.action === "cancelled" ? "ჯავშანი არ შედგა?" : "ჯავშანი შესრულდა?"}
+        description={
+          asking
+            ? asking.action === "cancelled"
+              ? `„${asking.booking.serviceName}", ${asking.booking.customerName}. ჯავშანი გაუქმებულად მოინიშნება და მშობელს შეტყობინება მიუვა. ამ ნაბიჯს უკან ვეღარ დააბრუნებთ.`
+              : `„${asking.booking.serviceName}", ${asking.booking.customerName}. ჯავშანი დასრულებულად მოინიშნება და მშობელს შეტყობინება მიუვა. ამ ნაბიჯს უკან ვეღარ დააბრუნებთ.`
+            : undefined
+        }
+        confirmLabel={asking ? ACTION_LABEL[asking.action] : ""}
+        cancelLabel="დახურვა"
+        tone={asking?.action === "cancelled" ? "danger" : "primary"}
+        onConfirm={() => {
+          if (!asking) return;
+          const { booking, action } = asking;
+          setAsking(null);
+          void changeStatus(booking, action);
+        }}
+        onCancel={() => setAsking(null)}
+      />
     </>
   );
 }

@@ -37,6 +37,12 @@ export interface ContactLink {
   href: string;
   /** გარე საიტი: ახალ ფანჯარაში იხსნება. `tel:` და `viber:` აპლიკაციაა */
   external: boolean;
+  /**
+   * ნომერი ადამიანისთვის, მხოლოდ Viber-ზე. `viber://` მხოლოდ აპლიკაციას
+   * ხსნის: კომპიუტერზე, სადაც Viber Desktop არ არის, დაჭერა ჩუმად არაფერს
+   * აკეთებს. მაშინ ღილაკი ამ ნომერს აკოპირებს და აჩვენებს (`ContactLinkAnchor`).
+   */
+  number?: string;
 }
 
 /** `https://` პრეფიქსისა და ბოლო დახრილის გარეშე */
@@ -103,6 +109,7 @@ export function contactLinks(contacts: VendorContacts): ContactLink[] {
       label: "Viber",
       href: `viber://chat?number=%2B${COUNTRY}${viber}`,
       external: false,
+      number: `+${COUNTRY} ${formatPhone(viber)}`,
     });
   }
 

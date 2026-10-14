@@ -313,6 +313,19 @@
   text-transform: uppercase;
 }
 
+/* პანელის სიის თითოეულ ბარათს თავისი მკაფიო საზღვარი აქვს. */
+@utility panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 6);
+
+  & > li {
+    overflow: hidden;
+    border-color: var(--color-gray-300);
+    box-shadow: none;
+  }
+}
+
 /* --- ბლოგის სტატიის ტექსტი ---
 
    ერთადერთი ადგილი, სადაც სტილი ტეგზე ეკიდება და არა კლასზე. მიზეზი მარტივია:

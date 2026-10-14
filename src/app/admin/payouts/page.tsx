@@ -204,7 +204,7 @@ export default function AdminPayoutsPage() {
               hint={`${previews.length} ვენდორი`}
             />
 
-            <ul className="flex flex-col gap-2.5">
+            <ul className="panel-list">
               {previews.map((preview) => (
                 <Card
                   as="li"

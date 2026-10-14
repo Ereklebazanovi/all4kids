@@ -275,7 +275,7 @@ export default function AdminCategoriesPage() {
         {pendingRequests.length > 0 && (
           <section className="flex flex-col gap-3">
             <SectionHeading title="ვენდორების მოთხოვნები" />
-            <ul className="flex flex-col gap-2.5">
+            <ul className="panel-list">
               {pendingRequests.map((request) => {
                 const parent = roots.find(
                   (item) => item.id === request.parentCategoryId
@@ -402,7 +402,7 @@ export default function AdminCategoriesPage() {
                     <p className="label-caps text-gray-500">
                       {kind === "product" ? "პროდუქტები" : "სერვისები"}
                     </p>
-                    <ul className="flex flex-col gap-2">
+                    <ul className="panel-list">
                       {group.map((node) => (
                         <CategoryRow
                           key={node.category.id}

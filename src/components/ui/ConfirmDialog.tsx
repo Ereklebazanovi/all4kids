@@ -88,6 +88,7 @@ export default function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pendingCloses = useRef(0);
   const [value, setValue] = useState("");
 
   /* `showModal()` და არა `open` ატრიბუტი: მხოლოდ პირველი აქცევს მას
@@ -99,7 +100,10 @@ export default function ConfirmDialog({
       setValue("");
       node.showModal();
     }
-    if (!open && node.open) node.close();
+    if (!open && node.open) {
+      pendingCloses.current++;
+      node.close();
+    }
   }, [open]);
 
   function handleSubmit(event: FormEvent) {
@@ -119,7 +123,15 @@ export default function ConfirmDialog({
         event.preventDefault();
         if (!busy) onCancel();
       }}
-      onClose={onCancel}
+      onClose={() => {
+        /* პროგრამული close-ის მოვლენა გვიან მოდის. მას უკვე გახსნილი
+           შემდეგი ფანჯრის გაუქმების უფლება აღარ აქვს. */
+        if (pendingCloses.current > 0) {
+          pendingCloses.current--;
+          return;
+        }
+        onCancel();
+      }}
       /* `m-auto` აუცილებელია: ბრაუზერი მოდალს `margin: auto`-თი აცენტრებს,
          Tailwind-ის reset კი ყველა ელემენტს `margin: 0`-ს უწერს, და ფანჯარა
          ზედა მარცხენა კუთხეში ჯდებოდა. */

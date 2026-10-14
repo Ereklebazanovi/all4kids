@@ -133,7 +133,7 @@ export default function AdminBlogPage() {
             }
           />
         ) : (
-          <ul className="flex flex-col gap-2.5">
+          <ul className="panel-list">
             {posts.map((post) => (
               <Card
                 as="li"

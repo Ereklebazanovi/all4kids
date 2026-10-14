@@ -126,7 +126,7 @@ export default function AdminCommunityPage() {
           description="როგორც კი მშობელი პირველს დადებს, ის აქ გამოჩნდება და შეტყობინებაც მოვა."
         />
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className="panel-list">
           {posts.map((post) => (
             <Card as="li" key={post.id} className="flex gap-4 p-4">
               {post.images[0] ? (

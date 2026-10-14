@@ -1,5 +1,6 @@
 /** J6-ის ეკრანები ნამდვილ Chrome-ში. ქმნის და შლის მხოლოდ საკუთარ მონაცემებს. */
 import { spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ const stamp = Date.now(), tag = `[e2e] J6 ${stamp}`, password = `J6fixes-${stamp
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 initializeApp({ credential: cert({ projectId: process.env.FIREBASE_ADMIN_PROJECT_ID, clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL, privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n") }) });
 const db = getFirestore(), auth = getAuth(), refs = [], accounts = [], tokens = new Map();
-let passed = 0, failed = 0, chrome, profile, ws, nextId = 0, mock = null, mockStatus = 503;
+let passed = 0, failed = 0, skipped = 0, chrome, profile, ws, nextId = 0, mock = null, mockStatus = 503;
 const pending = new Map();
 function check(label, ok) { console.log(`${ok ? "✓" : "✗"} ${label}`); if (ok) passed++; else failed++; }
 async function own(collection, id, data) { const ref = db.collection(collection).doc(id); refs.push(ref); await ref.set(data); return ref; }
@@ -36,7 +37,7 @@ async function evaluate(code) { const r = await send("Runtime.evaluate", { expre
 async function text() { return evaluate("return document.querySelector('main')?.innerText ?? ''; "); }
 async function goto(path) { await send("Page.navigate", { url: BASE + path }); if (!await until(() => evaluate(`return location.pathname === ${JSON.stringify(path.split('?')[0])} && document.readyState === 'complete' && !!document.querySelector('main');`))) throw new Error(`გვერდი არ გაიხსნა: ${path}`); await wait(500); await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='გასაგებია')?.click();return true;"); }
 async function clickText(label, scope = "main") {
-  return evaluate(`const root=document.querySelector(${JSON.stringify(scope)}); const button=[...root.querySelectorAll('button,a,summary')].find(el=>el.textContent.trim()===${JSON.stringify(label)}); if(!button)return false; button.scrollIntoView({block:'center',behavior:'instant'}); button.click(); return true;`);
+  return evaluate(`const root=document.querySelector(${JSON.stringify(scope)}); if(!root)return false; const button=[...root.querySelectorAll('button,a,summary')].find(el=>el.textContent.trim()===${JSON.stringify(label)}); if(!button)return false; button.scrollIntoView({block:'center',behavior:'instant'}); button.click(); return true;`);
 }
 async function fill(selector, value) { await evaluate(`const el=document.querySelector(${JSON.stringify(selector)}); el.focus(); el.select(); return true;`); await send("Input.insertText", { text: value }); }
 async function login(user, next = "/orders") {
@@ -68,6 +69,158 @@ async function layoutSweep(label) {
 }
 async function screenshot(label) { const shot = await send("Page.captureScreenshot", { format:"png" }); await writeFile(`.tmp-j6-fixes-${label}.png`,Buffer.from(shot.data,"base64")); }
 async function clickInCard(marker, label) { return evaluate(`const card=[...document.querySelectorAll('main li,main article')].find(el=>el.textContent.includes(${JSON.stringify(marker)}));const b=card&&[...card.querySelectorAll('button')].find(el=>el.textContent.trim()===${JSON.stringify(label)}); b?.scrollIntoView({block:'center',behavior:'instant'});b?.click();return !!b;`); }
+
+async function chip(label) {
+  if (!await until(()=>evaluate(`const b=[...document.querySelectorAll('main button')].find(el=>el.textContent.trim().startsWith(${JSON.stringify(label)}));b?.click();return !!b;`))) return false;
+  return until(()=>evaluate(`return [...document.querySelectorAll('main button[aria-pressed=true]')].some(el=>el.textContent.trim().startsWith(${JSON.stringify(label)}));`));
+}
+async function shop(value) {
+  if (!await until(()=>evaluate(`const el=document.querySelector('main select');return el && [...el.options].some(option=>option.value===${JSON.stringify(value)});`))) throw new Error("მაღაზიის არჩევანი ვერ ჩაიტვირთა");
+  await evaluate(`const el=document.querySelector('main select');el.value=${JSON.stringify(value)};el.dispatchEvent(new Event('change',{bubbles:true}));return true;`);
+}
+async function stepOrder(marker, action, confirm) {
+  if (!await until(()=>clickInCard(marker,action))) throw new Error(`ღილაკი ვერ მოიძებნა: ${action}`);
+  if (!await until(()=>evaluate(`const d=document.querySelector('dialog[open]');return d && [...d.querySelectorAll('button')].some(b=>b.textContent.trim()===${JSON.stringify(confirm)}&&!b.disabled);`))) {
+    console.log("ფანჯარა:",await evaluate("return [...document.querySelectorAll('dialog')].map(d=>({open:d.open,text:d.innerText}));"));
+    throw new Error(`დადასტურება ვერ მოიძებნა: ${confirm}`);
+  }
+  await clickText(confirm,"dialog[open]");
+  if (!await until(()=>evaluate("return !document.querySelector('dialog[open]');"))) {
+    console.log("მოქმედება:",await evaluate("return document.querySelector('dialog[open]')?.innerText;"));
+    throw new Error(`მოქმედება ვერ დასრულდა: ${action}`);
+  }
+}
+async function liveSweep(label, inspect) {
+  for (const width of [360,390,640,1280]) {
+    await send("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:false}); await wait(150);
+    await evaluate(`const main=document.querySelector('main');let target=main;
+      if(${JSON.stringify(label)}==='admin-return-age')target=[...main.querySelectorAll('p')].find(p=>p.textContent.startsWith('მოთხოვნიდან 10 დღე'))?.closest('li')??main;
+      const header=document.querySelector('header')?.getBoundingClientRect().height??0;
+      window.scrollTo({top:Math.max(0,window.scrollY+target.getBoundingClientRect().top-header-16),behavior:'instant'});return true;`);
+    check(`${label}: ${width}px`,await noOverflow() && await inspect());
+    await screenshot(`live-${label.replace(/[^a-z0-9-]/gi,"_")}-${width}`);
+  }
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:700,deviceScaleFactor:1,mobile:false});
+}
+async function panels(label) {
+  await liveSweep(label,()=>evaluate(`
+    const lists=[...document.querySelectorAll('main ul.panel-list')];
+    const probe=document.createElement('span');probe.style.borderColor='var(--color-gray-300)';document.body.append(probe);
+    const color=getComputedStyle(probe).borderTopColor;probe.remove();
+    return lists.length>0 && lists.every(list=>getComputedStyle(list).gap==='24px' && [...list.children].every(row=>{
+      const s=getComputedStyle(row);return s.borderTopColor===color && s.boxShadow==='none' && s.overflowX==='hidden' && s.opacity==='1';
+    }));
+  `));
+  console.log(label,await evaluate("return [...document.querySelectorAll('main ul.panel-list')].map(ul=>({count:ul.children.length,gap:getComputedStyle(ul).gap,border:ul.firstElementChild&&getComputedStyle(ul.firstElementChild).borderColor}));"));
+}
+
+async function liveFixes({admin,vendor,buyer,product,productBody,service,serviceBody,orderRefs,longOrder}) {
+  const sub = index=>orderRefs[index].collection("subOrders").doc(vendor.uid);
+  const returnText="გსურთ ნივთის დაბრუნება? ჩაბარებიდან 14 დღის განმავლობაში შეგიძლიათ მოითხოვოთ.";
+  const sentText="დაბრუნების მოთხოვნა გაგზავნილია. დაგიკავშირდებით და შევთანხმდებით, როგორ დაბრუნდება ნივთი.";
+  const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const code=Array.from({length:8},()=>alphabet[randomInt(alphabet.length)]).join("");
+  await own("orderLinks",code,{orderId:orderRefs[3].id,createdAt:stamp});
+  await orderRefs[3].update({linkCode:code});
+  await login(buyer,"/orders");
+  await until(async()=> (await text()).includes(returnText));
+  await liveSweep("buyer-return",async()=> (await text()).includes(returnText));
+  await goto(`/o/${code}`); await until(()=>clickText("ნივთის დაბრუნება"));
+  await liveSweep("return-dialog",()=>evaluate("const d=document.querySelector('dialog[open]');return !!d && d.textContent.includes('თავად მისვლა არ დაგჭირდებათ') && d.textContent.includes('30 ლარამდე') && d.querySelector('textarea')?.placeholder==='მაგალითად: ნივთი დაზიანებული მივიღე';"));
+  await fill('dialog[open] textarea',`${tag} ნივთი დაზიანებული მივიღე`); await clickText("მოთხოვნის გაგზავნა","dialog[open]");
+  check("live: მოთხოვნის გაგზავნის ტექსტი",await until(async()=> (await text()).includes(sentText)) && (await sub(3).get()).data().returnRequested===true);
+  await goto(`/o/${code}`); await until(async()=> (await text()).includes(sentText));
+  await liveSweep("return-sent",async()=> (await text()).includes(sentText));
+  for (const [index,days] of [[1,10],[2,9],[4,14]]) await sub(index).update({returnRequested:true,returnRequestedAt:stamp-days*86400000,returnReason:`${tag} ${days} დღე`});
+  await sub(5).update({status:"cancelled"});
+  const batchOrders=[];
+  for(let i=0;i<4;i++) {
+    const parent=await own("orders",`e2e-j6-live-batch-${stamp}-${i}`,{...(await orderRefs[6].get()).data(),createdAt:stamp+2+i});
+    await own(`orders/${parent.id}/subOrders`,vendor.uid,{...(await sub(6).get()).data(),orderId:parent.id,status:"new",items:[{productId:product.id,name:`${tag} ზედიზედ ${i}`,price:10,quantity:1,image:"sample"}],createdAt:stamp+2+i});
+    batchOrders.push(`${tag} ზედიზედ ${i}`);
+  }
+  await login(vendor,"/vendor/orders"); await chip("დასრულებული");
+  await until(async()=> (await text()).includes("ადმინისტრაცია დაგიკავშირდებათ"));
+  await liveSweep("vendor-return",()=>evaluate("const p=[...document.querySelectorAll('main p[role=status]')].find(el=>el.textContent.includes('მყიდველმა ნივთის დაბრუნება მოითხოვა'));return !!p && p.classList.contains('border-accent-200') && p.textContent.includes('თანხა ბალანსს მხოლოდ ნივთის დაბრუნების შემდეგ დააკლდება');"));
+  await panels("vendor-done");
+  await evaluate("const list=document.querySelector('main ul.panel-list');window.scrollTo({top:window.scrollY+list.firstElementChild.getBoundingClientRect().bottom-430,behavior:'instant'});return true;");
+  await screenshot("after-vendor-done-boundary");
+  await chip("გასაკეთებელი");
+  await until(()=>clickInCard(productBody.name.repeat(6),"შეკვეთის დადასტურება"));
+  await until(()=>evaluate("return !!document.querySelector('dialog[open]');"));
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  check("live: Escape ხურავს ფანჯარას და შეკვეთას არ ცვლის",await until(()=>evaluate("return !document.querySelector('dialog[open]');")) && (await longOrder.collection("subOrders").doc(vendor.uid).get()).data().status==="new");
+  await stepOrder(productBody.name.repeat(6),"შეკვეთის დადასტურება","დიახ, ვადასტურებ");
+  check("live: დადასტურება იმავე ბარათშია",await until(async()=> (await longOrder.collection("subOrders").doc(vendor.uid).get()).data().status==="confirmed" && (await text()).includes("გაგზავნილად მონიშვნა")));
+  await stepOrder(productBody.name.repeat(6),"გაგზავნილად მონიშვნა","დიახ, გაგზავნილია");
+  await until(async()=> (await text()).includes("გადავიდა ჩანართში"));
+  for(const name of batchOrders) {
+    await stepOrder(name,"შეკვეთის დადასტურება","დიახ, ვადასტურებ");
+    await stepOrder(name,"გაგზავნილად მონიშვნა","დიახ, გაგზავნილია");
+    await until(()=>evaluate(`return [...document.querySelectorAll('main ul.panel-list>li')].find(row=>row.textContent.includes(${JSON.stringify(name)}))?.textContent.includes('გადავიდა ჩანართში');`));
+  }
+  await liveSweep("vendor-retained",()=>evaluate("const selected=document.querySelector('main button[aria-pressed=true]');const rows=[...document.querySelectorAll('main ul.panel-list>li')];return selected?.textContent.includes('გასაკეთებელი') && selected.textContent.includes('0') && rows.length===5 && rows.every(row=>row.textContent.includes('გადავიდა ჩანართში'));"));
+  check("live: ჩანართის რიცხვი მაშინვე ახლდება",await evaluate("return [...document.querySelectorAll('main button')].some(b=>b.textContent.replace(/\\s/g,'')==='გზაშია5');"));
+  await goto("/vendor/orders");
+  check("live: განახლებაზე ძველ ჩანართში ბარათი აღარ რჩება",await until(()=>evaluate("return !document.querySelector('main ul.panel-list>li')?.textContent.includes('გადავიდა ჩანართში');")));
+  await chip("გზაშია"); await stepOrder(batchOrders[3],"მიწოდებულად მონიშვნა","დიახ, ჩაბარდა");
+  check("live: დასრულების შემდეგაც ბარათი ადგილზეა",await until(async()=> (await text()).includes("გადავიდა ჩანართში")) && await evaluate("return document.querySelector('main button[aria-pressed=true]')?.textContent.includes('გზაშია');"));
+  await evaluate("document.querySelector('main ul.panel-list>li button.underline')?.click();return true;");
+  check("live: მინიშნება სწორ ჩანართს ხსნის",await until(()=>evaluate("return document.querySelector('main button[aria-pressed=true]')?.textContent.includes('დასრულებული') && !document.querySelector('main ul.panel-list>li button.underline');")));
+
+  await login(admin,"/admin/orders"); await until(async()=> (await text()).includes("მოთხოვნიდან 10 დღე"));
+  await liveSweep("admin-return-age",()=>evaluate("const t=document.querySelector('main').innerText;const overdue=[...document.querySelectorAll('main p')].find(p=>p.textContent.startsWith('მოთხოვნიდან 10 დღე'));const young=[...document.querySelectorAll('main p')].find(p=>p.textContent.startsWith('მოთხოვნიდან 9 დღე'));return t.includes('მოთხოვნიდან 14 დღე') && overdue?.classList.contains('text-accent-800') && overdue.textContent.includes('თანხა მოთხოვნიდან 14 დღეში უნდა დაბრუნდეს') && young?.classList.contains('text-gray-600') && !young.textContent.includes('14 დღეში');"));
+  await panels("admin-queue"); await clickInCard(`${tag} 10 დღე`,"დაბრუნების გატარება");
+  check("live: ადმინი ვენდორთან მიღებას ამოწმებს",await until(()=>evaluate("const d=document.querySelector('dialog[open]');return d?.textContent.includes('ვენდორთან გადავამოწმე: ნივთი მას დაუბრუნდა.') && [...d.querySelectorAll('button')].some(b=>b.disabled&&b.textContent.includes('დავაბრუნოთ თანხა'));"))); await clickText("დახურვა","dialog[open]");
+  for (const path of ["categories","vendors","payouts","reviews","community","blog"]) {
+    await goto(`/admin/${path}`); await until(()=>evaluate("return document.querySelectorAll('main ul.panel-list>li').length>0;"));
+    await panels(`admin-${path}`);
+  }
+
+  for (const [kind,body,original] of [["products",productBody,product],["services",serviceBody,service]]) {
+    const created=[];
+    for (const status of ["pending","approved","rejected","suspended"]) {
+      const amount=["pending","approved"].includes(status)?21:1;
+      for(let i=0;i<amount;i++) created.push(await own(kind,`e2e-j6-live-${stamp}-${kind}-${status}-${String(i).padStart(2,"0")}`,{...body,vendorId:vendor.uid,status,name:`${tag} ${kind} ${status} ${i}`,slug:`e2e-j6-live-${stamp}-${kind}-${status}-${i}`,createdAt:status==="pending"?stamp-300*86400000:stamp+100,updatedAt:stamp}));
+    }
+    await goto(`/admin/${kind}`); await until(()=>evaluate("return document.querySelectorAll('main ul.panel-list>li').length===20;"));
+    check(`live ${kind}: მოდერაცია ნაგულისხმევია და პირველი გვერდი 20-ია`,await evaluate("return document.querySelector('main [aria-label=\"სტატუსის ფილტრი\"] button[aria-pressed=true]')?.textContent.startsWith('მოდერაციაზე') && document.querySelectorAll('main ul.panel-list>li').length===20;"));
+    await clickText("მეტი ჩანაწერის ჩვენება");
+    check(`live ${kind}: თანაბარ თარიღზე კურსორი არაფერს კარგავს`,await until(()=>evaluate(`const rows=[...document.querySelectorAll('main ul.panel-list>li')].filter(row=>row.textContent.includes(${JSON.stringify(tag+" "+kind+" pending")}));return rows.length===21 && new Set(rows.map(row=>row.querySelector('p')?.textContent)).size===21;`)));
+    await liveSweep(`${kind}-pending`,()=>evaluate("return !!document.querySelector('main details') && [...document.querySelectorAll('main button')].some(b=>b.textContent==='გამოქვეყნება');"));
+    await panels(`${kind}-cards`);
+    await shop(vendor.uid); await until(()=>evaluate("return !!document.querySelector('main [aria-label=\"სტატუსის ფილტრი\"]');"));
+    const q=db.collection(kind).where("status","==","pending").where("vendorId","==",vendor.uid).orderBy("createdAt","asc").limit(20);
+    const ready=await q.get().then(()=>true).catch(error=>{if(error.code!==9)throw error;return false;});
+    if (ready) check(`live ${kind}: მაღაზიით მოდერაციაც გვერდებადაა`,await until(()=>evaluate("return document.querySelectorAll('main ul.panel-list>li').length===20;")));
+    else { skipped++;console.log(`SKIP ${kind}: მაღაზიით მოდერაცია, ინდექსი გამოსაქვეყნებელია`);check(`live ${kind}: ინდექსის შეცდომა ცარიელ სიად არ ჩანს`,await until(async()=> (await text()).includes("ხელახლა ცდა")) && !(await text()).includes("მოდერაციის რიგი ცარიელია")); }
+    for (const [status,label] of [["approved","საიტზეა"],["rejected","უარყოფილი"],["suspended","დამალულია"]]) {
+      await chip(label); await until(()=>evaluate(`return [...document.querySelectorAll('main ul.panel-list>li')].some(row=>row.textContent.includes(${JSON.stringify(tag+" "+kind+" "+status)}));`));
+      const count=(await db.collection(kind).where("status","==",status).where("vendorId","==",vendor.uid).count().get()).data().count;
+      check(`live ${kind}/${status}: count ბაზას ემთხვევა`,await evaluate(`return [...document.querySelectorAll('main [aria-label="სტატუსის ფილტრი"] button')].find(b=>b.textContent.startsWith(${JSON.stringify(label)}))?.textContent.trim()===${JSON.stringify(label+" "+count)};`));
+      await liveSweep(`${kind}-${status}`,()=>evaluate(`const rows=[...document.querySelectorAll('main ul.panel-list>li')];return rows.length>0 && rows.every(row=>!!row.querySelector('a[href="/admin/vendors/${vendor.uid}"]') && !!row.querySelector('time') && !!row.querySelector('img') && !!row.querySelector('a[href^="/${kind}/"]') && !row.querySelector('details') && !row.querySelector('button'));`));
+      if(status==="approved") {
+        check(`live ${kind}: საიტზე მყოფის გვერდი 20-იანია`,await evaluate("return document.querySelectorAll('main ul.panel-list>li').length===20;"));
+        await clickText("მეტი ჩანაწერის ჩვენება");
+        check(`live ${kind}: 21-ე საჯარო ჩანაწერიც ჩანს`,await until(()=>evaluate(`return [...document.querySelectorAll('main ul.panel-list>li')].filter(row=>row.textContent.includes(${JSON.stringify(tag+" "+kind+" approved")})).length===21;`)));
+      }
+    }
+    await shop(""); await until(()=>evaluate("return document.querySelectorAll('main ul.panel-list>li').length===20;"));
+    await clickInCard(`${tag} ${kind} pending 0`,"გამოქვეყნება");
+    await until(async()=> (await created[0].get()).data().status==="approved");
+    const pendingCount=(await db.collection(kind).where("status","==","pending").count().get()).data().count;
+    const approvedCount=(await db.collection(kind).where("status","==","approved").count().get()).data().count;
+    check(`live ${kind}: გამოქვეყნება რიცხვსაც აახლებს`,await until(()=>evaluate(`const chips=[...document.querySelectorAll('main [aria-label="სტატუსის ფილტრი"] button')];return chips.find(b=>b.textContent.startsWith('მოდერაციაზე'))?.textContent.trim()===${JSON.stringify("მოდერაციაზე "+pendingCount)} && chips.find(b=>b.textContent.startsWith('საიტზეა'))?.textContent.trim()===${JSON.stringify("საიტზეა "+approvedCount)};`)));
+    await clickInCard(`${tag} ${kind} pending 1`,"უარყოფა"); await fill('dialog[open] textarea',`${tag} შეასწორეთ აღწერა`); await clickText("უარყოფა","dialog[open]");
+    check(`live ${kind}: უარყოფის არსებული მოქმედება შენარჩუნებულია`,await until(async()=> (await created[1].get()).data().status==="rejected"));
+    for(const ref of created.slice(2,21)) await ref.update({status:"approved"});
+    await original.update({status:"approved"}); await goto(`/admin/${kind}`); await shop(vendor.uid);
+    check(`live ${kind}: ცარიელ მოდერაციაზე საიტზე მყოფი იხსნება`,await until(()=>evaluate("return document.querySelector('main [aria-label=\"სტატუსის ფილტრი\"] button[aria-pressed=true]')?.textContent.startsWith('საიტზეა') && document.querySelectorAll('main ul.panel-list>li').length===20;")));
+  }
+  await goto("/admin/orders");
+  if (!await until(()=>evaluate("return !!document.querySelector('a[href=\"/admin/settings\"]');"))) throw new Error("ადმინის მენიუ ვერ ჩაიტვირთა");
+}
 
 try {
   if (!/^(127\.0\.0\.1|localhost)$/.test(new URL(BASE).hostname)) throw new Error("ტესტი მხოლოდ ადგილობრივ სერვერზე მუშაობს");
@@ -223,14 +376,22 @@ try {
   const ad4Ui = ad4Refunded && await until(()=>evaluate(`const label=[...document.querySelectorAll('main p.label-caps')].find(el=>el.textContent==='გადახდილი');return Number(label?.nextElementSibling?.textContent)===${paidBefore-1} && [...document.querySelectorAll('main tbody > tr')].filter(row=>row.textContent.includes('დაბრუნებული')).length===${returnedBefore+1};`));
   if (!ad4Refunded || !ad4Ui) console.log("    AD4:", { refunded: ad4Refunded, paymentStatus: (await orderRefs[0].get()).data()?.paymentStatus, paidBefore, returnedBefore, dialogOpen: await evaluate("return document.querySelector('dialog[open]')?.textContent.slice(0,200) ?? null;") });
   check("AD4: დაბრუნება მთავარი სიის მდგომარეობასაც ცვლის", ad4Ui);
-  await send("Network.emulateNetworkConditions", {offline:true,latency:0,downloadThroughput:-1,uploadThroughput:-1});await wait(500);
+  /* ჯერ ვტვირთავთ პარამეტრების გვერდის კოდს: სრული გათიშვა მის კოდსაც
+     შეწყვეტდა და ფორმის შეცდომის ნაცვლად შესვლის ბარიერს გაზომავდა. */
+  const settingsLink = await evaluate("const link=document.querySelector('a[href=\"/admin/settings\"]');link.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const r=link.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};");
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",...settingsLink}); await wait(2000);
+  await send("Network.emulateNetworkConditions", {offline:true,latency:0,downloadThroughput:-1,uploadThroughput:-1});await wait(12_000);
   await send("Network.setBlockedURLs", { urls: ["*firestore.googleapis.com*"] });
-  await send("Network.emulateNetworkConditions", {offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
   await evaluate("document.querySelector('a[href=\"/admin/settings\"]').click();return true;");
-  check("AD8: პარამეტრების შეცდომაზე ფორმა არ იხსნება", await until(async()=> (await text()).includes("ხელახლა ცდა")) && !await evaluate("return !!document.querySelector('main form');"));
+  const settingsError = await until(async()=> (await text()).includes("ხელახლა ცდა"));
+  const settingsState = await evaluate("return {path:location.pathname,online:navigator.onLine,form:!!document.querySelector('main form'),text:document.querySelector('main')?.innerText.slice(0,180)};");
+  check("AD8: პარამეტრების შეცდომაზე ფორმა არ იხსნება", settingsError && settingsState.path==='/admin/settings' && !settingsState.online && !settingsState.form);
+  if (!settingsError || settingsState.path!=="/admin/settings" || settingsState.online || settingsState.form) console.log("AD8 მდგომარეობა:",settingsState);
+  await send("Network.emulateNetworkConditions", {offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
   await send("Network.setBlockedURLs", { urls: [] });
   await send("Page.navigate", { url:"about:blank" }); await wait(100); await send("Storage.clearDataForOrigin", { origin:BASE, storageTypes:"all" }); await goto(`/checkout/success/${refunded.id}`);
   check("A7: გასულ მომხმარებელს შესვლის გზა აქვს", await until(async()=> (await text()).includes("შესვლა საჭიროა")) && await evaluate(`return document.querySelector('main a')?.getAttribute('href').includes(${JSON.stringify(encodeURIComponent(`/checkout/success/${refunded.id}`))});`));
+  await liveFixes({admin,vendor,buyer,product,productBody,service,serviceBody,orderRefs,longOrder});
 } catch (error) { console.error(error); failed++; }
 finally {
   ws?.close(); chrome?.kill(); await wait(500);
@@ -246,6 +407,6 @@ finally {
   check("საკუთარი Auth ანგარიშები გასუფთავებულია",deletedAccounts.every(Boolean));
   const admins = await db.collection("users").where("role","==","superadmin").get();
   for(const admin of admins.docs) { const notes=await admin.ref.collection("notifications").orderBy("createdAt","desc").limit(200).get(); let unread=0; for(const note of notes.docs) if(String(note.data().body).includes(tag)){if(note.data().read===false)unread++;await note.ref.delete();} if(unread)await admin.ref.update({unreadNotifications:FieldValue.increment(-unread)}); }
-  console.log(`J6 fixes: ${passed} passed, ${failed} failed. Own fixtures cleaned.`);
+  console.log(`J6 fixes: ${passed} passed, ${failed} failed, ${skipped} skipped. Own fixtures cleaned.`);
   process.exitCode=failed?1:0;
 }

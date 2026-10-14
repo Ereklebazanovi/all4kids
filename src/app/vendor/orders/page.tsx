@@ -158,9 +158,12 @@ export default function VendorOrdersPage() {
      გასაკეთებელზე იხსნება, თუ იქ რამე დგას. სწორედ ამისთვის მოდის ის
      პანელში. მაგრამ ამის ეფექტში დაყენება ორ რამეს გააფუჭებდა: ერთი
      ზედმეტი გადახატვა და, რაც უფრო ცუდია, არჩეული ჩანართი შეკვეთების
-     ჩატვირთვისას უკან გადაბრუნდებოდა. ამიტომ ის აქ გამოითვლება და
-     არსად არ ინახება. */
+     ჩატვირთვისას უკან გადაბრუნდებოდა. ამიტომ პირველი არჩევანი აქ გამოითვლება.
+     წარმატებული მოქმედების შემდეგ ჩანართი ფიქსირდება, რომ ბოლო
+     გასაკეთებლის გაგზავნამ ეკრანი სხვაგან არ გადაიყვანოს. */
   const [tab, setTab] = useState<TabId | null>(null);
+  /* შეცვლილი ბარათი რჩება თავის ადგილზე ჩანართის შეცვლამდე. */
+  const [retained, setRetained] = useState<Set<string>>(new Set());
   /* რომელ შეკვეთაზეა გაუქმების ფანჯარა გახსნილი. `null` ნიშნავს დახურულს. */
   const [cancelling, setCancelling] = useState<VendorOrder | null>(null);
   /* რომელ შეკვეთაზე ჩავარდა მოქმედება და რატომ. შეკვეთასთან ერთად
@@ -189,6 +192,8 @@ export default function VendorOrdersPage() {
     setFailed(null);
     try {
       await withTimeout(setSubOrderStatus(order.orderId, order.vendorId, status));
+      setTab(activeTab);
+      setRetained((previous) => new Set(previous).add(order.orderId));
       setOrders((previous) =>
         previous.map((item) =>
           item.orderId === order.orderId ? { ...item, status } : item
@@ -257,7 +262,12 @@ export default function VendorOrdersPage() {
   const visible =
     activeMatch === null
       ? orders
-      : orders.filter((item) => activeMatch.includes(item.status));
+      : orders.filter((item) => activeMatch.includes(item.status) || retained.has(item.orderId));
+
+  function changeTab(next: TabId) {
+    setRetained(new Set());
+    setTab(next);
+  }
 
   return (
     <>
@@ -276,7 +286,8 @@ export default function VendorOrdersPage() {
             return (
               <button
                 key={item.id}
-                onClick={() => setTab(item.id)}
+                onClick={() => changeTab(item.id)}
+                aria-pressed={current}
                 className={cn(
                   "tnum rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
                   current
@@ -311,12 +322,15 @@ export default function VendorOrdersPage() {
           description={`შეკვეთა შეიძლება სხვა ჩანართში იყოს. ჩანართში „ყველა" ყველა შეკვეთა ჩანს.`}
         />
       ) : (
-        <ul className="flex flex-col gap-4">
+        <ul className="panel-list">
           {visible.map((order) => {
             const step = nextFulfillmentStatus(order.status);
             const busy = busyId === order.orderId;
 
             const cancelled = order.status === "cancelled";
+            const destination = activeMatch !== null && !activeMatch.includes(order.status)
+              ? TABS.find((item) => item.match?.includes(order.status))
+              : undefined;
 
             return (
               /* გაუქმებული ბარათი ჩამქრალია და არა წითელი.
@@ -331,7 +345,7 @@ export default function VendorOrdersPage() {
                 key={order.orderId}
                 className={cn(
                   "flex flex-col",
-                  cancelled && "border-gray-200 bg-gray-50/60 opacity-75"
+                  cancelled && "bg-gray-50/60"
                 )}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-4">
@@ -347,6 +361,18 @@ export default function VendorOrdersPage() {
                     {FULFILLMENT_LABEL[order.status]}
                   </Badge>
                 </div>
+
+                {destination && (
+                  <div className="border-b border-gray-200 p-4" role="status">
+                    <p className="text-sm text-secondary-800">
+                      გადავიდა ჩანართში{" "}
+                      <button type="button" className="font-semibold underline underline-offset-4" onClick={() => changeTab(destination.id)}>
+                        „{destination.label}“
+                      </button>
+                      . ბარათი აქ ჩანართის შეცვლამდე დარჩება.
+                    </p>
+                  </div>
+                )}
 
                 <div className="grid min-w-0 gap-4 p-4 sm:grid-cols-2">
                   <div className="flex min-w-0 flex-col gap-1.5">
@@ -458,11 +484,10 @@ export default function VendorOrdersPage() {
                   <div className="flex flex-col gap-2 border-t border-gray-200 p-4">
                     {/* შედეგს არ ჰპირდება: ადმინს მყიდველის მოთხოვნაზე
                         უარის თქმაც შეუძლია (j6-flows F9). */}
-                    <Notice tone="info">
-                      მყიდველმა დაბრუნება მოითხოვა 14-დღიანი ვადის ფარგლებში.
-                      მოთხოვნას ადმინისტრატორი განიხილავს. თუ დაკმაყოფილდა,
-                      ნივთი თქვენთან დაბრუნდება და თანხა ბალანსს მხოლოდ ამის
-                      შემდეგ დააკლდება. შედეგს შეტყობინებით გაიგებთ.
+                    <Notice tone="pending">
+                      მყიდველმა ნივთის დაბრუნება მოითხოვა. ადმინისტრაცია
+                      დაგიკავშირდებათ დეტალების შესათანხმებლად. თანხა ბალანსს
+                      მხოლოდ ნივთის დაბრუნების შემდეგ დააკლდება.
                     </Notice>
                     {order.returnReason && (
                       <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">

@@ -35,6 +35,7 @@ import { Checkbox, Input } from "@/components/ui/Field";
 import { formatDate, formatDateTime, gel } from "@/lib/format";
 import { FULFILLMENT_LABEL } from "@/lib/order-status";
 import { actionError, withTimeout } from "@/lib/action";
+import { cn } from "@/lib/cn";
 import type { CancellationRow } from "@/app/api/admin/orders/cancellations/route";
 import type { FulfillmentStatus, Order, PaymentStatus, SubOrder, Vendor } from "@/types";
 
@@ -495,9 +496,9 @@ function OrderDetailPanel({
         </div>
       </div>
 
-      <ul className="flex flex-col gap-3">
+      <ul className="panel-list">
         {detail.parts.map(({ sub, vendorName }) => (
-          <Card key={sub.vendorId} className="flex flex-col gap-2 p-3">
+          <Card as="li" key={sub.vendorId} className="flex flex-col gap-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-medium text-gray-900">{vendorName}</p>
               <div className="flex flex-wrap items-center gap-2">
@@ -618,6 +619,11 @@ async function fetchCancellations(
 function CancellationQueue({ onChanged }: { onChanged: () => void }) {
   const { firebaseUser } = useAuth();
   const [rows, setRows] = useState<CancellationRow[]>([]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState("");
   /* რომელი ჩანაწერი ელოდება დადასტურებას. ეს ნაბიჯი ფულს ამოძრავებს
@@ -804,11 +810,12 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
       {done && <Notice tone="success">{done}</Notice>}
       {error && !pending && !rejecting && <Notice>{error}</Notice>}
 
-      <ul className="flex flex-col gap-3">
+      <ul className="panel-list">
         {rows.map((row) => {
           const key = `${row.orderId}:${row.vendorId}`;
           const paid = row.paymentStatus === "paid";
           const isReturn = row.kind === "return";
+          const daysSinceRequest = Math.max(0, Math.floor((now - row.createdAt) / 86_400_000));
           return (
             <Card as="li" key={key} className="flex flex-col gap-3 p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -848,6 +855,13 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                   )}
                 </div>
               </div>
+
+              {isReturn && (
+                <p className={cn("tnum text-sm", daysSinceRequest >= 10 ? "text-accent-800" : "text-gray-600")}>
+                  მოთხოვნიდან {daysSinceRequest} დღე
+                  {daysSinceRequest >= 10 && ": თანხა მოთხოვნიდან 14 დღეში უნდა დაბრუნდეს"}
+                </p>
+              )}
 
               <ul className="flex flex-col gap-0.5">
                 {row.items.map((item) => (
@@ -995,7 +1009,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                 checked={itemReturned}
                 onChange={(event) => setItemReturned(event.target.checked)}
               >
-                ნივთი ვენდორს დაუბრუნდა და ის მიღებას ადასტურებს.
+                ვენდორთან გადავამოწმე: ნივთი მას დაუბრუნდა.
               </Checkbox>
             )}
 

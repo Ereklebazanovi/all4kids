@@ -114,7 +114,7 @@ export default function AdminVendorsPage() {
             )}
           </div>
 
-          <ul className="flex flex-col gap-2.5">
+          <ul className="panel-list">
             {shown.map((vendor) => (
               <VendorRow
                 key={vendor.id}

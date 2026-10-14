@@ -64,7 +64,7 @@ export default function AdminReviewsPage() {
           description="პირველი შეფასება მაშინ გამოჩნდება, როცა მყიდველი ჩაბარებულ შეკვეთას შეაფასებს."
         />
       ) : (
-        <ul className="flex flex-col gap-2.5">
+        <ul className="panel-list">
           {reviews.map((review) => (
             <Card key={review.id} as="li" className="flex flex-col gap-2 p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">

@@ -149,7 +149,15 @@ function payoutEligibleAt(paidAt: number, deliveredAt?: number | null): number {
   return delivered + PAYOUT_HOLD_MS;
 }
 
-/** ლარები, 2 ათწილადამდე, მცურავი წერტილის ცდომილების გარეშე */
+/** ლარები, 2 ათწილადამდე, მცურავი წერტილის ცდომილების გარეშე.
+
+    ფულის ველზე `FieldValue.increment` არ გამოიყენება. Firestore ჯამს
+    თავად ითვლის, ჩვეულებრივი ათწილადებით და დამრგვალების გარეშე: ცოცხალ
+    ტესტზე ვენდორის ბალანსში 0.10-ის ნაცვლად 0.0999… ჩაიწერა. ნარჩენი
+    ყოველ ოპერაციაზე ემატება, და `> 0` შემოწმება „0.00 ₾ ვალს" ან
+    „0.00 ₾ დასარიცხს" ხედავს იქ, სადაც არაფერია. ამიტომ ველი ტრანზაქციაში
+    იკითხება, ჯამი აქ ითვლება და აქვე მრგვალდება. ერთდროული ცვლილებისგან
+    ტრანზაქცია იცავს, ისევე როგორც მარაგს. */
 function money(value: number): number {
   return Math.round(value * 100) / 100;
 }
@@ -643,6 +651,25 @@ export async function applyPaymentResult(
 
     // წაკითხვები წერამდე: ჩავარდნისას მარაგი უნდა დაბრუნდეს
     const restore = success ? [] : await planStockRestore(tx, subOrders);
+    /* წარმატებისას კი ვენდორების ბალანსი, რომ ახალი ჯამი აქ დავითვალოთ
+       (იხ. `money`). გაუქმებულ ქვე-შეკვეთას თანხა არ ერიცხება, ამიტომ მისი
+       ვენდორი არც იკითხება. */
+    const earners = success
+      ? subOrders.filter((sub) => sub.status !== "cancelled")
+      : [];
+    const balances = new Map(
+      (earners.length > 0
+        ? await tx.getAll(
+            ...earners.map((sub) =>
+              adminDb.collection(COLLECTIONS.vendors).doc(sub.vendorId)
+            )
+          )
+        : []
+      ).map((snap) => [
+        snap.id,
+        (snap.data() as Vendor | undefined)?.pendingBalance ?? 0,
+      ])
+    );
 
     const now = Date.now();
 
@@ -674,7 +701,9 @@ export async function applyPaymentResult(
           updatedAt: now,
         });
         tx.update(adminDb.collection(COLLECTIONS.vendors).doc(sub.vendorId), {
-          pendingBalance: FieldValue.increment(sub.vendorEarnings),
+          pendingBalance: money(
+            (balances.get(sub.vendorId) ?? 0) + sub.vendorEarnings
+          ),
           updatedAt: now,
         });
 
@@ -1512,6 +1541,12 @@ export async function cancelSubOrder(
     ).docs.map((d) => d.data() as SubOrder);
 
     const restore = await planStockRestore(tx, [sub]);
+    const vendorRef = adminDb.collection(COLLECTIONS.vendors).doc(vendorId);
+    /* ბალანსი ან ვალი წერამდე იკითხება, რომ ახალი ჯამი აქ დავითვალოთ
+       (იხ. `money`). გადაუხდელ შეკვეთაზე ფულის ველი არ იცვლება. */
+    const vendor = paid
+      ? ((await tx.get(vendorRef)).data() as Vendor | undefined)
+      : undefined;
     const now = Date.now();
 
     writeStock(tx, restore, now);
@@ -1540,12 +1575,16 @@ export async function cancelSubOrder(
        ამისთვის რიცხვი სჭირდება და არა მეხსიერება. */
     const byVendor = sub.cancelRequested && sub.cancelRequestedBy === "vendor";
     if (paid || byVendor) {
-      tx.update(adminDb.collection(COLLECTIONS.vendors).doc(vendorId), {
+      tx.update(vendorRef, {
         ...(!paid
           ? {}
           : sub.paidOutAt !== null
-            ? { payoutDebt: FieldValue.increment(sub.vendorEarnings) }
-            : { pendingBalance: FieldValue.increment(-sub.vendorEarnings) }),
+            ? { payoutDebt: money((vendor?.payoutDebt ?? 0) + sub.vendorEarnings) }
+            : {
+                pendingBalance: money(
+                  (vendor?.pendingBalance ?? 0) - sub.vendorEarnings
+                ),
+              }),
         ...(byVendor ? { cancelCount: FieldValue.increment(1) } : {}),
         updatedAt: now,
       });
@@ -1562,7 +1601,9 @@ export async function cancelSubOrder(
        ამბობს და ბრუნვის ფორმულას გამონაკლისი არ სჭირდება. ადრე ნაწილობრივი
        დაბრუნება შეკვეთაზე არსად ჩანდა და ადმინის ბრუნვაში რჩებოდა. */
     const refundedTotal =
-      paid && refund ? { refundedAmount: FieldValue.increment(refund.amount) } : {};
+      paid && refund
+        ? { refundedAmount: money((order.refundedAmount ?? 0) + refund.amount) }
+        : {};
     if (paid && !stillActive) {
       writePaymentStatus(
         tx,

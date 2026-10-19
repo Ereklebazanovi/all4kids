@@ -1,6 +1,6 @@
 import "server-only";
 
-import { AggregateField, FieldValue } from "firebase-admin/firestore";
+import { AggregateField } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { formatDate, gel } from "@/lib/format";
@@ -350,10 +350,13 @@ export async function recordPayout(
     tx.update(vendorRef, {
       /* ბალანსი მომწიფებული თანხით მცირდება და არა გაგზავნილით: ჩანაწერები
          ხურავს სწორედ ამ თანხას, დავალიანება კი ცალკე იწერება, რომ ორჯერ
-         არ ჩამოიჭრას. არ ვანულებთ, რომ პარალელურად შემოსული გაყიდვა არ წაიშალოს. */
-      pendingBalance: FieldValue.increment(-matured),
+         არ ჩამოიჭრას. არ ვანულებთ, რომ მოუმწიფებელი თანხა არ წაიშალოს.
+         `increment` არა: ის ჯამს არ ამრგვალებს (იხ. `money`, orders.ts).
+         ვენდორი ამ ტრანზაქციაში წაკითხულია, ანუ პარალელური გაყიდვა ჯამს
+         ვერ გამოტოვებს: ტრანზაქცია თავიდან გაეშვება. */
+      pendingBalance: money((vendor.pendingBalance ?? 0) - matured),
       ...(debtApplied > 0
-        ? { payoutDebt: FieldValue.increment(-debtApplied) }
+        ? { payoutDebt: money((vendor.payoutDebt ?? 0) - debtApplied) }
         : {}),
       updatedAt: now,
     });

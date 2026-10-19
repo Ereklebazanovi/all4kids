@@ -2158,6 +2158,97 @@ async function scenarioAdminTerms({ customerToken, adminToken }) {
   check("ძველი ტარიფი ადგილზეა", legacy.deliveryFee, 5);
 }
 
+/**
+ * ფულის ველები თეთრამდე ზუსტია, თეთრიან ფასებზეც.
+ *
+ * ყველა სხვა სცენარი მთელ ლარებს იყენებს, და სწორედ ამიტომ ვერცერთმა ვერ
+ * დაიჭირა, რომ `FieldValue.increment` ჯამს არ ამრგვალებს: ცოცხალ ტესტზე
+ * ბალანსში 0.10-ის ნაცვლად 0.0999… ჩაიწერა. ფასები შერჩეულია ისე, რომ
+ * ძველ კოდზე ყოველი შემოწმება ჩავარდეს (გაზომილია): სამი გადახდის შემდეგ
+ * ბალანსი 0.8999999999999999 იქნებოდა, ორი მაღაზიის დაბრუნება
+ * 0.30000000000000004, გატარების შემდეგ ბალანსი -1.1e-16, ვალის ნაშთი კი
+ * 0.08999999999999997. ექვსივე ადგილი, სადაც ფულის ველი იცვლება, აქ გადის.
+ * `check` რიცხვს `JSON.stringify`-ით ადარებს, ანუ ნარჩენი ჩავარდნაა და
+ * არა „თითქმის სწორი".
+ */
+async function scenarioMoneyRounding({ customerToken, adminToken }) {
+  console.log("\n18. ფულის ველები თეთრამდე ზუსტია");
+
+  const vendorA = await makeVendor({
+    deliveryFee: 0,
+    commissionPercent: 10,
+    iban: "GE29TB8888888888888888",
+  });
+  const vendorB = await makeVendor({ deliveryFee: 0, commissionPercent: 10 });
+  const cheapA = await makeProduct(vendorA, { stock: 5, price: 0.1 });
+  const dearA = await makeProduct(vendorA, { stock: 5, price: 0.8 });
+  const cheapB = await makeProduct(vendorB, { stock: 5, price: 0.2 });
+
+  const vendorDoc = async (id) => (await db.collection("vendors").doc(id).get()).data();
+  const mature = (orderId) =>
+    db.collection("orders").doc(orderId).collection("subOrders").doc(vendorA)
+      .update({ payoutEligibleAt: Date.now() - 1000 });
+  const cancel = async (orderId, vendorId) => {
+    await askCancel(orderId, vendorId);
+    return api("/api/admin/orders/cancellations", {
+      token: adminToken,
+      method: "POST",
+      body: { orderId, vendorId, reason: `${TAG} თეთრები` },
+    });
+  };
+  const payout = () =>
+    api("/api/admin/payouts", { token: adminToken, method: "POST", body: { vendorId: vendorA } });
+
+  // 1. სამი გადახდა: 0.09 + 0.09 + 0.72
+  const mixed = await checkout(customerToken, [
+    { productId: cheapA, quantity: 1 },
+    { productId: cheapB, quantity: 1 },
+  ]);
+  const second = await checkout(customerToken, [{ productId: cheapA, quantity: 1 }]);
+  const third = await checkout(customerToken, [{ productId: dearA, quantity: 1 }]);
+  check("ორი მაღაზია, 0.10 + 0.20", mixed.data.totalAmount, 0.3);
+  for (const order of [mixed, second, third]) {
+    await pay(customerToken, order.data.orderId, true);
+  }
+  check("სამი გადახდის შემდეგ ბალანსი 0.9", (await vendorDoc(vendorA)).pendingBalance, 0.9);
+  check("მეორე მაღაზიის ბალანსი 0.18", (await vendorDoc(vendorB)).pendingBalance, 0.18);
+
+  // 2. ორი მაღაზიის შეკვეთის გაუქმება გადარიცხვამდე
+  check("პირველი წილი გაუქმდა", (await cancel(mixed.data.orderId, vendorA)).status, 200);
+  check("მეორე წილი გაუქმდა", (await cancel(mixed.data.orderId, vendorB)).status, 200);
+  check(
+    "შეკვეთაზე დაბრუნდა 0.3",
+    (await db.collection("orders").doc(mixed.data.orderId).get()).data().refundedAmount,
+    0.3
+  );
+  check("გაუქმების შემდეგ ბალანსი 0.81", (await vendorDoc(vendorA)).pendingBalance, 0.81);
+  check("მეორე მაღაზიის ბალანსი ნულია", (await vendorDoc(vendorB)).pendingBalance, 0);
+
+  // 3. გატარება
+  await mature(second.data.orderId);
+  await mature(third.data.orderId);
+  const firstPayout = await payout();
+  check("გატარდა 0.81", firstPayout.data.payout?.amount, 0.81);
+  check("გატარების შემდეგ ბალანსი ზუსტად ნულია", (await vendorDoc(vendorA)).pendingBalance, 0);
+
+  // 4. გატარებულის გაუქმება: ვალი 0.09 + 0.72
+  check("გატარებულის პირველი გაუქმება", (await cancel(second.data.orderId, vendorA)).status, 200);
+  check("გატარებულის მეორე გაუქმება", (await cancel(third.data.orderId, vendorA)).status, 200);
+  check("ვალი 0.81", (await vendorDoc(vendorA)).payoutDebt, 0.81);
+
+  // 5. ახალი გაყიდვა ვალს ფარავს: 0.81 - 0.72
+  const fourth = await checkout(customerToken, [{ productId: dearA, quantity: 1 }]);
+  await pay(customerToken, fourth.data.orderId, true);
+  check("ახალი გაყიდვის შემდეგ ბალანსი 0.72", (await vendorDoc(vendorA)).pendingBalance, 0.72);
+  await mature(fourth.data.orderId);
+  const covered = await payout();
+  check("ვალმა მთელი გაყიდვა შთანთქა", covered.data.payout?.amount, 0);
+  check("ჟურნალში ჩამოჭრა 0.72", covered.data.payout?.debtApplied, 0.72);
+  const after = await vendorDoc(vendorA);
+  check("ვალის ნაშთი ზუსტად 0.09", after.payoutDebt, 0.09);
+  check("ბოლოს ბალანსი ზუსტად ნულია", after.pendingBalance, 0);
+}
+
 /** ყველა სატესტო შეკვეთის მოვლენას ნომერი და მონაწილე უნდა მიჰყვებოდეს. */
 async function scenarioNoticeContext() {
   console.log("\n17. შეკვეთის შეტყობინებების კონტექსტი ყველა როლისთვის");
@@ -2208,6 +2299,7 @@ async function main() {
   await scenarioSuspendedFulfils(context);
   await scenarioShopCancels(context);
   await scenarioAdminTerms(context);
+  await scenarioMoneyRounding(context);
   await scenarioNoticeContext();
 }
 

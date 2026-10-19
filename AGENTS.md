@@ -237,6 +237,20 @@ inside the catalog once a parent is selected.
   and payouts run through Route Handlers backed by `firebase-admin`
   (`src/lib/server/`) inside Firestore transactions. Prices are always re-read
   from the database, never trusted from the request body.
+- **A money field is never changed with `FieldValue.increment`.** Firestore
+  adds doubles with no rounding, and the live 10 tetri test stored
+  `0.009999999999999995` as a vendor's balance. The residue grows with every
+  payment, cancellation and payout, and a `> 0` check then shows "0.00 ₾ debt"
+  where there is none. `pendingBalance`, `payoutDebt` and `refundedAmount` are
+  read inside the transaction, summed in code and passed through `money()`;
+  the transaction is what makes that safe against a concurrent write, exactly
+  as it is for stock. Counters such as `cancelCount` are integers and may keep
+  `increment`. Scenario 18 of `e2e-orders.mjs` uses tetri prices chosen so the
+  old code fails every assertion, because every other scenario uses whole lari
+  and that is precisely why none of them caught it. `node --env-file=.env.local
+  balance-check.mjs` recomputes each balance from its sub-orders and rounds
+  residue left by the old code (`apply` writes); a real mismatch is reported
+  and never touched.
 - **Card payments go through Bank of Georgia, and a payment result arrives by
   two roads that meet in one function.** `PAYMENT_TEST_MODE=true` keeps the
   mock page (`/checkout/pay/[id]`), which the e2e scripts need because they

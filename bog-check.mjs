@@ -370,6 +370,38 @@ console.log("\nდაბრუნების გეგმა");
     !plan({ receipt: receipt({ purchase_units: { refund_amount: "0" } }) }).ok
   );
 
+  /* ბანკის ნამდვილი ქვითარი, ცოცხალი ორ-მაღაზიიანი შეკვეთიდან (20.10.2026),
+     ერთი მაღაზიის 0.10-ის დაბრუნების შემდეგ. `transfer_amount` უკვე
+     დარჩენილია და არა თავდაპირველი: ზემოთ მოცემული ფიქსტურები პირიქით
+     ვარაუდობდნენ, და სწორედ ამიტომ ვერ დაიჭირეს, რომ მეორე დაბრუნება
+     ყოველთვის ჩავარდებოდა (-0.05 „დარჩენილი“). ძველ ფორმულაზე ქვემოთ
+     პირველი შემოწმება ჩავარდება. */
+  const live = (units) =>
+    receipt({
+      order_status: { key: "refunded_partially" },
+      purchase_units: { currency_code: "GEL", ...units },
+    });
+  const net = live({ request_amount: "0.15", transfer_amount: "0.05", refund_amount: "0.1" });
+  const second = plan({ amount: 0.05, orderTotal: 0.15, receipt: net });
+  check("ნამდვილი ქვითარი: მეორე მაღაზიის 0.05 გადის", second.ok && second.body.amount === 0.05, JSON.stringify(second));
+  const netRefusal = plan({ amount: 0.06, orderTotal: 0.15, receipt: net });
+  check("ნამდვილი ქვითარი: 0.06 უარდება", !netRefusal.ok);
+  check("უარის ტექსტში დარჩენილი მინუსით არ წერია", !netRefusal.ok && netRefusal.reason.includes("0.05 ლარიღა"), netRefusal.reason);
+  /* ბანკი თუ ოდესმე თავდაპირველს დაწერს, წესი იგივე პასუხს უნდა იძლეოდეს. */
+  const gross = live({ request_amount: "0.15", transfer_amount: "0.15", refund_amount: "0.1" });
+  check("თავდაპირველის წაკითხვითაც 0.05 გადის", plan({ amount: 0.05, orderTotal: 0.15, receipt: gross }).ok);
+  check("თავდაპირველის წაკითხვითაც 0.06 უარდება", !plan({ amount: 0.06, orderTotal: 0.15, receipt: gross }).ok);
+  const fresh = receipt({ purchase_units: { request_amount: "0.15", transfer_amount: "0.15", refund_amount: "0" } });
+  check("დაბრუნებამდე პირველი მაღაზიის 0.10 გადის", plan({ amount: 0.1, orderTotal: 0.15, receipt: fresh }).ok);
+  check(
+    "`request_amount: null` ნულად არ ითვლება",
+    plan({
+      amount: 0.1,
+      orderTotal: 0.15,
+      receipt: receipt({ purchase_units: { request_amount: null, transfer_amount: "0.15", refund_amount: "0" } }),
+    }).ok
+  );
+
   /* განმეორებით ცდაზე ბანკი უკვე შეიცვალა: სტატუსი და ნაშთი აღარ მოწმდება,
      სხეული კი პირველი ცდისას იგივე უნდა იყოს. */
   const after = receipt({

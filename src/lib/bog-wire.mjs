@@ -324,16 +324,32 @@ export function planRefund({ orderId, amount, orderTotal, retry, receipt }) {
       return { ok: false, reason: `ბანკში გადახდა დასრულებული არ არის (სტატუსი: ${status || "უცნობი"}).` };
     }
 
-    const transferred = toTetri(receipt.purchase_units?.transfer_amount);
-    const refunded = toTetri(receipt.purchase_units?.refund_amount ?? 0);
+    /* ბანკი ნაწილობრივი დაბრუნების შემდეგ `transfer_amount`-ში უკვე
+       დარჩენილს წერს და არა თავდაპირველს: ცოცხალ ორ-მაღაზიიან შეკვეთაზე
+       (20.10.2026) ქვითარი იყო `request_amount: 0.15`, `transfer_amount:
+       0.05`, `refund_amount: 0.1`. ძველი ფორმულა `transfer - refund`
+       დაბრუნებულს მეორედ აკლებდა, -0.05-ს ითვლიდა და ყოველ მეორე
+       დაბრუნებას უარყოფდა. დოკუმენტაცია ამ ველებს არ განმარტავს, ამიტომ
+       ორი წაკითხვიდან უმცირესი აიღება: `transfer` თავისთავად და
+       `request - refund`. ორივე წესზე სწორია, და თუ ბანკი ოდესმე შეცვლის
+       ქცევას, შეცდომა მხოლოდ უარის მხარეს მოვა და არასდროს ზედმეტი
+       დაბრუნებისა. `request_amount` თუ აკლია, რჩება `transfer - refund`:
+       ესეც უარის მხარეა. `null` ცალკე მოწმდება, რადგან `Number(null)`
+       ნულია და არა NaN. */
+    const units = receipt.purchase_units ?? {};
+    const transferred = toTetri(units.transfer_amount);
+    const refunded = toTetri(units.refund_amount ?? 0);
+    const requested = units.request_amount == null ? NaN : toTetri(units.request_amount);
     if (!Number.isFinite(transferred) || !Number.isFinite(refunded)) {
       return { ok: false, reason: "ბანკმა გადახდილი თანხა არ დააბრუნა. თანხა ხელით შეამოწმეთ manager.bog.ge-ზე." };
     }
-    const left = transferred - refunded;
+    const left = Number.isFinite(requested)
+      ? Math.min(transferred, requested - refunded)
+      : transferred - refunded;
     if (wanted > left) {
       return {
         ok: false,
-        reason: `დასაბრუნებელია ${fromTetri(wanted)} ლარი, ბანკში კი ამ გადახდიდან ${fromTetri(left)} ლარიღა დარჩა. შეამოწმეთ manager.bog.ge-ზე, ხომ არ დაბრუნდა ხელით.`,
+        reason: `დასაბრუნებელია ${fromTetri(wanted)} ლარი, ბანკში კი ამ გადახდიდან ${fromTetri(Math.max(left, 0))} ლარიღა დარჩა. შეამოწმეთ manager.bog.ge-ზე, ხომ არ დაბრუნდა ხელით.`,
       };
     }
   }

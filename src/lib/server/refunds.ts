@@ -96,7 +96,12 @@ export async function cancelWithRefund(input: {
     }
     refund = { amount, method: "test", at: Date.now(), actionId: null };
   } else {
-    const retry = await markRefundStarted(subRef);
+    /* განმეორებაა თუ არა, ზემოთ წაკითხული ჩანაწერიდან ჩანს. თავად
+       `refundStartedAt` კი მხოლოდ გეგმის თანხმობის შემდეგ, ბანკის
+       მოთხოვნამდე იწერება (`beforeSend`): უარყოფილი გეგმა ბანკამდე არ
+       მიდის და კვალიც არ უნდა დატოვოს. ორი ერთდროული დაჭერა მაინც ერთ
+       გასაღებს აგზავნის, ანუ ფული ერთხელ ბრუნდება. */
+    const retry = (sub.refundStartedAt ?? null) !== null;
     const { actionId } = await refundBogPayment({
       bogOrderId: order.bogOrderId,
       orderId,
@@ -104,8 +109,12 @@ export async function cancelWithRefund(input: {
       amount,
       orderTotal: order.totalAmount,
       retry,
+      beforeSend: () => markRefundStarted(subRef),
     }).catch((error: unknown) => {
-      if (error instanceof BogError) throw error;
+      /* `CancelError` `markRefundStarted`-იდან მოდის (მოთხოვნა ამასობაში
+         დაიხურა, ან ვადა გავიდა): ბანკამდე არაფერი წასულა და ეს ქსელის
+         შეცდომად არ უნდა ითარგმნოს. */
+      if (error instanceof BogError || error instanceof CancelError) throw error;
       /* ტაიმაუტი ან ქსელი: არ ვიცით, მიიღო თუ არა ბანკმა. ხელახალი ცდა
          ამას ასწორებს და უსაფრთხოა, რადგან გასაღები იგივეა. ადმინს
          სწორედ ეს უნდა ეწეროს, თორემ „ხელით"-ს აირჩევს და ფული ორჯერ

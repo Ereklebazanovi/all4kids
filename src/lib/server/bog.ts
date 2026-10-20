@@ -275,6 +275,12 @@ export async function settle(details: BogOrderDetails): Promise<Order["paymentSt
  * ბანკი დაბრუნებას მაშინვე იღებს და მერე ატარებს (`request_received`).
  * საბოლოო სტატუსი callback-ით მოდის და `settle()` მას ლოგში წერს.
  *
+ * `beforeSend` გეგმის თანხმობის შემდეგ და ბანკის მოთხოვნამდე ეშვება:
+ * სწორედ იქ იწერება `refundStartedAt`. გეგმამდე ჩაწერა ცრუ კვალს ტოვებდა
+ * (ცოცხალი შეკვეთა, 20.10.2026): ბანკამდე არაფერი მისულა, რიგი კი წერდა
+ * „ბანკს უკვე გაეგზავნა“, უარი იბლოკებოდა, მეორე დაჭერა კი განმეორებად
+ * ცდად ითვლებოდა და გეგმის შემოწმებას საერთოდ ტოვებდა.
+ *
  * აბრუნებს ბანკის `action_id`-ს, ჩვენს ჩანაწერში შესანახად.
  */
 export async function refundBogPayment(input: {
@@ -284,9 +290,14 @@ export async function refundBogPayment(input: {
   amount: number;
   orderTotal: number;
   retry: boolean;
+  beforeSend?: () => Promise<unknown>;
 }): Promise<{ actionId: string | null }> {
   const receipt = (await fetchBogOrder(input.bogOrderId)) as BogOrderDetails & {
-    purchase_units?: { transfer_amount?: unknown; refund_amount?: unknown };
+    purchase_units?: {
+      request_amount?: unknown;
+      transfer_amount?: unknown;
+      refund_amount?: unknown;
+    };
     payment_detail?: { transfer_method?: { key?: string } };
   };
 
@@ -298,6 +309,7 @@ export async function refundBogPayment(input: {
     receipt,
   });
   if (!plan.ok) throw new BogError(plan.reason);
+  await input.beforeSend?.();
 
   const response = await bogFetch(
     `/payment/refund/${encodeURIComponent(input.bogOrderId)}`,

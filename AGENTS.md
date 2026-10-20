@@ -285,7 +285,10 @@ inside the catalog once a parent is selected.
   `refundIdempotencyKey`: it is derived from order and shop, never random,
   so a second press or two admins at once send the same key and the bank
   replays its answer instead of paying twice. `refundStartedAt` is written
-  before the bank call so the next press knows it is a retry, and after 24
+  before the bank call so the next press knows it is a retry, but **only
+  after `planRefund` agrees** (`beforeSend`): written earlier, a refused plan
+  left a false "sent to the bank", blocked the rejection, and made the next
+  press a "retry" that skipped every check. After 24
   hours the automatic path stops and asks for a check in manager.bog.ge,
   because the bank does not document how long it keeps a key. `planRefund`
   reads the receipt first, because a started refund cannot be cancelled: it
@@ -859,7 +862,14 @@ refund that unpaid order and asserts a refusal that is neither 401 nor 404,
 which proves the refund address and auth without moving money; offline it
 asserts that the refund key is stable per order and shop and that
 `planRefund` stops every case listed above. Only a real refund of a real
-payment proves the rest.
+payment proves the rest, and one already did: on the live two-shop order of
+20 Oct 2026 the second refund failed because, after a partial refund, the
+bank's `transfer_amount` is already the **net** amount left (request 0.15,
+transfer 0.05, refund 0.1), and the old `transfer - refund` subtracted the
+refund twice. "What is left" is now the smaller of `transfer` and
+`request - refund`, correct under either reading, and that exact receipt is
+a fixture: every fixture before it assumed the opposite, which is why none
+of them could fail.
 
 Anything that only exists in a browser needs a browser, and `npm run build` will
 never catch it. `pwa-check.mjs`, `push-check.mjs`, `blog-editor-check.mjs`,

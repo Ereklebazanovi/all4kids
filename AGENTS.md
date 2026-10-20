@@ -237,6 +237,9 @@ inside the catalog once a parent is selected.
   and payouts run through Route Handlers backed by `firebase-admin`
   (`src/lib/server/`) inside Firestore transactions. Prices are always re-read
   from the database, never trusted from the request body.
+  Product edits send the stock seen when the form opened together with the entered
+  stock. The server applies only their difference to current stock in the same
+  transaction as the edit, so concurrent sales and reservations are preserved.
 - **A money field is never changed with `FieldValue.increment`.** Firestore
   adds doubles with no rounding, and the live 10 tetri test stored
   `0.009999999999999995` as a vendor's balance. The residue grows with every

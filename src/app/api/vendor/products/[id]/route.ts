@@ -23,8 +23,8 @@ export async function POST(
   const body = await request.json().catch(() => ({}));
 
   try {
-    const backToModeration = await updateVendorProduct(uid, id, body);
-    return NextResponse.json({ ok: true, backToModeration });
+    const result = await updateVendorProduct(uid, id, body);
+    return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     if (error instanceof ListingError) {
       return NextResponse.json({ error: error.message }, { status: 400 });

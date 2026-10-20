@@ -32,6 +32,8 @@ export interface ProductInput {
   images: string[];
   categoryId: string;
   stock: number;
+  /** რედაქტირებისას ნანახი მარაგი. სერვერი მხოლოდ სხვაობას ამატებს. */
+  stockSeen?: number;
   ageGroups: AgeGroup[];
   gender: Gender;
   brand?: string;
@@ -45,6 +47,12 @@ export interface ProductInput {
    * თავაზიანობაა და მოთხოვნის სხეულში ნებისმიერი სიგრძე შეიძლება მოვიდეს.
    */
   safetyWarning?: string;
+}
+
+/** შენახვის პასუხი, მარაგი იმავე ტრანზაქციიდან, რომელმაც პროდუქტი ჩაწერა. */
+export interface ProductUpdateResult {
+  backToModeration: boolean;
+  stock: number;
 }
 
 /** სერვისის ფორმის ველები */

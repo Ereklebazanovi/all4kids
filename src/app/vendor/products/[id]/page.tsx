@@ -35,8 +35,15 @@ export default function EditProductPage({
   }, [id, firebaseUser, loading]);
 
   async function handleSubmit(input: ProductInput) {
-    await updateProduct(id, input);
-    router.push("/vendor/products");
+    const result = await updateProduct(id, input);
+    setProduct((previous) => previous ? {
+      ...previous,
+      ...input,
+      stock: result.stock,
+      status: result.backToModeration ? "pending" : previous.status,
+    } : previous);
+    if (result.stock === input.stock) router.push("/vendor/products");
+    return result;
   }
 
   if (missing) {

@@ -4,7 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { type ProductInput } from "@/services/products";
 import { getCategories } from "@/services/categories";
 import { getKnownBrands } from "@/services/catalog-facets";
-import { SAFETY_LIMIT } from "@/lib/listing-input";
+import { SAFETY_LIMIT, type ProductUpdateResult } from "@/lib/listing-input";
+import { safeStock } from "@/lib/stock";
 import { AGE_GROUPS, GENDERS } from "@/lib/taxonomy";
 import ImageUploader from "@/components/ImageUploader";
 import CategoryPicker from "@/components/vendor/CategoryPicker";
@@ -20,7 +21,7 @@ interface Props {
   submitLabel: string;
   vendorId: string;
   vendorName: string;
-  onSubmit: (input: ProductInput) => Promise<void>;
+  onSubmit: (input: ProductInput) => Promise<ProductUpdateResult | void>;
 }
 
 export default function ProductForm({
@@ -37,7 +38,9 @@ export default function ProductForm({
   const [salePrice, setSalePrice] = useState(
     initial?.salePrice != null ? String(initial.salePrice) : ""
   );
-  const [stock, setStock] = useState(initial ? String(initial.stock) : "");
+  const [stock, setStock] = useState(initial ? String(safeStock(initial.stock)) : "");
+  const [stockSeen, setStockSeen] = useState(initial ? safeStock(initial.stock) : undefined);
+  const [saved, setSaved] = useState("");
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const [images, setImages] = useState<string[]>(initial?.images ?? []);
   const [ageGroups, setAgeGroups] = useState<AgeGroup[]>(initial?.ageGroups ?? []);
@@ -70,6 +73,7 @@ export default function ProductForm({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    setSaved("");
 
     if (!categoryId) {
       setError("აირჩიეთ კატეგორია.");
@@ -124,12 +128,13 @@ export default function ProductForm({
 
     setSubmitting(true);
     try {
-      await onSubmit({
+      const result = await onSubmit({
         name: name.trim(),
         description: description.trim(),
         price: priceNumber,
         salePrice: saleNumber,
         stock: stockNumber,
+        ...(stockSeen !== undefined ? { stockSeen } : {}),
         categoryId,
         images,
         // ასაკები ერთიან თანმიმდევრობაში ინახება, არა არჩევის რიგით
@@ -146,6 +151,17 @@ export default function ProductForm({
           .filter(Boolean)
           .slice(0, 12),
       });
+      if (result) {
+        setStock(String(result.stock));
+        setStockSeen(result.stock);
+        setSaved([
+          result.backToModeration ? "ცვლილებები შენახულია და პროდუქტი მოდერაციაზეა." : "ცვლილებები შენახულია.",
+          ...(result.stock !== stockNumber
+            ? [`ფორმის გახსნის შემდეგ მარაგი შეიცვალა და ახლა ${result.stock} ცალია.`]
+            : []),
+        ].join(" "));
+        if (result.stock !== stockNumber) setSubmitting(false);
+      }
     } catch (caught) {
       /* სერვერის ტექსტი პირდაპირ ჩანს: შენახვა ახლა მოთხოვნაა და უარის
          მიზეზი კონკრეტულია („ჯერ შეავსეთ პროფილში: საბანკო ანგარიში"),
@@ -407,6 +423,7 @@ export default function ProductForm({
       </Card>
 
       {error && <Notice>{error}</Notice>}
+      {saved && <Notice tone="info">{saved}</Notice>}
 
       <div>
         <Button type="submit" size="lg" disabled={submitting}>

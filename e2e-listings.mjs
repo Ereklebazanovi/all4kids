@@ -177,6 +177,7 @@ function productBody(ctx, extra = {}) {
     price: 100,
     salePrice: null,
     stock: 5,
+    stockSeen: 5,
     categoryId: ctx.productCategoryId,
     images: ["e2e/demo"],
     ageGroups: ["3-6"],
@@ -284,6 +285,8 @@ async function setup() {
     adminUid: admin.uid,
     adminToken: await idTokenFor(admin.uid),
     vendorId,
+    vendorEmail: (await auth.getUser(vendorId)).email,
+    vendorPassword: `pw-${stamp}`,
     vendorToken: await idTokenFor(vendorId),
     otherVendorId,
     otherVendorToken: await idTokenFor(otherVendorId),
@@ -377,6 +380,14 @@ async function sweepTestBrand() {
 }
 
 async function sweep(title) {
+  const orders = await taggedDocs("orders", "customerName");
+  for (const doc of orders) {
+    await deleteSubcollection(doc.ref, "subOrders");
+    const linkCode = doc.data().linkCode;
+    if (linkCode) await db.collection("orderLinks").doc(linkCode).delete();
+    await doc.ref.delete();
+  }
+
   const products = await taggedDocs("products", "name");
   for (const doc of products) await doc.ref.delete();
 
@@ -419,6 +430,7 @@ async function sweep(title) {
   const brands = await sweepTestBrand();
 
   const total =
+    orders.length +
     products.length +
     services.length +
     categories.length +
@@ -728,6 +740,70 @@ async function updateScenario(ctx, productId) {
     body: productBody(ctx),
   });
   check("არარსებული პროდუქტი", missing.status, 400);
+}
+
+/** გახსნილი ფორმა checkout-ის მიერ დაკავებულ მარაგს ვერ გადაწერს. */
+async function formStockScenario(ctx) {
+  console.log("\nფორმის მარაგი და პარალელური checkout");
+  const created = await api("/api/vendor/products", {
+    token: ctx.vendorToken, method: "POST", body: productBody(ctx),
+  });
+  check("სატესტო პროდუქტი შეიქმნა", created.status, 200);
+  const productId = created.data.id;
+  const ref = db.collection("products").doc(productId);
+  await ref.update({ status: "approved" });
+  const stockSeen = (await readProduct(productId)).stock;
+  check("ფორმა გაიხსნა მარაგით 5", stockSeen, 5);
+
+  const order = await api("/api/orders", {
+    token: ctx.otherVendorToken, method: "POST",
+    body: {
+      items: [{ productId, quantity: 1 }],
+      customerName: `${TAG} ფორმის მარაგის მყიდველი`,
+      customerPhone: "555000000", customerEmail: "e2e@example.com",
+      city: "თბილისი", deliveryAddress: "სატესტო ქუჩა 1", termsAccepted: true,
+    },
+  });
+  check("ნამდვილი checkout წარმატებულია", order.status, 200);
+  check("checkout-ის შემდეგ მარაგია 4", (await readProduct(productId)).stock, 4);
+
+  const description = "სატესტო აღწერა შეიცვალა გახსნილი ფორმიდან.";
+  const save = (extra) => api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken, method: "POST",
+    body: productBody(ctx, { description, ...extra }),
+  });
+  const unchanged = await save({ stock: 5, stockSeen });
+  check("აღწერის შენახვა წარმატებულია", unchanged.status, 200);
+  check("აღწერის შენახვამ დაკავებული ცალი არ დააბრუნა", (await readProduct(productId)).stock, 4);
+  check("პასუხი მიმდინარე მარაგს აბრუნებს", unchanged.data.stock, 4);
+  check("inStock მიმდინარე მარაგიდანაა", (await readProduct(productId)).inStock, true);
+  check("აღწერა მოდერაციაზე აბრუნებს", unchanged.data.backToModeration, true);
+  check("stockSeen დოკუმენტში არ ჩაიწერა", "stockSeen" in await readProduct(productId), false);
+
+  const increased = await save({ stock: 8, stockSeen });
+  check("მარაგის დამატება წარმატებულია", increased.status, 200);
+  check("5-დან 8-მდე ცვლილება მიმდინარე 4-ს უმატებს 3-ს", (await readProduct(productId)).stock, 7);
+  check("პასუხში მარაგია 7", increased.data.stock, 7);
+
+  // მხოლოდ მარაგის შეცვლა დამტკიცებულ პროდუქტს მოდერაციაზე არ აბრუნებს.
+  await ref.update({ status: "approved" });
+  const emptied = await save({ stock: 0, stockSeen: 7 });
+  check("მარაგის ამოწურვა წარმატებულია", emptied.status, 200);
+  check("ამოწურვამ მოდერაციაზე არ დააბრუნა", emptied.data.backToModeration, false);
+  check("ამოწურული მარაგი და ნიშნული", [(await readProduct(productId)).stock, (await readProduct(productId)).inStock], [0, false]);
+  check("პასუხში ნულია", emptied.data.stock, 0);
+
+  for (const value of [undefined, null, "0", -1, 0.5, true, Number.MAX_SAFE_INTEGER + 1]) {
+    const before = await readProduct(productId);
+    const refused = await save({ stock: 9, stockSeen: value });
+    check(`არავალიდური საწყისი მარაგი უარყოფილია: ${String(value)}`, refused.status, 400);
+    check("უარი გვერდის განახლებას ითხოვს", refused.data.error?.includes("გვერდი განაახლეთ"), true);
+    check("უარყოფილ შენახვას პროდუქტი არ შეუცვლია", await readProduct(productId), before);
+  }
+
+  await ref.update({ stock: 2, inStock: true });
+  const reduced = await save({ stock: 0, stockSeen: 7 });
+  check("შემცირება ნულს არ სცდება", [reduced.data.stock, (await readProduct(productId)).stock, (await readProduct(productId)).inStock], [0, 0, false]);
 }
 
 async function serviceScenario(ctx) {
@@ -1099,12 +1175,24 @@ async function main() {
   await sweep("წინა გაშვების ნარჩენები");
 
   const ctx = await setup();
+  if (process.argv[2] === "browser-stock") {
+    const { browserFormStockScenario } = await import("./vendor-form-stock-browser.mjs");
+    await browserFormStockScenario({ ctx, db, api, productBody, check, baseUrl: BASE_URL });
+    console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
+    return;
+  }
+  if (process.argv[2] === "stock-form") {
+    await formStockScenario(ctx);
+    console.log(`\nშედეგი: ${passed} გავიდა, ${failed} ჩავარდა`);
+    return;
+  }
   const productId = await createScenario(ctx);
   await readinessScenario(ctx);
   await validationScenario(ctx);
   await trustScenario(ctx);
   await saleModerationScenario(ctx, productId);
   await updateScenario(ctx, productId);
+  await formStockScenario(ctx);
   await serviceScenario(ctx);
   await categoryRequestScenario(ctx);
   await rulesScenario(ctx, productId);
@@ -1121,8 +1209,9 @@ main()
     failed += 1;
   })
   .finally(async () => {
-    await sweep("სატესტო მონაცემების წაშლა").catch((error) =>
-      console.error("გასუფთავება ვერ დასრულდა:", error)
-    );
-    process.exit(failed > 0 ? 1 : 0);
+    await sweep("სატესტო მონაცემების წაშლა").catch((error) => {
+      console.error("გასუფთავება ვერ დასრულდა:", error);
+      failed += 1;
+    });
+    process.exitCode = failed > 0 ? 1 : 0;
   });

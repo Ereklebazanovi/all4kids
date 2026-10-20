@@ -9,7 +9,7 @@ import { buildSearchTokens } from "@/lib/search-tokens.mjs";
 import { isProductOnSale } from "@/lib/product-sale.mjs";
 import { GENDERS } from "@/lib/taxonomy";
 import { safeStock } from "@/lib/stock";
-import type { ProductInput } from "@/lib/listing-input";
+import type { ProductInput, ProductUpdateResult } from "@/lib/listing-input";
 import {
   ListingError,
   approvedVendor,
@@ -352,7 +352,7 @@ function contentChanged(before: Product, after: ProductInput): boolean {
 /**
  * არსებული პროდუქტის შენახვა.
  *
- * აბრუნებს `true`-ს, თუ ცვლილებამ პროდუქტი ხელახლა მოდერაციაზე გაუშვა.
+ * აბრუნებს ჩაწერილ მარაგს და მოდერაციაზე დაბრუნების გადაწყვეტილებას.
  *
  * მზაობა აქ არ მოწმდება, მხოლოდ მაღაზიის სტატუსი და მფლობელობა.
  * რედაქტირება ახალი დაპირება არ არის: ნივთი უკვე დგას, ხოლო შევსებული
@@ -362,7 +362,11 @@ export async function updateVendorProduct(
   uid: string,
   productId: string,
   body: unknown
-): Promise<boolean> {
+): Promise<ProductUpdateResult> {
+  const stockSeen = (body as ProductInput | null)?.stockSeen;
+  if (typeof stockSeen !== "number" || !Number.isSafeInteger(stockSeen) || stockSeen < 0) {
+    throw new ListingError("გვერდი განაახლეთ და ხელახლა შეინახეთ: მარაგი შეიძლება ამასობაში შეიცვალა.");
+  }
   const input = productInput(body);
   const [vendor, category] = await Promise.all([
     approvedVendor(uid),
@@ -370,25 +374,37 @@ export async function updateVendorProduct(
   ]);
 
   const ref = adminDb.collection(COLLECTIONS.products).doc(productId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new ListingError("პროდუქტი ვერ მოიძებნა");
+  const { stock: requestedStock, ...fields } = await productFields(input, category);
+  const { before, backToModeration, stock } = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new ListingError("პროდუქტი ვერ მოიძებნა");
+    const before = snap.data() as Product;
+    if (before.vendorId !== uid) {
+      throw new ListingError("ეს პროდუქტი სხვა მაღაზიას ეკუთვნის");
+    }
+    const categorySnap = await tx.get(adminDb.collection(COLLECTIONS.categories).doc(input.categoryId));
+    if (!categorySnap.exists) {
+      throw new ListingError("არჩეული კატეგორია აღარ არსებობს. აირჩიეთ სხვა და შეინახეთ ხელახლა.");
+    }
 
-  const before = snap.data() as Product;
-  if (before.vendorId !== uid) {
-    throw new ListingError("ეს პროდუქტი სხვა მაღაზიას ეკუთვნის");
-  }
-
-  const backToModeration =
-    before.status === "rejected" || (before.status === "approved" && contentChanged(before, input));
-
-  const fields = await productFields(input, category);
-  await writeListing(ref, input.categoryId, {
-    ...fields,
-    ...(backToModeration
-      ? // ძველი უარყოფის მიზეზი ახალ განხილვას არ უნდა ერეოდეს
-        { status: "pending", rejectionReason: FieldValue.delete() }
-      : {}),
-    updatedAt: Date.now(),
+    const backToModeration =
+      before.status === "rejected" || (before.status === "approved" && contentChanged(before, input));
+    /* ფორმის გახსნის შემდეგ გაყიდული ან დაჯავშნილი ცალი არ უნდა დაბრუნდეს.
+       წაკითხვა და სხვაობის დამატება ერთ ტრანზაქციაშია, checkout-ის პარალელურადაც. */
+    const current = safeStock(before.stock);
+    const delta = requestedStock - stockSeen;
+    const stock = Math.max(0, current + delta);
+    tx.update(ref, {
+      ...fields,
+      ...(delta !== 0 ? { stock } : {}),
+      inStock: stock > 0,
+      ...(backToModeration
+        ? // ძველი უარყოფის მიზეზი ახალ განხილვას არ უნდა ერეოდეს
+          { status: "pending", rejectionReason: FieldValue.delete() }
+        : {}),
+      updatedAt: Date.now(),
+    });
+    return { before, backToModeration, stock };
   });
 
   /* დამტკიცებული პროდუქტის ბრენდი ფილტრის სიაშიც უნდა მოხვდეს.
@@ -419,7 +435,7 @@ export async function updateVendorProduct(
     });
   }
 
-  return backToModeration;
+  return { backToModeration, stock };
 }
 
 /* ==========================================================================

@@ -12,7 +12,7 @@ import {
 import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
-import type { ProductInput } from "@/lib/listing-input";
+import type { ProductInput, ProductUpdateResult } from "@/lib/listing-input";
 import type { Product } from "@/types";
 
 export type { ProductInput };
@@ -49,7 +49,7 @@ async function save(path: string, input: ProductInput) {
   if (!response.ok) {
     throw new Error(data.error ?? "პროდუქტის შენახვა ვერ მოხერხდა");
   }
-  return data as { id?: string; backToModeration?: boolean };
+  return data as { id?: string } & ProductUpdateResult;
 }
 
 /** ახალი პროდუქტი. მაღაზია ტოკენიდან იკითხება, ამიტომ `vendorId` არ მიდის. */
@@ -61,15 +61,15 @@ export async function createProduct(input: ProductInput): Promise<string> {
 /**
  * პროდუქტის შენახვა.
  *
- * აბრუნებს `true`-ს, თუ ცვლილებამ პროდუქტი ხელახლა მოდერაციაზე გაუშვა.
+ * აბრუნებს ჩაწერილ მარაგს და მოდერაციაზე დაბრუნების გადაწყვეტილებას.
  * გადაწყვეტილებას სერვერი იღებს: მას ხელთ აქვს ის, რაც ბაზაში ეწერა.
  */
 export async function updateProduct(
   productId: string,
   input: ProductInput
-): Promise<boolean> {
+): Promise<ProductUpdateResult> {
   const data = await save(`/api/vendor/products/${productId}`, input);
-  return data.backToModeration === true;
+  return { backToModeration: data.backToModeration === true, stock: data.stock };
 }
 
 export async function deleteProduct(productId: string): Promise<void> {

@@ -27,12 +27,14 @@
    გათვლილი.
    ========================================================================== */
 
-/** ხუთი მოვლენა, რომელიც SMS-ს იმსახურებს */
+/** შვიდი მოვლენა, რომელიც SMS-ს იმსახურებს */
 export const SMS_EVENTS = [
   "order_created",
   "vendor_new_order",
   "order_shipped",
   "order_cancelled",
+  "return_refunded",
+  "request_rejected",
   "booking_created",
 ];
 
@@ -194,6 +196,28 @@ export function smsText(sms) {
       return shop
         ? `${shop}: #${tag} გაუქმდა, თანხა ბრუნდება. all4kids.ge`
         : `შეკვეთა #${tag} გაუქმდა, თანხა ბრუნდება. all4kids.ge`;
+    }
+    case "return_refunded": {
+      /* დაბრუნება ტექნიკურად იგივე გაუქმებით იხურება, მაგრამ მყიდველისთვის
+         „გაუქმდა" მცდარია: მან ნივთი დააბრუნა და ამის დადასტურებას ელოდება
+         (ცოცხალი შეკვეთა, 20.10.2026). „დაბრუნება დადასტურდა" უფრო ზუსტი
+         იქნებოდა, მაგრამ 16-ასოიან სახელთან 77 სიმბოლოა და ორ SMS-ად
+         გაიყოფა, ამიტომ ერთი სიტყვაა: „დაბრუნდა". */
+      const shop = shortName(sms.shop, SHOP_LIMIT);
+      return shop
+        ? `${shop}: #${tag} დაბრუნდა, თანხა ბრუნდება. all4kids.ge`
+        : `შეკვეთა #${tag} დაბრუნდა, თანხა ბრუნდება. all4kids.ge`;
+    }
+    case "request_rejected": {
+      /* ფოსტა შეკვეთისას არასავალდებულოა, ანუ SMS-ის გარეშე მყიდველი
+         უარს ვერ გაიგებდა და თანხას დაელოდებოდა, რომელიც არ მოვა. მიზეზი
+         ბმულზეა: ის 70 სიმბოლოში არ ჩაეტევა. ბმულის შემდეგ არაფერი
+         იწერება, იხ. `vendor_new_order`. */
+      const shop = shortName(sms.shop, SHOP_LIMIT);
+      const where = destination(sms.link) ?? "all4kids.ge";
+      return shop
+        ? `${shop}: #${tag} უარი მოთხოვნაზე: ${where}`
+        : `შეკვეთა #${tag}: უარი მოთხოვნაზე: ${where}`;
     }
     default:
       return null;

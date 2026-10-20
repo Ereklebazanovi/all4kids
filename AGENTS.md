@@ -302,7 +302,11 @@ inside the catalog once a parent is selected.
   transaction, not only in the dialog: a paid sub-order cannot be cancelled
   without a refund record, and a buyer return cannot be settled until the
   admin confirms the item came back (`returnReceivedAt`), or the buyer keeps
-  both the item and the money. An unpaid sub-order gets neither the "money
+  both the item and the money. A return never restores stock, while a
+  cancellation does: a cancelled parcel never left the shop, a returned item
+  was with the buyer and may come back damaged (the live test of 20 Oct put a
+  "damaged" return straight back on sale), so the vendor adds it back
+  themselves if it is still sellable. An unpaid sub-order gets neither the "money
   is on its way" text nor the paid SMS, since both would be false. The
   queue can also **reject** a request (`rejectSubOrderRequest`): no money
   moves, the request closes, and the reason is stored on the sub-order
@@ -446,9 +450,15 @@ inside the catalog once a parent is selected.
 - **SMS is the one channel that costs money, so it is the one channel with a
   subset, a ceiling, and an off switch.** A Georgian message is Unicode, which
   means one SMS is 70 UTF-16 units, not 160, and the 71st character silently
-  buys a second message. So five events carry it and nothing else: the buyer's
+  buys a second message. So seven events carry it and nothing else: the buyer's
   order receipt, the vendor's new order, the buyer's shipment, the buyer's
-  cancellation, and the service vendor's new booking. The texts live in
+  cancellation, the buyer's completed return, a rejected buyer request, and
+  the service vendor's new booking. The last two buyer ones were added after
+  the live order of 20 Oct 2026: email is optional at checkout, so without
+  an SMS a buyer never learned the request was refused and waited for money
+  that was not coming, and a completed return was texted as "cancelled",
+  which is the wrong story for someone who just sent an item back. The
+  rejection carries the `/o/` link because the reason only fits there. The texts live in
   `src/lib/sms/events.mjs`; an entry without an `sms` field sends nothing,
   which is the default every other event gets. **No figure ever appears in an
   SMS.** The vendor's cut and the refund amount are both in the in-app

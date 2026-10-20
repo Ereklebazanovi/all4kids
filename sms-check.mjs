@@ -221,6 +221,10 @@ console.log("--- შეკვეთის ბმული ---");
     smsText({ event: "order_created", orderId: WIDEST_ID, link: CODE }),
     smsText({ event: "order_shipped", orderId: WIDEST_ID, shop: WIDEST_SHOP, link: CODE }),
     smsText({ event: "order_shipped", orderId: WIDEST_ID, link: CODE }),
+    /* უარს ბმული აუცილებლად სჭირდება: მიზეზი მხოლოდ შეკვეთის გვერდზე
+       ეტევა, და ფოსტის გარეშე მყიდველი მას სხვაგან ვერ ნახავს. */
+    smsText({ event: "request_rejected", orderId: WIDEST_ID, shop: WIDEST_SHOP, link: CODE }),
+    smsText({ event: "request_rejected", orderId: WIDEST_ID, link: CODE }),
   ];
   for (const text of cases) {
     const units = smsUnits(text);
@@ -322,6 +326,17 @@ for (const missing of [undefined, ""]) {
 /* ციფრი ტექსტში განზრახ არ არის: იგივე წესი, რაც `vendor_new_order`-ზე,
    სადაც ვენდორის წილიც მხოლოდ უფასო არხებშია. */
 check(`გაუქმებაში თანხის ციფრი არ წერია`, !/\d+ ლარ/.test(cancelA));
+
+/* დაბრუნება ტექნიკურად გაუქმებით იხურება, მყიდველს კი „გაუქმდა" არ უნდა
+   ეწეროს: ცოცხალ ტესტზე (20.10.2026) ნივთი დააბრუნა და SMS-ში „გაუქმდა"
+   წაიკითხა. */
+const returned = smsText({ event: "return_refunded", orderId: "rQ6O7Crp", shop: "Baby Shop" });
+check(`დაბრუნების SMS „გაუქმდა"-ს არ წერს`, !returned.includes("გაუქმდა"));
+check(`დაბრუნების SMS ამბობს, რომ ნივთი დაბრუნდა`, returned.includes("დაბრუნდა"));
+check(`დაბრუნებაში თანხის ციფრი არ წერია`, !/\d+ ლარ/.test(returned));
+const rejected = smsText({ event: "request_rejected", orderId: "rQ6O7Crp", shop: "Baby Shop", link: "AbCd1234" });
+check(`უარის SMS ბმულს ატარებს`, rejected.endsWith("all4kids.ge/o/AbCd1234"));
+check(`უარის SMS თანხის დაბრუნებას არ ჰპირდება`, !rejected.includes("თანხა"));
 
 /* ==========================================================================
    2c. ჯავშანი

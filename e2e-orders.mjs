@@ -1343,7 +1343,7 @@ async function scenarioPartialRefund({ customerToken, adminToken, customerUid })
  * ჩაბარებიდან, ანუ ჩაუბარებელზე დაბრუნება ჯერ არ ეხება, ვადაგასულზე კი
  * აღარ. ორივე კიდე სერვერზე მოწმდება და არა ღილაკის დამალვით.
  */
-async function scenarioReturn({ customerToken, adminToken, vendorId }) {
+async function scenarioReturn({ customerToken, adminToken, vendorId, customerUid }) {
   console.log("\n10. მყიდველის დაბრუნება");
 
   const productId = await makeProduct(vendorId, { stock: 3, price: 100 });
@@ -1435,8 +1435,23 @@ async function scenarioReturn({ customerToken, adminToken, vendorId }) {
   check("დაბრუნებული თანხა მიტანის ჩათვლითაა", settled.refund?.amount, 105);
   check("გატარებული რიგიდან ქრება", settled.returnRequested, false);
   check("სტატუსი გაუქმებულია", settled.status, "cancelled");
-  check("მარაგი დაბრუნდა", (await readProduct(productId)).stock, 3);
+  /* დაბრუნებაზე მარაგი არ აღდგება: ნივთი მყიდველთან იყო და შეიძლება
+     დაზიანებული დაბრუნდეს. ცოცხალ ტესტზე (20.10.2026) „დაზიანებული"
+     მიზეზით დაბრუნებული ნივთი საიტზე ისევ გასაყიდად დადგა. */
+  check("დაბრუნებაზე მარაგი არ აღდგა", (await readProduct(productId)).stock, 2);
   check("ბალანსი ნულია", await readVendorBalance(vendorId), 0);
+
+  const latest = async (uid, type) =>
+    (await db.collection("users").doc(uid).collection("notifications").where("type", "==", type).get())
+      .docs.map((doc) => doc.data())
+      .filter((note) => note.title?.includes(data.orderId.slice(0, 8)))
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+  const buyerNote = await latest(customerUid, "order.cancelled");
+  check("მყიდველს „დაბრუნება დადასტურდა“ ეწერება", buyerNote?.title, `დაბრუნება დადასტურდა #${data.orderId.slice(0, 8)}`);
+  const vendorNote = await latest(vendorId, "order.cancelled");
+  check("ვენდორს „დაბრუნება დასრულდა“ ეწერება", vendorNote?.title, `დაბრუნება დასრულდა #${data.orderId.slice(0, 8)}`);
+  check("ვენდორს ეწერება, რომ მარაგს თავად ზრდის", vendorNote?.body.includes("მარაგი თავად გაზარდეთ"), true);
+  check("ვენდორს „მარაგი დაბრუნდა“ არ ეწერება", vendorNote?.body.includes("მარაგი დაბრუნდა"), false);
 
   /* ვადაგასული: ჩაბარების თარიღი 15 დღით უკან. ეს ერთადერთი ადგილია, სადაც
      თარიღს ხელით ვწერთ, რადგან 14 დღის ლოდინი ტესტში შეუძლებელია. */

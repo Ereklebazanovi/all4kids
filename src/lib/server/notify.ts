@@ -43,6 +43,11 @@ export type SmsPayload =
      აქვს: ის ტექსტი ისედაც 64 სიმბოლოა და ბმული მას ორ SMS-ად გაყოფდა. */
   | { event: "order_shipped"; orderId: string; shop?: string; link?: string | null }
   | { event: "order_cancelled"; orderId: string; shop?: string }
+  /* დაბრუნების დასრულება და მოთხოვნაზე უარი მყიდველს ფოსტის გარეშეც
+     უნდა მიუვიდეს: ფოსტა შეკვეთისას არასავალდებულოა. უარს ბმული აქვს,
+     რადგან მიზეზი მხოლოდ შეკვეთის გვერდზე ეტევა. */
+  | { event: "return_refunded"; orderId: string; shop?: string }
+  | { event: "request_rejected"; orderId: string; shop?: string; link?: string | null }
   /* `contact` მშობლის ნომერია, ანუ ტექსტის შიგთავსი, და არა მიმღების
      ნომერი: მიმღები `entry.phone`-შია. ორი სხვადასხვა ნომერია ერთ
      შეტყობინებაში და სწორედ ამიტომ ჰქვიათ სხვადასხვა სახელი. */

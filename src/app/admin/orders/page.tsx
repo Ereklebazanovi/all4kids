@@ -753,15 +753,21 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
      ტესტზე ადმინმა ვერ გაიგო, რომელს უნდა დაეჭირა. */
   const offerManual =
     pendingPaid && pending !== null && (!pending.bankPaid || pending.refundStarted || Boolean(error));
+  /* დაბრუნებაზე მარაგი არ აღდგება: ნივთი მყიდველთან იყო და შეიძლება
+     დაზიანებული დაბრუნდეს (cancelSubOrder). ვენდორი მას თავად ამატებს. */
+  const stockLine =
+    pending?.kind === "return"
+      ? "მარაგი არ შეიცვლება: თუ ნივთი ისევ გასაყიდია, ვენდორი მას თავად დაამატებს."
+      : "მარაგი დაბრუნდება.";
   const description = pending
     ? [
         `#${orderNumber(pending.orderId)}, ${pending.vendorName}.`,
         !pendingPaid
-          ? "შეკვეთა გადახდილი არ არის, ანუ თანხა არსად მოძრაობს. მარაგი დაბრუნდება."
+          ? `შეკვეთა გადახდილი არ არის, ანუ თანხა არსად მოძრაობს. ${stockLine}`
           : auto
-            ? `მყიდველს ბანკიდან ავტომატურად დაუბრუნდება ${gel(pending.refundAmount)}, ${vendorShare(pending)}, მარაგი დაბრუნდება.`
+            ? `მყიდველს ბანკიდან ავტომატურად დაუბრუნდება ${gel(pending.refundAmount)}, ${vendorShare(pending)}. ${stockLine}`
             : manualRefund
-              ? `ბანკს არაფერი გაეგზავნება: ჩაიწერება, რომ ${gel(pending.refundAmount)} manager.bog.ge-ზე ხელით დააბრუნეთ. ${vendorShare(pending)}, მარაგი დაბრუნდება.`
+              ? `ბანკს არაფერი გაეგზავნება: ჩაიწერება, რომ ${gel(pending.refundAmount)} manager.bog.ge-ზე ხელით დააბრუნეთ. ${vendorShare(pending)}. ${stockLine}`
               : `ეს გადახდა ბანკთან კავშირის გარეშე მოხდა, ამიტომ ${gel(pending.refundAmount)} ავტომატურად ვერ დაბრუნდება. ნამდვილი გადახდა თუ იყო, დააბრუნეთ manager.bog.ge-ზე და მონიშნეთ ქვემოთ.`,
         "ეს ნაბიჯი უკან აღარ იხსნება.",
       ].join(" ")
@@ -861,7 +867,10 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                       {" "}
                       {gel(row.refundAmount)}
                     </span>
-                    , მიტანის ტარიფის ჩათვლით. მარაგი დაბრუნდება.
+                    , მიტანის ტარიფის ჩათვლით.{" "}
+                    {isReturn
+                      ? "მარაგი არ შეიცვლება: თუ ნივთი ისევ გასაყიდია, ვენდორი მას თავად დაამატებს."
+                      : "მარაგი დაბრუნდება."}
                     {row.paidOut ? (
                       <>
                         {" "}ვენდორს ეს თანხა უკვე გადაერიცხა, ამიტომ
@@ -887,7 +896,9 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                       " თანხა მხოლოდ მაშინ ბრუნდება, როცა ნივთი ვენდორს დაუბრუნდება."}
                   </>
                 ) : (
-                  "შეკვეთა გადახდილი არ არის, ამიტომ მხოლოდ მარაგი დაბრუნდება."
+                  isReturn
+                    ? "შეკვეთა გადახდილი არ არის, ამიტომ თანხა არ მოძრაობს. მარაგი არ შეიცვლება."
+                    : "შეკვეთა გადახდილი არ არის, ამიტომ მხოლოდ მარაგი დაბრუნდება."
                 )}
               </p>
 

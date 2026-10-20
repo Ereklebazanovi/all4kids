@@ -17,6 +17,7 @@ import {
 import { adminUids, notify } from "@/lib/server/notify";
 import { ensureOrderLink } from "@/lib/server/order-links";
 import { orderLinkPath } from "@/lib/order-link";
+import { hasUnconditionalReturn, RETURN_DAYS, RETURN_MIN_PRICE } from "@/lib/returns";
 import { TERMS_VERSION } from "@/content/legal/terms";
 import { COMPANY } from "@/content/legal/company";
 import type {
@@ -763,11 +764,15 @@ export async function applyPaymentResult(
     paidVendors.map(({ vendorId }) => shopNameForNotice(vendorId))
   );
   await notify(
-    paidVendors.map(({ vendorId, earnings }) => ({
+    paidVendors.map(({ vendorId, earnings }, index) => ({
       uid: vendorId,
       type: "order.paid" as const,
       title: orderNoticeTitle("ახალი შეკვეთა", orderId),
-      body: `${buyerName || "მყიდველი"}: გადახდა დადასტურდა, თქვენი წილი ${earnings} ლარი. დაადასტურეთ და გააგზავნეთ.`,
+      /* მაღაზიის სახელი აპსა და ფოსტაში: ერთ ადამიანს რამდენიმე მაღაზია
+         შეიძლება ჰქონდეს, და ცოცხალ ტესტზე ორი ერთნაირი შეტყობინება
+         ერთმანეთისგან ვერ გაირჩა. SMS-ში არა: სახელი 70 სიმბოლოს
+         გადააჭარბებდა და ყოველი შეკვეთის SMS ორმაგი ფასი გახდებოდა. */
+      body: `${shopNames[index] ? `მაღაზია „${shopNames[index]}“. ` : ""}${buyerName || "მყიდველი"}: გადახდა დადასტურდა, თქვენი წილი ${earnings} ლარი. დაადასტურეთ და გააგზავნეთ.`,
       href: "/vendor/orders",
       sms: { event: "vendor_new_order" as const, orderId },
     }))
@@ -957,6 +962,9 @@ export async function setSubOrderStatus(
   let firstShipment = false;
   // შეკვეთის პირადი ბმულის კოდი, თუ უკვე არსებობს: ზედმეტ წაკითხვას ზოგავს
   let linkCode: string | null = null;
+  /* აქვს თუ არა ამანათს 30 ლარამდე ნივთი: ჩაბარების წერილი მასზე უმიზეზო
+     დაბრუნებას ვერ დაჰპირდება (წესები 10.8). */
+  let hasCheapItem = false;
 
   await adminDb.runTransaction(async (tx) => {
     customerUid = null;
@@ -964,11 +972,13 @@ export async function setSubOrderStatus(
     customerPhone = "";
     firstShipment = false;
     linkCode = null;
+    hasCheapItem = false;
 
     const snap = await tx.get(subRef);
     if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
 
     const sub = snap.data() as SubOrder;
+    hasCheapItem = sub.items.some((item) => !hasUnconditionalReturn(item.price));
     if (sub.status === "cancelled") {
       throw new CancelError("გაუქმებული შეკვეთის სტატუსი აღარ იცვლება");
     }
@@ -1061,7 +1071,9 @@ export async function setSubOrderStatus(
         title: orderNoticeTitle(said[status], orderId),
         body: `${shop || "მაღაზია"}: ${
           status === "delivered"
-            ? "თუ რამე არ მოგერგოთ, დაბრუნება 14 დღის განმავლობაში შეგიძლიათ."
+            ? hasCheapItem
+              ? `დაბრუნება ${RETURN_DAYS} დღის განმავლობაში შეგიძლიათ მოითხოვოთ. ${RETURN_MIN_PRICE} ლარამდე ნივთი ბრუნდება მხოლოდ ნაკლის შემთხვევაში.`
+              : `თუ რამე არ მოგერგოთ, დაბრუნება ${RETURN_DAYS} დღის განმავლობაში შეგიძლიათ მოითხოვოთ.`
             : "დეტალები შეკვეთის გვერდზეა."
         }`,
         ...buyerLink(link),
@@ -1167,7 +1179,9 @@ export async function requestReturn(
       uid: vendorId,
       type: "order.returnRequested" as const,
       title: orderNoticeTitle("მყიდველი ნივთს აბრუნებს", orderId),
-      body: `${buyerName || "მყიდველი"}: მიზეზი: ${reason}. დაელოდეთ ნივთის დაბრუნებას.`,
+      /* შედეგს არ ჰპირდება: ადმინს უარის თქმაც შეუძლია (j6-flows F9).
+         იგივე ტექსტი, რაც ვენდორის ყვითელ ზოლზე. */
+      body: `${buyerName || "მყიდველი"}: მიზეზი: ${reason}. ადმინისტრაცია დაგიკავშირდებათ დეტალების შესათანხმებლად.`,
       href: "/vendor/orders",
     },
   ]);
@@ -1499,6 +1513,8 @@ export async function cancelSubOrder(
     email: string;
     phone: string;
     linkCode: string | null;
+    /** მყიდველის დაბრუნება და არა გაუქმება: ტექსტები და მარაგი განსხვავდება */
+    isReturn: boolean;
   } | null = null;
 
   await adminDb.runTransaction(async (tx) => {
@@ -1540,7 +1556,12 @@ export async function cancelSubOrder(
       await tx.get(orderRef.collection(COLLECTIONS.subOrders))
     ).docs.map((d) => d.data() as SubOrder);
 
-    const restore = await planStockRestore(tx, [sub]);
+    /* გაუქმებაზე ნივთი არსად წასულა, ანუ მარაგში ბრუნდება. დაბრუნებაზე
+       კი ის მყიდველთან იყო და შეიძლება დაზიანებული დაბრუნდეს: ცოცხალ
+       ტესტზე (20.10.2026) „ნივთი დაზიანებული იყო" მიზეზით დაბრუნებული
+       ნივთი საიტზე ისევ გასაყიდად დადგა. ამიტომ დაბრუნებაზე მარაგი არ
+       იცვლება, ვენდორი კი, თუ ნივთი ისევ გასაყიდია, მას თავად ზრდის. */
+    const restore = sub.returnRequested ? [] : await planStockRestore(tx, [sub]);
     const vendorRef = adminDb.collection(COLLECTIONS.vendors).doc(vendorId);
     /* ბალანსი ან ვალი წერამდე იკითხება, რომ ახალი ჯამი აქ დავითვალოთ
        (იხ. `money`). გადაუხდელ შეკვეთაზე ფულის ველი არ იცვლება. */
@@ -1626,6 +1647,7 @@ export async function cancelSubOrder(
       email: order.customerEmail ?? "",
       phone: order.customerPhone ?? "",
       linkCode: order.linkCode ?? null,
+      isReturn: Boolean(sub.returnRequested),
     };
   });
 
@@ -1647,9 +1669,16 @@ export async function cancelSubOrder(
      გამეორება არ ემუქრება: ტრანზაქცია უკვე გაუქმებულ ქვე-შეკვეთაზე
      შეცდომას აგდებს, ანუ მეორე დაწკაპუნება აქამდე ვერ აღწევს. */
   if (cancelled) {
-    const { customerUid, buyerName, allCancelled, refunded, debt, email, phone, linkCode } = cancelled;
+    const { customerUid, buyerName, allCancelled, refunded, debt, email, phone, linkCode, isReturn } = cancelled;
+    /* დაბრუნება ტექნიკურად გაუქმებით იხურება, მაგრამ მყიდველს და ვენდორს
+       „გაუქმდა" არ უნდა ეწეროს: ცოცხალ ტესტზე ნივთი დაბრუნდა, SMS-ში,
+       წერილსა და გვერდზე კი „გაუქმდა" ეწერა. */
     const title = orderNoticeTitle(
-      allCancelled ? "შეკვეთა გაუქმდა" : "შეკვეთის ნაწილი გაუქმდა",
+      isReturn
+        ? "დაბრუნება დადასტურდა"
+        : allCancelled
+          ? "შეკვეთა გაუქმდა"
+          : "შეკვეთის ნაწილი გაუქმდა",
       orderId
     );
     const link = buyerLink(await ensureOrderLink(orderId, linkCode));
@@ -1663,7 +1692,9 @@ export async function cancelSubOrder(
             title,
             body: `${shop || "მაღაზია"}: ${gel(refunded)} ბრუნდება იმ ბარათზე, საიდანაც გადაიხადეთ. ბარათზე თანხა ბანკის მიხედვით რამდენიმე სამუშაო დღეში გამოჩნდება.`,
             ...link,
-            sms: { event: "order_cancelled" as const, orderId, shop },
+            sms: isReturn
+              ? { event: "return_refunded" as const, orderId, shop }
+              : { event: "order_cancelled" as const, orderId, shop },
           }
         : {
             uid: customerUid,
@@ -1676,17 +1707,23 @@ export async function cancelSubOrder(
       {
         uid: vendorId,
         type: "order.cancelled" as const,
-        title: orderNoticeTitle("შეკვეთა გაუქმდა", orderId),
+        title: orderNoticeTitle(isReturn ? "დაბრუნება დასრულდა" : "შეკვეთა გაუქმდა", orderId),
         /* ვალი სიტყვებით: ბალანსი ამ დროს არ იცვლება (თანხა უკვე
            გადარიცხული იყო), ანუ „ბალანსი შესწორდა" ტყუილი იქნებოდა, და
-           ვენდორი შემდეგ გადარიცხვაზე ნაკლებ თანხას მიზეზის გარეშე ნახავდა. */
+           ვენდორი შემდეგ გადარიცხვაზე ნაკლებ თანხას მიზეზის გარეშე ნახავდა.
+           დაბრუნებაზე მარაგი არ იცვლება (იხ. ტრანზაქცია), ამიტომ ვენდორს
+           ეწერება, რომ გასაყიდ ნივთს მარაგში თავად აბრუნებს. */
         body: `${buyerName || "მყიდველი"}: ${reason ? `მიზეზი: ${reason}. ` : ""}${
+          isReturn
+            ? "მყიდველს თანხა დაუბრუნდა. თუ ნივთი ისევ გასაყიდია, მარაგი თავად გაზარდეთ. "
+            : "მარაგი დაბრუნდა. "
+        }${
           debt > 0
-            ? `მარაგი დაბრუნდა. ამ შეკვეთის ${gel(debt)} უკვე გადარიცხული გქონდათ, ამიტომ ის დავალიანებად ჩაიწერა და მომდევნო გადარიცხვას გამოაკლდება.`
+            ? `ამ შეკვეთის ${gel(debt)} უკვე გადარიცხული გქონდათ, ამიტომ ის დავალიანებად ჩაიწერა და მომდევნო გადარიცხვას გამოაკლდება.`
             : refunded > 0
-              ? "მარაგი დაბრუნდა, ბალანსი შესწორდა."
-              : "მარაგი დაბრუნდა."
-        }`,
+              ? "ბალანსი შესწორდა."
+              : ""
+        }`.trim(),
         href: "/vendor/orders",
       },
     ]);
@@ -1723,6 +1760,7 @@ export async function rejectSubOrderRequest(
     customerUid: string;
     buyerName: string;
     email: string;
+    phone: string;
     linkCode: string | null;
   } | null = null;
 
@@ -1773,24 +1811,29 @@ export async function rejectSubOrderRequest(
       customerUid: order.customerUid,
       buyerName: order.customerName?.trim() ?? "",
       email: order.customerEmail ?? "",
+      phone: order.customerPhone ?? "",
       linkCode: order.linkCode ?? null,
     };
   });
 
   if (!outcome) return;
-  const { kind, by, customerUid, buyerName, email, linkCode } = outcome as {
+  const { kind, by, customerUid, buyerName, email, phone, linkCode } = outcome as {
     kind: "cancel" | "return";
     by: "vendor" | "buyer";
     customerUid: string;
     buyerName: string;
     email: string;
+    phone: string;
     linkCode: string | null;
   };
 
-  /* SMS არ მიდის: ეს ფასიანი არხის ხუთ მოვლენაში არ შედის. მყიდველი
-     პასუხს მეილით, ზარით და შეკვეთის გვერდზე ხედავს, ადმინს კი რიგში
-     მყიდველის ნომერი უწერია, თუ მეილი არ აქვს. */
+  /* მყიდველს SMS-იც მიდის, ბმულით, სადაც მიზეზი წერია. ფოსტა შეკვეთისას
+     არასავალდებულოა, და მის გარეშე მყიდველი უარს ვერ გაიგებდა: თანხას
+     დაელოდებოდა, რომელიც არ მოვა (ცოცხალი ტესტი, 20.10.2026). უარი
+     იშვიათია, ანუ ხარჯი უმნიშვნელოა. ვენდორს SMS არ სჭირდება: მისი
+     შემდეგი ნაბიჯი პანელშია. */
   const shop = await shopNameForNotice(vendorId);
+  const linkCodeForBuyer = by === "buyer" ? await ensureOrderLink(orderId, linkCode) : null;
   const subject = kind === "return" ? "დაბრუნების მოთხოვნა" : "გაუქმების მოთხოვნა";
   await notify([
     ...(by === "buyer"
@@ -1798,10 +1841,12 @@ export async function rejectSubOrderRequest(
           {
             uid: customerUid,
             email,
+            phone,
             type: "order.requestRejected" as const,
             title: orderNoticeTitle(`${subject} არ დაკმაყოფილდა`, orderId),
             body: `${shop || "მაღაზია"}: მიზეზი: ${reason}. კითხვა თუ გაქვთ, დაგვირეკეთ: ${COMPANY.phone}.`,
-            ...buyerLink(await ensureOrderLink(orderId, linkCode)),
+            ...buyerLink(linkCodeForBuyer),
+            sms: { event: "request_rejected" as const, orderId, shop, link: linkCodeForBuyer },
           },
         ]
       : []),

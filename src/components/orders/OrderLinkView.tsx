@@ -13,7 +13,7 @@ import { Badge, Card, Container, Notice } from "@/components/ui/Surface";
 import { COMPANY } from "@/content/legal/company";
 import { formatDateTime, gel } from "@/lib/format";
 import {
-  BUYER_PART_META,
+  partStatusMeta,
   BUYER_PAYMENT_META,
   canBuyerRequestCancel,
 } from "@/lib/order-status";
@@ -37,6 +37,7 @@ export interface LinkedOrder {
     vendorName: string;
     vendorPhone: string | null;
     status: FulfillmentStatus;
+    returnReceivedAt?: number | null;
     items: { productId: string; name: string; quantity: number; price: number }[];
     deliveryFee: number;
     /** ჩაბარებიდან 14 დღე ჯერ არ გასულა. სერვერზე ითვლება. */
@@ -66,7 +67,6 @@ export default function OrderLinkView({
   const [action, setAction] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState("");
 
   const payment = BUYER_PAYMENT_META[order.paymentStatus];
   const paid = order.paymentStatus === "paid";
@@ -97,11 +97,6 @@ export default function OrderLinkView({
               : { ...part, returnRequested: true, rejected: null }
         ),
       }));
-      setDone(
-        next.kind === "cancel"
-          ? "გაუქმების მოთხოვნა გაგზავნილია. მაღაზია ამანათს აღარ გააგზავნის."
-          : "დაბრუნების მოთხოვნა გაგზავნილია. დაგიკავშირდებით და შევთანხმდებით, როგორ დაბრუნდება ნივთი."
-      );
       setAction(null);
     } catch (caught) {
       setError(actionError(caught));
@@ -131,12 +126,6 @@ export default function OrderLinkView({
         შეკვეთას ნებისმიერი ტელეფონიდან ნახავთ, შესვლის გარეშე.
       </p>
 
-      {done && (
-        <div className="mt-6">
-          <Notice tone="success">{done}</Notice>
-        </div>
-      )}
-
       <Card className="mt-8 flex flex-col">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-4">
           <p className="tnum text-sm font-medium text-gray-900">
@@ -147,7 +136,7 @@ export default function OrderLinkView({
 
         <ul className="flex flex-col divide-y divide-gray-100">
           {order.parts.map((part) => {
-            const meta = BUYER_PART_META[part.status];
+            const meta = partStatusMeta(part, true);
             const canCancel =
               paid &&
               !part.cancelRequested &&
@@ -217,13 +206,13 @@ export default function OrderLinkView({
                   <ShopCancelNote />
                 )}
                 {part.cancelRequestedByBuyer && part.status !== "cancelled" && (
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm text-gray-500" role="status">
                     გაუქმების მოთხოვნა გაგზავნილია. დადასტურების შემდეგ თანხა იმ
                     ბარათზე დაგიბრუნდებათ, საიდანაც გადაიხადეთ.
                   </p>
                 )}
                 {part.returnRequested && part.status !== "cancelled" && (
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm text-gray-500" role="status">
                     დაბრუნების მოთხოვნა გაგზავნილია. დაგიკავშირდებით და
                     შევთანხმდებით, როგორ დაბრუნდება ნივთი.
                   </p>

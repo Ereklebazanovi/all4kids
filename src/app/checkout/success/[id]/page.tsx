@@ -11,13 +11,14 @@ import { useCart } from "@/lib/cartStore";
 import { authErrorMessage, saveGuestAccount } from "@/services/auth";
 import { getOrderParts, type CustomerOrderPart } from "@/services/orders";
 import KidArt from "@/components/KidArt";
+import ReturnNote from "@/components/ReturnNote";
 import PushAsk from "@/components/pwa/PushAsk";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import LoadError from "@/components/ui/LoadError";
 import { Field, Input } from "@/components/ui/Field";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Card, Container, Notice, Skeleton } from "@/components/ui/Surface";
-import { gel } from "@/lib/format";
+import { gel, orderNumber } from "@/lib/format";
 import { EMAIL_ERROR, isValidEmail } from "@/lib/email";
 import { orderLinkPath } from "@/lib/order-link";
 import type { Order } from "@/types";
@@ -188,7 +189,7 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
           <Card className="w-full p-4 text-left">
             <div className="flex flex-wrap justify-between gap-2 text-sm text-gray-600">
               <span>შეკვეთის ნომერი</span>
-              <span className="font-mono text-xs">{order.id.slice(0, 12)}</span>
+              <span className="font-mono text-xs">{orderNumber(order.id)}</span>
             </div>
             <div className="tnum mt-2 flex justify-between border-t border-gray-200 pt-2 font-semibold text-gray-900">
               <span>თანხა</span>
@@ -295,10 +296,9 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
                 თითოეული მაღაზია თავის ამანათს ცალკე აგზავნის, ამიტომ
                 ამანათები შეიძლება სხვადასხვა დროს მოვიდეს.
               </li>
-              <li>
-                {`ჩაბარებიდან 14 დღის განმავლობაში ნივთის დაბრუნება უპირობოდ შეგიძლიათ. ღილაკი „ჩემს შეკვეთებში" გამოჩნდება.`}
-              </li>
+              <li>დაბრუნების მოთხოვნა შეკვეთის პირადი გვერდიდან შეგიძლიათ. გახსენით ზემოთ მოცემული ან SMS-ში მიღებული ბმული.</li>
             </ol>
+            <div className="mt-3"><ReturnNote /></div>
           </div>
         )}
 
@@ -315,9 +315,9 @@ function OrderResult({ params }: { params: Promise<{ id: string }> }) {
         )}
 
         <div className="mt-2 flex flex-wrap justify-center gap-2.5">
-          <ButtonLink href="/orders" size="lg" variant="outline">
+          {!isGuest && <ButtonLink href="/orders" size="lg" variant="outline">
             ჩემი შეკვეთები
-          </ButtonLink>
+          </ButtonLink>}
           <ButtonLink href="/products" size="lg">
             ყიდვის გაგრძელება
           </ButtonLink>

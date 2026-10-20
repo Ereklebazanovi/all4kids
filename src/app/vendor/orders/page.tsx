@@ -21,11 +21,12 @@ import {
   Notice,
   Skeleton,
 } from "@/components/ui/Surface";
-import { formatDateTime, gel } from "@/lib/format";
+import { formatDateTime, formatDateOn, gel, orderNumber } from "@/lib/format";
 import { actionError, withTimeout } from "@/lib/action";
 import { cn } from "@/lib/cn";
 import {
   FULFILLMENT_LABEL,
+  partStatusMeta,
   FULFILLMENT_ORDER,
   nextFulfillmentStatus,
   type ProgressStatus,
@@ -143,6 +144,7 @@ const TABS: { id: TabId; label: string; match: FulfillmentStatus[] | null }[] = 
 ];
 
 export default function VendorOrdersPage() {
+  const [loadedAt, setLoadedAt] = useState(Date.now);
   const { firebaseUser } = useAuth();
   const [orders, setOrders] = useState<VendorOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -179,7 +181,7 @@ export default function VendorOrdersPage() {
   useEffect(() => {
     if (!firebaseUser) return;
     getVendorOrders(firebaseUser.uid)
-      .then((found) => { setOrders(found); setLoadError(""); })
+      .then((found) => { setOrders(found); setLoadedAt(Date.now()); setLoadError(""); })
       .catch((error) => setLoadError(actionError(error)))
       .finally(() => setLoading(false));
   }, [firebaseUser, attempt]);
@@ -351,14 +353,14 @@ export default function VendorOrdersPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-4">
                   <div>
                     <p className="font-mono text-xs text-gray-400">
-                      {order.orderId.slice(0, 8)}
+                      {orderNumber(order.orderId)}
                     </p>
                     <p className="tnum text-sm text-gray-600">
                       {formatDateTime(order.createdAt)}
                     </p>
                   </div>
                   <Badge tone={statusTone[order.status]}>
-                    {FULFILLMENT_LABEL[order.status]}
+                    {partStatusMeta(order).label}
                   </Badge>
                 </div>
 
@@ -465,7 +467,7 @@ export default function VendorOrdersPage() {
                     {/* იგივე სიტყვა, რაც ფინანსების ცხრილში: ერთი და იმავე
                         რიცხვს ორ ეკრანზე ორი სახელი არ უნდა ჰქონდეს. */}
                     <span className={cancelled ? "text-gray-500" : "text-mint-700"}>
-                      {cancelled ? "გაუქმდა, თანხა არ ირიცხება" : "დაგრჩებათ"}
+                      {cancelled ? order.returnReceivedAt ? "დაბრუნდა, თანხა არ ირიცხება" : "გაუქმდა, თანხა არ ირიცხება" : "დაგრჩებათ"}
                     </span>
                     <span className={cancelled ? "text-gray-400 line-through" : "text-mint-700"}>
                       {gel(order.vendorEarnings)}
@@ -593,7 +595,15 @@ export default function VendorOrdersPage() {
 
                       {order.status !== "cancelled" && (
                         <p className="text-sm leading-relaxed text-gray-600">
-                          {nextStepHint[order.status as ProgressStatus]}
+                          {order.status === "delivered"
+                            ? order.paidOutAt
+                              ? "თანხა გადარიცხულია."
+                              : order.payoutEligibleAt && order.payoutEligibleAt <= loadedAt
+                                ? "ვადა დამდგარია, გადაირიცხება უახლოეს ანგარიშსწორებაზე."
+                                : order.payoutEligibleAt
+                                  ? `გადარიცხვისთვის ხელმისაწვდომი გახდება ${formatDateOn(order.payoutEligibleAt)}, თუ მყიდველი ნივთს არ დააბრუნებს.`
+                                  : nextStepHint.delivered
+                            : nextStepHint[order.status as ProgressStatus]}
                         </p>
                       )}
 
@@ -627,7 +637,7 @@ export default function VendorOrdersPage() {
                           onClick={() => setCancelling(order)}
                           className="text-xs text-gray-500 underline-offset-2 hover:text-sale-700 hover:underline disabled:opacity-55"
                         >
-                          გაუქმება და თანხის დაბრუნება
+                          გაუქმების მოთხოვნა
                         </button>
                       ) : (
                         order.status !== "cancelled" && (
@@ -662,7 +672,7 @@ export default function VendorOrdersPage() {
         title="შეკვეთის გაუქმების მოთხოვნა"
         description={
           cancelling
-            ? `#${cancelling.orderId.slice(0, 8)}. მყიდველს მაშინვე ეცნობება, რომ ამ ნაწილს ვერ მიიღებს, და ადმინისტრატორი მას თანხას დაუბრუნებს. მარაგი დაგიბრუნდებათ, ბალანსს ${gel(cancelling.vendorEarnings)} დააკლდება. ხშირი გაუქმება მაღაზიის შეჩერების საფუძველია (წესები, 15.1).`
+            ? `#${orderNumber(cancelling.orderId)}. მყიდველს მაშინვე ეცნობება, რომ ამ ნაწილს ვერ მიიღებს, და ადმინისტრატორი მას თანხას დაუბრუნებს. მარაგი დაგიბრუნდებათ, ბალანსს ${gel(cancelling.vendorEarnings)} დააკლდება. ხშირი გაუქმება მაღაზიის შეჩერების საფუძველია (წესები, 15.1).`
             : undefined
         }
         prompt={{

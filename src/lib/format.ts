@@ -3,6 +3,18 @@ export function gel(amount: number): string {
   return `${amount.toFixed(2)} ₾`;
 }
 
+/** შეკვეთის საჩვენებელი ნომერი ყველა ეკრანზე ერთნაირია. */
+export function orderNumber(id: string): string {
+  return id.slice(0, 8);
+}
+
+const MONTHS_ON = ["იანვარს", "თებერვალს", "მარტს", "აპრილს", "მაისს", "ივნისს", "ივლისს", "აგვისტოს", "სექტემბერს", "ოქტომბერს", "ნოემბერს", "დეკემბერს"];
+
+export function formatDateOn(ms: number): string {
+  const { day, month } = shownParts(ms);
+  return `${Number(day)} ${MONTHS_ON[Number(month) - 1]}`;
+}
+
 /* ==========================================================================
    თარიღი და დრო ეკრანზე: „08.10.2026" და „08.10.2026, 18:28".
 

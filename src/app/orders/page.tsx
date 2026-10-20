@@ -33,9 +33,9 @@ import {
   Notice,
   Skeleton,
 } from "@/components/ui/Surface";
-import { formatDate, formatDateTime, gel } from "@/lib/format";
+import { formatDate, formatDateTime, gel, orderNumber } from "@/lib/format";
 import {
-  BUYER_PART_META,
+  partStatusMeta,
   BUYER_PAYMENT_META,
   canBuyerRequestCancel,
   isReturnWindowOpen,
@@ -45,9 +45,8 @@ import type { BookingRequest, BookingStatus } from "@/types";
 /** ერთი ნაწილის გასაღები: შეკვეთა და ვენდორი ერთად */
 const partKey = (orderId: string, vendorId: string) => `${orderId}/${vendorId}`;
 
-/* სტატუსები მყიდველის ენაზე და არა სისტემისაზე, იხ. `BUYER_PART_META`.
+/* სტატუსები მყიდველის ენაზე და არა სისტემისაზე, იხ. `partStatusMeta`.
    შეკვეთის პირადი ბმულის გვერდიც იმავეს კითხულობს. */
-const partMeta = BUYER_PART_META;
 const paymentMeta = BUYER_PAYMENT_META;
 
 /* ჯავშნის სტატუსი მყიდველის ენაზე. ვენდორი ხედავს „დაკავშირებულს", რადგან
@@ -361,7 +360,7 @@ function CustomerOrders() {
                     {formatDateTime(order.createdAt)}
                   </p>
                   <p className="font-mono text-xs text-gray-400">
-                    {order.id.slice(0, 12)}
+                    {orderNumber(order.id)}
                   </p>
                 </div>
                 <Badge tone={payment.tone}>{payment.label}</Badge>
@@ -369,7 +368,7 @@ function CustomerOrders() {
 
               <ul className="flex flex-col divide-y divide-gray-100">
                 {order.parts.map((part) => {
-                  const meta = partMeta[part.sub.status];
+                  const meta = partStatusMeta(part.sub, true);
                   return (
                     <li
                       key={part.sub.vendorId}

@@ -4,6 +4,7 @@ import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { resolveOrderLink } from "@/lib/server/order-links";
 import { isReturnWindowOpen } from "@/lib/order-status";
+import { orderNumber } from "@/lib/format";
 import OrderLinkView, { type LinkedOrder } from "@/components/orders/OrderLinkView";
 import type { Order, SubOrder, Vendor } from "@/types";
 
@@ -68,7 +69,7 @@ async function loadLinkedOrder(code: string): Promise<LinkedOrder | null> {
 
   const now = Date.now();
   return {
-    tag: orderId.slice(0, 8),
+    tag: orderNumber(orderId),
     createdAt: order.createdAt,
     paymentStatus: order.paymentStatus,
     totalAmount: order.totalAmount,
@@ -77,6 +78,7 @@ async function loadLinkedOrder(code: string): Promise<LinkedOrder | null> {
       vendorName: vendors.get(sub.vendorId)?.businessName ?? "მაღაზია",
       vendorPhone: vendors.get(sub.vendorId)?.contacts?.phone ?? null,
       status: sub.status,
+      returnReceivedAt: sub.returnReceivedAt ?? null,
       items: sub.items.map((item) => ({
         productId: item.productId,
         name: item.name,

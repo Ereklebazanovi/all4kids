@@ -94,6 +94,15 @@ export const BUYER_PART_META: Record<FulfillmentStatus, { label: string; tone: T
   cancelled: { label: "გაუქმებული", tone: "neutral" },
 };
 
+/** დაბრუნება ტექნიკურად `cancelled` რჩება, ეკრანზე კი თავის სახელი აქვს. */
+export function partStatusMeta(part: { status: FulfillmentStatus; returnReceivedAt?: number | null }, buyer = false): { label: string; tone: Tone } {
+  if (part.status === "cancelled" && part.returnReceivedAt) {
+    return { label: "დაბრუნებული", tone: "neutral" };
+  }
+  const meta = BUYER_PART_META[part.status];
+  return buyer ? meta : { ...meta, label: FULFILLMENT_LABEL[part.status] };
+}
+
 /** გადახდის სტატუსი მყიდველის ენაზე, იგივე ორი გვერდისთვის */
 export const BUYER_PAYMENT_META: Record<PaymentStatus, { label: string; tone: Tone }> = {
   pending: { label: "გადახდის მოლოდინში", tone: "pending" },

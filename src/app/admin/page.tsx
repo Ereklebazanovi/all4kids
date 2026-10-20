@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { getAllVendors, getOrderStats, getPendingProducts } from "@/services/admin";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import LoadError from "@/components/ui/LoadError";
-import { Skeleton } from "@/components/ui/Surface";
+import { Badge, Card, Skeleton } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
+import { useAdminOrderRequests } from "@/context/AdminOrderRequestsContext";
+import { ButtonLink } from "@/components/ui/Button";
 
 interface Overview {
   pendingVendors: number;
@@ -16,6 +18,7 @@ interface Overview {
 }
 
 export default function AdminHomePage() {
+  const requests = useAdminOrderRequests();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -46,6 +49,19 @@ export default function AdminHomePage() {
         title="მიმოხილვა"
         description="პლატფორმის მიმდინარე მდგომარეობა ერთ ეკრანზე."
       />
+
+      {requests.failed && <LoadError message="მოთხოვნები ვერ ჩაიტვირთა. სცადეთ ხელახლა." onRetry={() => void requests.refresh()} />}
+      {requests.rows.length > 0 && (
+        <Card className="mb-6 flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900">პასუხს ელოდება</h2>
+            <p className="mt-1 text-sm text-gray-700">
+              <Badge tone="pending" className="tnum">{requests.rows.length}{requests.limited ? "+" : ""}</Badge>{" "}გაუქმებისა და დაბრუნების მოთხოვნა
+            </p>
+          </div>
+          <ButtonLink href="/admin/orders#requests" variant="secondary" size="sm">მოთხოვნების ნახვა</ButtonLink>
+        </Card>
+      )}
 
       {failed && <LoadError onRetry={() => setAttempt((value) => value + 1)} />}
       {!overview && failed ? null : !overview ? (

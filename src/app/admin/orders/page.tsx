@@ -14,7 +14,6 @@ import {
   where,
 } from "firebase/firestore";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
-import type { User as FirebaseUser } from "firebase/auth";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { useAuth } from "@/context/AuthContext";
@@ -32,8 +31,10 @@ import {
   Skeleton,
 } from "@/components/ui/Surface";
 import { Checkbox, Input } from "@/components/ui/Field";
-import { formatDate, formatDateTime, gel } from "@/lib/format";
-import { FULFILLMENT_LABEL } from "@/lib/order-status";
+import { formatDate, formatDateTime, gel, orderNumber } from "@/lib/format";
+import { partStatusMeta } from "@/lib/order-status";
+import { hasUnconditionalReturn, RETURN_MIN_PRICE } from "@/lib/returns";
+import { useAdminOrderRequests } from "@/context/AdminOrderRequestsContext";
 import { actionError, withTimeout } from "@/lib/action";
 import { cn } from "@/lib/cn";
 import type { CancellationRow } from "@/app/api/admin/orders/cancellations/route";
@@ -385,7 +386,7 @@ export default function AdminOrdersPage() {
                             ) : (
                               <ChevronRight size={14} />
                             )}
-                            {order.id.slice(0, 8)}
+                            {orderNumber(order.id)}
                           </p>
                           <p className="text-xs text-gray-400">
                             {formatDate(order.createdAt)}
@@ -509,7 +510,7 @@ function OrderDetailPanel({
                   <Badge tone="info">დაბრუნება მოითხოვა</Badge>
                 )}
                 <Badge tone={fulfillmentTone[sub.status]}>
-                  {FULFILLMENT_LABEL[sub.status]}
+                  {partStatusMeta(sub).label}
                 </Badge>
               </div>
             </div>
@@ -589,26 +590,12 @@ function vendorShare(row: CancellationRow): string {
     : `ვენდორის ბალანსს დააკლდება ${gel(row.vendorEarnings)}`;
 }
 
-/** რიგის წამოღება. კომპონენტის გარეთ, რომ ეფექტში მხოლოდ ჯაჭვი დარჩეს. */
-async function fetchCancellations(
-  user: FirebaseUser
-): Promise<CancellationRow[]> {
-  const token = await user.getIdToken();
-  const response = await fetch("/api/admin/orders/cancellations", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) return [];
-  const data = await response.json().catch(() => ({}));
-  return data.rows ?? [];
-}
-
 /**
  * გაუქმებისა და დაბრუნების რიგი.
  *
- * ორი წყარო, ერთი ეკრანი: გაუქმებას ვენდორი ითხოვს, დაბრუნებას მყიდველი,
- * ბაზაში კი შედეგი ერთია (მარაგი უკან, ბალანსი უკან, სტატუსი გაუქმებული).
- * ღილაკი მხოლოდ ბაზას ასწორებს, თანხის რეალურ დაბრუნებას კი ადამიანი
- * აკეთებს ბანკში, და სწორედ ის ადამიანი უნდა აჭერდეს ღილაკს.
+ * გაუქმებას მყიდველი ან ვენდორი ითხოვს, დაბრუნებას მყიდველი. გადახდილ
+ * შეკვეთაზე ადმინის დადასტურება ჯერ ბანკში აბრუნებს თანხას და შემდეგ
+ * ჩვენს ჩანაწერს ასწორებს. მენიუ და რიგი ერთ წაკითხვას იყენებს.
  *
  * განსხვავება ადმინის ნაბიჯშია და ეკრანზეც ასე წერია: გაუქმებაზე ნივთი ჯერ
  * არ წასულა, დაბრუნებაზე კი ის მყიდველთანაა და ჯერ უკან უნდა მოვიდეს.
@@ -618,7 +605,7 @@ async function fetchCancellations(
  */
 function CancellationQueue({ onChanged }: { onChanged: () => void }) {
   const { firebaseUser } = useAuth();
-  const [rows, setRows] = useState<CancellationRow[]>([]);
+  const { rows, loading: queueLoading, failed: queueFailed, refresh: refreshRequests } = useAdminOrderRequests();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
@@ -629,7 +616,8 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
   /* რომელი ჩანაწერი ელოდება დადასტურებას. ეს ნაბიჯი ფულს ამოძრავებს
      (მარაგი ბრუნდება, ბალანსი იკლებს, მყიდველს თანხა უბრუნდება), ანუ
      შემთხვევითი დაჭერა ძვირი ჯდება. */
-  const [pending, setPending] = useState<CancellationRow | null>(null);
+  const [selected, setPending] = useState<CancellationRow | null>(null);
+  const pending = selected ? rows.find((row) => row.orderId === selected.orderId && row.vendorId === selected.vendorId) ?? selected : null;
   /* ორი კითხვა ფანჯარაში. ორივე ყოველ გახსნაზე თავიდან იწყება: წინა
      ჩანაწერზე მონიშნული „ნივთი დაბრუნდა" სხვა ჩანაწერზე ტყუილი იქნებოდა. */
   const [itemReturned, setItemReturned] = useState(false);
@@ -641,16 +629,6 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
   const [done, setDone] = useState("");
   /* რომელ ჩანაწერზეა უარის ფანჯარა გახსნილი */
   const [rejecting, setRejecting] = useState<CancellationRow | null>(null);
-
-  /* ჩატვირთვის მდგომარეობა აქ განზრახ არ არის: ცარიელი რიგი ისედაც არაფერს
-     ხატავს, ანუ სქელეტონს არაფრისგან უნდა დაეცვა თვალი. */
-  useEffect(() => {
-    if (!firebaseUser) return;
-    // რიგი ვერ ჩაიტვირთა: სექცია არ ჩნდება, პანელი კი მუშაობს
-    fetchCancellations(firebaseUser)
-      .then(setRows)
-      .catch(() => {});
-  }, [firebaseUser]);
 
   function open(row: CancellationRow) {
     setItemReturned(false);
@@ -689,33 +667,23 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
         /* ბანკს დაბრუნება შეიძლება უკვე გაეგზავნა: ჩანაწერმა ეს უნდა
            იცოდეს, რომ ფანჯარამ „ხელით"-ის წინ გააფრთხილოს. */
         if (response.status === 502 && row.paymentStatus === "paid" && row.bankPaid && !manualRefund) {
-          setRows((previous) =>
-            previous.map((item) =>
-              item.orderId === row.orderId && item.vendorId === row.vendorId
-                ? { ...item, refundStarted: true }
-                : item
-            )
-          );
+          await refreshRequests();
         }
         return;
       }
       const refund = (data as { refund?: { method?: string } | null }).refund;
-      const tag = `#${row.orderId.slice(0, 8)}, ${row.vendorName}`;
+      const tag = `#${orderNumber(row.orderId)}, ${row.vendorName}`;
+      const outcome = row.kind === "return" ? "დაბრუნება დადასტურდა" : "გაუქმდა";
       setDone(
         refund?.method === "bank"
-          ? `${tag}: გაუქმდა. ბანკმა მყიდველს ${gel(row.refundAmount)} დაუბრუნა. ბარათზე თანხა ბანკის მიხედვით რამდენიმე სამუშაო დღეში გამოჩნდება.`
+          ? `${tag}: ${outcome}. ბანკმა მყიდველს ${gel(row.refundAmount)} დაუბრუნა. ბარათზე თანხა ბანკის მიხედვით რამდენიმე სამუშაო დღეში გამოჩნდება.`
           : refund?.method === "manual"
-            ? `${tag}: გაუქმდა. ჩაიწერა, რომ ${gel(row.refundAmount)} manager.bog.ge-ზე ხელით დააბრუნეთ.`
+            ? `${tag}: ${outcome}. ჩაიწერა, რომ ${gel(row.refundAmount)} manager.bog.ge-ზე ხელით დააბრუნეთ.`
             : refund?.method === "test"
-              ? `${tag}: გაუქმდა. სატესტო გადახდა იყო, ბანკში ფული არ მოძრაობს.`
-              : `${tag}: გაუქმდა, მარაგი დაბრუნდა.`
+              ? `${tag}: ${outcome}. სატესტო გადახდა იყო, ბანკში ფული არ მოძრაობს.`
+              : `${tag}: ${outcome}.`,
       );
-      setRows((previous) =>
-        previous.filter(
-          (item) =>
-            item.orderId !== row.orderId || item.vendorId !== row.vendorId
-        )
-      );
+      await refreshRequests();
       setPending(null);
       void onChanged();
     } catch (caught) {
@@ -755,19 +723,15 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
         return;
       }
       setDone(
-        `#${row.orderId.slice(0, 8)}, ${row.vendorName}: მოთხოვნაზე უარი ითქვა, ფული არ მოძრაობს. ${
+        `#${orderNumber(row.orderId)}, ${row.vendorName}: მოთხოვნაზე უარი ითქვა, ფული არ მოძრაობს. ${
           row.kind === "return" || row.requestedBy === "buyer"
             ? "მყიდველს მეილით და შეკვეთის გვერდზე ეცნობა."
             : "ვენდორს ეცნობა, რომ შეკვეთა უნდა შეასრულოს."
         }`
       );
-      setRows((previous) =>
-        previous.filter(
-          (item) =>
-            item.orderId !== row.orderId || item.vendorId !== row.vendorId
-        )
-      );
+      await refreshRequests();
       setRejecting(null);
+      void onChanged();
     } catch (caught) {
       setError(actionError(caught));
     } finally {
@@ -775,7 +739,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
     }
   }
 
-  if (rows.length === 0 && !done) return null;
+  if (rows.length === 0 && !done && !queueLoading && !queueFailed) return null;
 
   /* ფანჯრის ტექსტი იმაზეა დამოკიდებული, საიდან ბრუნდება ფული. ყოველი
      ვარიანტი ზუსტად ამბობს, რა მოხდება დაჭერისას, რადგან ბანკში დაწყებული
@@ -788,10 +752,10 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
      ბანკმა უკვე უარი თქვა. ჩვეულებრივ შემთხვევაში ის მხოლოდ აბნევდა: ცოცხალ
      ტესტზე ადმინმა ვერ გაიგო, რომელს უნდა დაეჭირა. */
   const offerManual =
-    pendingPaid && pending !== null && (!pending.bankPaid || pending.refundStarted);
+    pendingPaid && pending !== null && (!pending.bankPaid || pending.refundStarted || Boolean(error));
   const description = pending
     ? [
-        `#${pending.orderId.slice(0, 8)}, ${pending.vendorName}.`,
+        `#${orderNumber(pending.orderId)}, ${pending.vendorName}.`,
         !pendingPaid
           ? "შეკვეთა გადახდილი არ არის, ანუ თანხა არსად მოძრაობს. მარაგი დაბრუნდება."
           : auto
@@ -804,8 +768,11 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
     : undefined;
 
   return (
-    <section className="mb-8 flex flex-col gap-4">
+    <section id="requests" className="mb-8 flex scroll-mt-24 flex-col gap-4" aria-busy={queueLoading}>
       <SectionHeading title="გაუქმება და დაბრუნება" />
+
+      {queueLoading && <p className="text-sm text-gray-600" role="status">მოთხოვნები იტვირთება</p>}
+      {queueFailed && <LoadError message="მოთხოვნები სრულად ვერ ჩაიტვირთა. სცადეთ ხელახლა." onRetry={() => void refreshRequests()} />}
 
       {done && <Notice tone="success">{done}</Notice>}
       {error && !pending && !rejecting && <Notice>{error}</Notice>}
@@ -823,7 +790,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                   <p className="font-medium text-gray-900">{row.vendorName}</p>
                   <p className="tnum text-sm text-gray-500">
                     <span className="font-mono text-xs">
-                      {row.orderId.slice(0, 8)}
+                      {orderNumber(row.orderId)}
                     </span>
                     <span className="text-gray-400"> · </span>
                     {row.customerName}
@@ -875,6 +842,12 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
               <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
                 {row.reason}
               </p>
+
+              {isReturn && row.items.some((item) => !hasUnconditionalReturn(item.price)) && (
+                <p className="text-sm leading-relaxed text-gray-600">
+                  {RETURN_MIN_PRICE} ლარამდე ნივთი უმიზეზოდ არ ბრუნდება: გადაამოწმეთ, აქვს თუ არა ნაკლი.
+                </p>
+              )}
 
               {/* ადმინს წინასწარ უნდა ეწეროს, რა მოხდება დაჭერის შემდეგ,
                   და რა რჩება მას ხელით გასაკეთებელი. */}
@@ -928,7 +901,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                   {busyKey === key
                     ? "მუშავდება"
                     : isReturn
-                      ? "დაბრუნების გატარება"
+                      ? "დაბრუნების დადასტურება"
                       : "გაუქმების დადასტურება"}
                 </Button>
                 {/* უარი ცალკე ღილაკია და არა ფანჯრის ვარიანტი: ორი
@@ -979,13 +952,13 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
         open={pending !== null}
         title={
           pending?.kind === "return"
-            ? "დაბრუნების გატარება"
+            ? "დაბრუნების დადასტურება"
             : "გაუქმების დადასტურება"
         }
         description={description}
         confirmLabel={
           pending?.kind === "return"
-            ? "ნივთი მივიღეთ, დავაბრუნოთ თანხა"
+            ? "თანხის დაბრუნება მყიდველისთვის"
             : auto
               ? "დადასტურება და თანხის დაბრუნება"
               : "დადასტურება"
@@ -1051,7 +1024,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
         description={
           rejecting
             ? [
-                `#${rejecting.orderId.slice(0, 8)}, ${rejecting.vendorName}.`,
+                `#${orderNumber(rejecting.orderId)}, ${rejecting.vendorName}.`,
                 "ფული არ მოძრაობს და შეკვეთა ჩვეულებრივ გრძელდება.",
                 rejecting.kind === "return" || rejecting.requestedBy === "buyer"
                   ? `მიზეზს მყიდველი მეილით და შეკვეთის გვერდზე ნახავს. SMS არ იგზავნება, ამიტომ თუ მეილი არ აქვს, დაურეკეთ: ${rejecting.customerPhone}.`

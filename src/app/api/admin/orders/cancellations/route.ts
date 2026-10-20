@@ -87,10 +87,12 @@ export interface CancellationRow {
  * COLLECTION_GROUP სკოპის ინდექსი (`firestore.indexes.json`).
  */
 export async function GET(request: Request) {
+  const startedAt = performance.now();
   const uid = await getUidFromRequest(request);
   if (!uid || !(await isSuperAdmin(uid))) {
     return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
   }
+  const authorizedAt = performance.now();
 
   try {
     /* `allSettled` და არა `all`: ორი დამოუკიდებელი მოთხოვნაა და ერთის
@@ -110,6 +112,18 @@ export async function GET(request: Request) {
         .limit(MAX_ROWS)
         .get(),
     ]);
+    const queriedAt = performance.now();
+    const incomplete = cancelResult.status === "rejected" || returnResult.status === "rejected";
+    const limited = (cancelResult.status === "fulfilled" && cancelResult.value.size === MAX_ROWS) ||
+      (returnResult.status === "fulfilled" && returnResult.value.size === MAX_ROWS);
+    function result(rows: CancellationRow[]) {
+      return NextResponse.json({ rows, incomplete, limited }, {
+        headers: {
+          "Cache-Control": "private, no-store",
+          "Server-Timing": `auth;dur=${(authorizedAt - startedAt).toFixed(1)}, queue;dur=${(queriedAt - authorizedAt).toFixed(1)}, details;dur=${(performance.now() - queriedAt).toFixed(1)}`,
+        },
+      });
+    }
 
     if (cancelResult.status === "rejected") {
       console.error("cancel queue failed", cancelResult.reason);
@@ -143,7 +157,7 @@ export async function GET(request: Request) {
       pending.map((row) => [`${row.sub.orderId}/${row.sub.vendorId}`, row.kind])
     );
 
-    if (subs.length === 0) return NextResponse.json({ rows: [] });
+    if (subs.length === 0) return result([]);
 
     // შეკვეთები და ვენდორები თითო id-ზე ერთხელ
     const orderIds = [...new Set(subs.map((sub) => sub.orderId))];
@@ -206,7 +220,7 @@ export async function GET(request: Request) {
       .filter((row): row is CancellationRow => row !== null)
       .sort((a, b) => b.createdAt - a.createdAt);
 
-    return NextResponse.json({ rows });
+    return result(rows);
   } catch (error) {
     console.error("cancellations list failed", error);
     return NextResponse.json({ error: "სია ვერ ჩაიტვირთა" }, { status: 500 });

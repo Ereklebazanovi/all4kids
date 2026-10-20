@@ -27,8 +27,9 @@ interface Stats {
 function nextPayoutHint(money: VendorPayoutSummary | null): string {
   if (!money) return "ფინანსები ვერ ჩაიტვირთა, ნახეთ ფინანსების გვერდი";
   if (money.debt > 0) return `დავალიანება ${gel(money.debt)} იქვითება`;
+  if (money.matured > 0) return "ვადა დამდგარია, გადაირიცხება უახლოეს ანგარიშსწორებაზე";
   if (money.maturing > 0) return `მოლოდინში კიდევ ${gel(money.maturing)}`;
-  return "ჩაბარებიდან 14 დღეში";
+  return "ჯერ არაფრის ვადა არ დამდგარა";
 }
 
 export default function VendorHomePage() {
@@ -52,7 +53,7 @@ export default function VendorHomePage() {
         pendingProducts: products.filter((item) => item.status === "pending").length,
         // გაუქმებული შეკვეთა სიაში ჩანს, მაგრამ რიცხვში არ ითვლება
         orders: orders.filter((item) => item.status !== "cancelled").length,
-        newOrders: orders.filter((item) => item.status === "new").length,
+        newOrders: orders.filter((item) => item.status === "new" && !item.cancelRequested && !item.returnRequested).length,
         money,
       })
     ).catch(() => setFailed(true));

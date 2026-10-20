@@ -4,6 +4,7 @@ import { use, useState } from "react";
 import { CreditCard, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { orderNumber } from "@/lib/format";
 import { useCart } from "@/lib/cartStore";
 import { Button } from "@/components/ui/Button";
 import { Card, Container, Notice } from "@/components/ui/Surface";
@@ -71,7 +72,7 @@ export default function MockPaymentPage({
         <Card className="flex flex-col items-center gap-2 p-10">
           <CreditCard size={36} className="text-secondary-500" />
           <p className="label-caps mt-2 text-gray-500">შეკვეთის ნომერი</p>
-          <p className="font-mono text-sm text-gray-800">{id.slice(0, 12)}</p>
+          <p className="font-mono text-sm text-gray-800">{orderNumber(id)}</p>
         </Card>
 
         {error && <Notice>{error}</Notice>}

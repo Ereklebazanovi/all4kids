@@ -171,8 +171,8 @@ async function liveFixes({admin,vendor,buyer,product,productBody,service,service
 
   await login(admin,"/admin/orders"); await until(async()=> (await text()).includes("მოთხოვნიდან 10 დღე"));
   await liveSweep("admin-return-age",()=>evaluate("const t=document.querySelector('main').innerText;const overdue=[...document.querySelectorAll('main p')].find(p=>p.textContent.startsWith('მოთხოვნიდან 10 დღე'));const young=[...document.querySelectorAll('main p')].find(p=>p.textContent.startsWith('მოთხოვნიდან 9 დღე'));return t.includes('მოთხოვნიდან 14 დღე') && overdue?.classList.contains('text-accent-800') && overdue.textContent.includes('თანხა მოთხოვნიდან 14 დღეში უნდა დაბრუნდეს') && young?.classList.contains('text-gray-600') && !young.textContent.includes('14 დღეში');"));
-  await panels("admin-queue"); await clickInCard(`${tag} 10 დღე`,"დაბრუნების გატარება");
-  check("live: ადმინი ვენდორთან მიღებას ამოწმებს",await until(()=>evaluate("const d=document.querySelector('dialog[open]');return d?.textContent.includes('ვენდორთან გადავამოწმე: ნივთი მას დაუბრუნდა.') && [...d.querySelectorAll('button')].some(b=>b.disabled&&b.textContent.includes('დავაბრუნოთ თანხა'));"))); await clickText("დახურვა","dialog[open]");
+  await panels("admin-queue"); await clickInCard(`${tag} 10 დღე`,"დაბრუნების დადასტურება");
+  check("live: ადმინი ვენდორთან მიღებას ამოწმებს",await until(()=>evaluate("const d=document.querySelector('dialog[open]');return d?.textContent.includes('ვენდორთან გადავამოწმე: ნივთი მას დაუბრუნდა.') && [...d.querySelectorAll('button')].some(b=>b.disabled&&b.textContent.includes('თანხის დაბრუნება მყიდველისთვის'));"))); await clickText("დახურვა","dialog[open]");
   for (const path of ["categories","vendors","payouts","reviews","community","blog"]) {
     await goto(`/admin/${path}`); await until(()=>evaluate("return document.querySelectorAll('main ul.panel-list>li').length>0;"));
     await panels(`admin-${path}`);

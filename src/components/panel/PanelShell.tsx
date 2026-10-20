@@ -3,12 +3,13 @@
 import type { ComponentType, ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Container } from "@/components/ui/Surface";
+import { Badge, Container } from "@/components/ui/Surface";
 import { cn } from "@/lib/cn";
 
 export interface PanelNavItem {
   href: string;
   label: string;
+  attentionCount?: number | string;
   icon: ComponentType<{ size?: number | string; className?: string }>;
 }
 
@@ -46,7 +47,7 @@ export default function PanelShell({
           </div>
 
           <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:px-0">
-            {items.map(({ href, label, icon: Icon }) => {
+            {items.map(({ href, label, icon: Icon, attentionCount }) => {
               const active =
                 href === rootHref ? pathname === href : pathname.startsWith(href);
               return (
@@ -63,6 +64,11 @@ export default function PanelShell({
                 >
                   <Icon size={16} className="shrink-0" />
                   {label}
+                  {!!attentionCount && (
+                    <span className="tnum" aria-label={`${attentionCount} მოთხოვნა, ყურადღება საჭიროა`}>
+                      <Badge tone="pending">{attentionCount}</Badge>
+                    </span>
+                  )}
                 </Link>
               );
             })}

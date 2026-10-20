@@ -22,6 +22,7 @@ import { useAuth } from "@/context/AuthContext";
 import PanelShell, { type PanelNavItem } from "@/components/panel/PanelShell";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container, EmptyState, Skeleton } from "@/components/ui/Surface";
+import { AdminOrderRequestsProvider, useAdminOrderRequests } from "@/context/AdminOrderRequestsContext";
 
 const navItems: PanelNavItem[] = [
   { href: "/admin", label: "მიმოხილვა", icon: LayoutDashboard },
@@ -54,7 +55,7 @@ const navItems: PanelNavItem[] = [
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  const { profile, loading } = useAuth();
+  const { profile, loading, firebaseUser } = useAuth();
 
   if (loading) {
     return (
@@ -64,7 +65,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  if (profile?.role !== "superadmin") {
+  if (profile?.role !== "superadmin" || !firebaseUser) {
     return (
       <Container size="form" className="py-16">
         <EmptyState
@@ -79,10 +80,19 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   }
 
   return (
+    <AdminOrderRequestsProvider key={firebaseUser.uid} user={firebaseUser}>
+      <AdminPanel>{children}</AdminPanel>
+    </AdminOrderRequestsProvider>
+  );
+}
+
+function AdminPanel({ children }: { children: ReactNode }) {
+  const { rows, limited } = useAdminOrderRequests();
+  return (
     <PanelShell
       eyebrow="ადმინისტრირება"
       title="all4kids.ge"
-      items={navItems}
+      items={navItems.map((item) => item.href === "/admin/orders" ? { ...item, attentionCount: rows.length > 0 ? `${rows.length}${limited ? "+" : ""}` : 0 } : item)}
       accent="secondary"
     >
       {children}

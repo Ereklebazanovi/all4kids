@@ -334,7 +334,7 @@ inside the catalog once a parent is selected.
   function: in-app always, email through Resend (`src/lib/server/email.ts`)
   whenever `RESEND_API_KEY` is set, web push (`src/lib/server/push.ts`) to
   whoever turned it on, and SMS through smsoffice.ge (`src/lib/server/sms.ts`)
-  on three events. Never send a message from a route handler directly, or the
+  on seven events. Never send a message from a route handler directly, or the
   channels start telling different stories about the same event. All three
   outbound channels go out inside `after()` so a slow provider cannot delay a
   payment or a save, email reuses the user document `notify()` has already
@@ -772,11 +772,13 @@ inside the catalog once a parent is selected.
 `docs/xelshekruleba.md` is the service contract and `docs/teqnikuri-shetavazeba.md`
 is its annex, the technical and commercial proposal. Together they define what
 "finished" means, and the annex is the one that lists the features. Read them
-before promising work or calling a stage complete: two items in there (the FAQ
-chatbot and the community board) are part of the agreed MVP and are not built
-yet, a third (the TBC merchant) is blocked on the client, and a good deal of
-what exists (server-side money, the notification chain, Georgian search) was
-never in the document at all. The deadline in the contract is the end of
+before promising work or calling a stage complete: the community board and the
+FAQ chatbot from the agreed MVP are both built (the chatbot is a guided FAQ
+without AI and links out to Messenger rather than running a bot), card payments
+mentioned under TBC merchant are no longer blocked and have been live through
+Bank of Georgia since 4 Oct 2026, and a good deal of what exists (server-side
+money, the notification chain, Georgian search) was never in the document at
+all. The deadline in the contract is the end of
 September 2026 and the deliverable transfers to the client on full payment,
 which is why third-party licences matter: clause 4.3 says nothing bundled may
 limit that transfer. Every runtime dependency is MIT today, Tiptap and its
@@ -833,7 +835,7 @@ ceilings are charged before the lookup; and that each run invents its own IP,
 because a fixed one would meet the previous run's counter.
 
 `node sms-check.mjs` guards the SMS channel and needs neither a server nor a
-build: it runs the real number normaliser, measures all five message texts in
+build: it runs the real number normaliser, measures all seven message texts in
 UTF-16 units against the 70 unit ceiling, and drives the real `plan()` through
 every mode, the allowlist, the sender rule and the daily cap parser. Run it
 after touching a text or a gate, since a build type-checks a template literal
@@ -863,7 +865,7 @@ an order, that the basket sums in tetri and refuses a total that does not
 match, and that `BOG_TTL_MINUTES` stays below `ORDER_TTL_MS`, read from the
 source file rather than copied. Signatures are tested with a locally
 generated key pair, because the bank's private key is not ours; that proves
-the mechanism, and only a real payment proves the bank's key. Its first
+nthe mechanism, and only a real payment proves the bank's key. Its first
 version had a fixture that was already compact JSON, so "re-serialised fails"
 passed for the wrong reason; the fixture now asserts it actually changes when
 re-serialised. A mutation that makes `verifyCallback` always return `true` is

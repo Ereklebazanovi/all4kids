@@ -47,8 +47,8 @@ const FAQ_ACTIONS: Partial<Record<string, FaqAction>> = {
     href: "/terms#muxli-10",
   },
   "cancel-order": {
-    label: "ჩემი შეკვეთების ნახვა",
-    href: "/orders",
+    label: "გაუქმების წესების ნახვა",
+    href: "/terms#muxli-9",
   },
   "start-selling": {
     label: "განაცხადის შევსება",

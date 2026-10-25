@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import * as Sentry from "@sentry/nextjs";
 import { Container } from "@/components/ui/Surface";
 import { Button, ButtonLink } from "@/components/ui/Button";
 
@@ -24,6 +25,9 @@ export default function Error({
 }) {
   useEffect(() => {
     console.error(error);
+    /* React-ის შეცდომის საზღვარი შეცდომას „ყლაპავს", ანუ Sentry მას თავად
+       ვერ დაინახავდა. აქ ხელით ეგზავნება. */
+    Sentry.captureException(error);
   }, [error]);
 
   return (

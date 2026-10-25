@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const nextConfig: NextConfig = {
   async headers() {
@@ -25,4 +26,22 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/* Sentry: build-ის ბოლოს კოდის რუკები (source maps) Sentry-ში იტვირთება,
+   რომ შეცდომის რეპორტში ჩვენი ფაილი და ხაზი ჩანდეს და არა შეკუმშული კოდი.
+   ორგანიზაცია, პროექტი და ტოკენი Vercel-შია (Sentry-ს ინტეგრაციამ ჩაწერა).
+   ლოკალურად ტოკენი არ არის და ატვირთვა უბრალოდ გამოიტოვება. რუკები
+   ატვირთვის შემდეგ იშლება, რომ საიტზე ჩვენი წყარო-კოდი არ გამოჩნდეს.
+
+   `tunnelRoute`: ბრაუზერი შეცდომას ჩვენს დომენზე, `/monitoring`-ზე
+   აგზავნის, Next კი Sentry-ს გადასცემს. რეკლამის ბლოკერები sentry.io-ს
+   ბლოკავენ, და მის გარეშე შეცდომების ნაწილი ვერ მოვიდოდა. */
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  tunnelRoute: "/monitoring",
+  sourcemaps: { deleteSourcemapsAfterUpload: true },
+  telemetry: false,
+});

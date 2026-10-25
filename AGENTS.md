@@ -865,7 +865,7 @@ an order, that the basket sums in tetri and refuses a total that does not
 match, and that `BOG_TTL_MINUTES` stays below `ORDER_TTL_MS`, read from the
 source file rather than copied. Signatures are tested with a locally
 generated key pair, because the bank's private key is not ours; that proves
-nthe mechanism, and only a real payment proves the bank's key. Its first
+the mechanism, and only a real payment proves the bank's key. Its first
 version had a fixture that was already compact JSON, so "re-serialised fails"
 passed for the wrong reason; the fixture now asserts it actually changes when
 re-serialised. A mutation that makes `verifyCallback` always return `true` is

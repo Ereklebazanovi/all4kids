@@ -8,6 +8,15 @@ import { Badge, Card, Skeleton } from "@/components/ui/Surface";
 import { gel } from "@/lib/format";
 import { useAdminOrderRequests } from "@/context/AdminOrderRequestsContext";
 import { ButtonLink } from "@/components/ui/Button";
+import { useAuth } from "@/context/AuthContext";
+
+/** smsoffice.ge-ის ბალანსი, `/api/admin/sms-balance`-დან */
+interface SmsStatus {
+  balance: number | null;
+  mode: string;
+  low: boolean;
+  threshold: number;
+}
 
 interface Overview {
   pendingVendors: number;
@@ -19,7 +28,10 @@ interface Overview {
 
 export default function AdminHomePage() {
   const requests = useAdminOrderRequests();
+  const { firebaseUser } = useAuth();
   const [overview, setOverview] = useState<Overview | null>(null);
+  /* `undefined` იტვირთება, `null` ვერ წავიკითხეთ */
+  const [sms, setSms] = useState<SmsStatus | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -42,6 +54,20 @@ export default function AdminHomePage() {
       setFailed(false);
     }).catch(() => setFailed(true));
   }, [attempt]);
+
+  /* დარჩენილი SMS: ბალანსის ამოწურვისას მყიდველს შეკვეთის ბმული აღარ მიდის,
+     ამიტომ ადმინმა ის ამოწურვამდე უნდა დაინახოს. */
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let alive = true;
+    firebaseUser
+      .getIdToken()
+      .then((token) => fetch("/api/admin/sms-balance", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }))
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: SmsStatus | null) => { if (alive) setSms(data); })
+      .catch(() => { if (alive) setSms(null); });
+    return () => { alive = false; };
+  }, [firebaseUser]);
 
   return (
     <>
@@ -106,6 +132,27 @@ export default function AdminHomePage() {
           />
         </div>
       )}
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {sms === undefined ? (
+          <Skeleton className="h-24" />
+        ) : (
+          <StatTile
+            label="დარჩენილი SMS"
+            value={sms?.balance === null || !sms ? "?" : String(sms.balance)}
+            tone={!sms || sms.balance === null ? "neutral" : sms.low || sms.mode !== "live" ? "warning" : "info"}
+            hint={
+              !sms || sms.balance === null
+                ? "smsoffice.ge-დან ვერ წავიკითხე"
+                : sms.mode !== "live"
+                  ? "SMS გაგზავნა გამორთულია"
+                  : sms.low
+                    ? `${sms.threshold}-ზე ნაკლებია: შეავსეთ smsoffice.ge-ზე`
+                    : "smsoffice.ge-ის ბალანსი"
+            }
+          />
+        )}
+      </div>
     </>
   );
 }

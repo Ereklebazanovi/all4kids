@@ -1,5 +1,6 @@
 import "server-only";
 
+import * as Sentry from "@sentry/nextjs";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { dayKey } from "@/lib/format";
 import { explainCode, plan, readConfig } from "@/lib/sms/wire.mjs";
@@ -74,6 +75,27 @@ const TIMEOUT_MS = 8000;
 /** დღიური მრიცხველის კოლექცია. სერვერისაა, წესებში დახურულია */
 const USAGE = "smsUsage";
 
+const BALANCE_ENDPOINT = "https://smsoffice.ge/api/getBalance/";
+
+/** ამაზე ნაკლები დარჩენილი SMS ადმინს ყვითლად ეჩვენება და Sentry-ს ეგზავნება */
+export const SMS_LOW_BALANCE = 50;
+
+/* მყიდველის ნომრის შეცდომა (დაბლოკილი, არასწორი, ვერ მოიძებნა) ერთი
+   ადამიანის პრობლემაა და არა სისტემის: Sentry-ში მას ადგილი არ აქვს, თორემ
+   ყოველი შეცდომით აკრეფილი ნომერი ადმინს გაფრთხილებას გაუგზავნიდა. */
+const NUMBER_CODES = new Set([75, 76, 77]);
+
+/**
+ * SMS-ის სისტემური პრობლემა Sentry-ში, ადმინის ელფოსტაზე გაფრთხილებით.
+ *
+ * ადრე ბალანსის ამოწურვა (კოდი 20) მხოლოდ სერვერის ლოგში იწერებოდა: მყიდველს
+ * შეკვეთის ბმული აღარ მიდიოდა და ამას ვერავინ ამჩნევდა. ტექსტში არც ნომერი
+ * წერია და არც SMS-ის შიგთავსი, მხოლოდ რა მოხდა.
+ */
+function reportSmsProblem(message: string, level: "error" | "warning", code: number | string) {
+  Sentry.captureMessage(message, { level, tags: { area: "sms", sms_code: String(code) } });
+}
+
 let warned = false;
 
 /**
@@ -143,6 +165,11 @@ export async function sendSms({ to, text }: SmsMessage): Promise<SmsResult> {
     console.error(
       `SMS დღიური ჭერი (${cfg.cap}) ამოიწურა, ${decision.phone} გამოტოვდა`
     );
+    reportSmsProblem(
+      `SMS-ის დღიური ჭერი (${cfg.cap}) ამოიწურა: დღეს დარჩენილი SMS აღარ გაიგზავნება`,
+      "warning",
+      "cap"
+    );
     return "capped";
   }
 
@@ -195,6 +222,7 @@ async function deliver(
         response.status,
         raw.slice(0, 200)
       );
+      reportSmsProblem(`SMS: პროვაიდერის პასუხი გაუგებარია (HTTP ${response.status})`, "warning", "unreadable");
       return "failed";
     }
 
@@ -207,11 +235,71 @@ async function deliver(
         reply.ErrorCode
       )}` + (reply.Message ? `. პროვაიდერი ამბობს: ${reply.Message}` : "")
     );
+    const code = reply.ErrorCode;
+    if (code === undefined || !NUMBER_CODES.has(code)) {
+      reportSmsProblem(
+        `SMS ვერ გაიგზავნა: ${explainCode(code)} (კოდი ${code ?? "არ მოვიდა"})`,
+        // -100: პროვაიდერის შეფერხება, შეტყობინება მოგვიანებით გავა
+        code === -100 ? "warning" : "error",
+        code ?? "none"
+      );
+    }
     return "failed";
   } catch (error) {
     console.error("SMS ვერ გაიგზავნა", error);
+    reportSmsProblem("SMS: პროვაიდერი არ პასუხობს", "warning", "network");
     return "failed";
   }
+}
+
+/**
+ * დარჩენილი SMS-ების რაოდენობა smsoffice.ge-ზე.
+ *
+ * პროვაიდერი რიცხვს უბრალო ტექსტად აბრუნებს (მაგალითად `77`). ეს მოთხოვნა
+ * SMS-ს არ აგზავნის და ბალანსს არ ხარჯავს. `null` ნიშნავს, რომ ვერ გაირკვა:
+ * გასაღები არ არის, პროვაიდერი არ პასუხობს ან პასუხი რიცხვი არ არის.
+ */
+export async function getSmsBalance(): Promise<number | null> {
+  const { key } = config();
+  if (!key) return null;
+  try {
+    const response = await fetch(`${BALANCE_ENDPOINT}?key=${encodeURIComponent(key)}`, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      cache: "no-store",
+    });
+    const text = (await response.text()).trim();
+    const value = Number(text);
+    return response.ok && text !== "" && Number.isFinite(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** SMS-ის რეჟიმი ადმინის ეკრანისთვის: off, dry ან live */
+export function smsMode(): string {
+  return config().mode;
+}
+
+/**
+ * ღამის შემოწმება: ბალანსი მალე ხომ არ ამოიწურება.
+ *
+ * კოდი 20-ის გაფრთხილება მხოლოდ მაშინ მოდის, როცა SMS უკვე ვეღარ გავიდა.
+ * ეს ორი დღით ადრე აფრთხილებს, როცა ჯერ კიდევ შეიძლება შევსება. მხოლოდ
+ * `live` რეჟიმში: სატესტოში ბალანსი არ იხარჯება.
+ */
+export async function checkSmsBalance(): Promise<number | null> {
+  if (config().mode !== "live") return null;
+  const balance = await getSmsBalance();
+  if (balance === null) {
+    reportSmsProblem("SMS-ის ბალანსი ვერ წავიკითხე smsoffice.ge-დან", "warning", "balance_unknown");
+  } else if (balance < SMS_LOW_BALANCE) {
+    reportSmsProblem(
+      `SMS-ის ბალანსი დაბალია: დარჩა ${balance}, შეავსეთ smsoffice.ge-ზე`,
+      "warning",
+      "low_balance"
+    );
+  }
+  return balance;
 }
 
 /**

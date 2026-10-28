@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { releaseExpiredOrders } from "@/lib/server/orders";
 import { sweepCommunityPosts } from "@/lib/server/community";
 import { sweepSearchMisses } from "@/lib/server/search-misses";
+import { checkSmsBalance } from "@/lib/server/sms";
 
 /**
  * ვადაგასულის გასუფთავება განრიგით.
@@ -38,10 +39,13 @@ export async function GET(request: Request) {
     const released = await releaseExpiredOrders();
     const community = await sweepCommunityPosts();
     const searchMisses = await sweepSearchMisses();
+    /* SMS-ის ბალანსი: თუ ამოწურვას უახლოვდება, Sentry ადმინს აფრთხილებს,
+       სანამ მყიდველებს ბმული აღარ მიუვათ. ბაზას არ ეხება. */
+    const smsBalance = await checkSmsBalance();
 
     /* რიცხვები პასუხში ჩანს განზრახ: ჩუმად მომუშავე განრიგი, რომელიც ერთ
        დღეს შეწყვეტს მუშაობას, არავის შეუმჩნევია. */
-    return NextResponse.json({ released, community, searchMisses });
+    return NextResponse.json({ released, community, searchMisses, smsBalance });
   } catch (error) {
     console.error("release-expired failed", error);
     return NextResponse.json({ error: "ოპერაცია ვერ შესრულდა" }, { status: 500 });

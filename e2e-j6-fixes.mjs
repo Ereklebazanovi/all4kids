@@ -126,7 +126,7 @@ async function liveFixes({admin,vendor,buyer,product,productBody,service,service
   await until(async()=> (await text()).includes(returnText));
   await liveSweep("buyer-return",async()=> (await text()).includes(returnText));
   await goto(`/o/${code}`); await until(()=>clickText("ნივთის დაბრუნება"));
-  await liveSweep("return-dialog",()=>evaluate("const d=document.querySelector('dialog[open]');return !!d && d.textContent.includes('თავად მისვლა არ დაგჭირდებათ') && d.textContent.includes('30 ლარამდე') && d.querySelector('textarea')?.placeholder==='მაგალითად: ნივთი დაზიანებული მივიღე';"));
+  await liveSweep("return-dialog",()=>evaluate("const d=document.querySelector('dialog[open]');return !!d && d.textContent.includes('თავად მისვლა არ დაგჭირდებათ') && d.textContent.includes('კანონით დადგენილი გამონაკლისები') && !d.textContent.includes('30 ლარ') && d.querySelector('textarea')?.placeholder==='მაგალითად: ნივთი დაზიანებული მივიღე';"));
   await fill('dialog[open] textarea',`${tag} ნივთი დაზიანებული მივიღე`); await clickText("მოთხოვნის გაგზავნა","dialog[open]");
   check("live: მოთხოვნის გაგზავნის ტექსტი",await until(async()=> (await text()).includes(sentText)) && (await sub(3).get()).data().returnRequested===true);
   await goto(`/o/${code}`); await until(async()=> (await text()).includes(sentText));
@@ -230,6 +230,8 @@ try {
   const category = await own("categories", `e2e-j6-child-${stamp}`, { name: `${tag} კატეგორია`, slug: `e2e-j6-child-${stamp}`, parentId: parent.id, kind: "product", sortOrder: 0 });
   const serviceCategory = await own("categories", `e2e-j6-service-${stamp}`, { name: `${tag} სერვისის კატეგორია`, slug: `e2e-j6-service-${stamp}`, parentId: null, kind: "service", sortOrder: 1000 });
   const productBody = { name: `${tag} პროდუქტი`, description: `${tag} სრული აღწერა `.repeat(12), price: 10, salePrice: null, stock: 100, categoryId: category.id, images: ["sample", "sample", "sample", "sample"], ageGroups: ["3-6"], gender: "unisex", tags: [], warrantyMonths: 12, safetyWarning: `${tag} უსაფრთხოების გაფრთხილება` };
+  /* რედაქტირება მარაგს ცვლილებად აგზავნის: სერვერი `stockSeen`-ის გარეშე შენახვაზე უარს ამბობს (მარაგის ფორმის გასწორება, e47696e). */
+  const editBody = { ...productBody, stockSeen: productBody.stock };
   const product = await own("products", `e2e-j6-product-${stamp}`, { ...productBody, vendorId: vendor.uid, status: "approved", slug: `e2e-j6-product-${stamp}`, parentCategoryId: parent.id, ratingCount: 0, ratingAvg: 0, createdAt: stamp, updatedAt: stamp });
   const serviceBody = { name: `${tag} სერვისი`, description: `${tag} სერვისის სრული აღწერა `.repeat(12), priceInfo: "10 ₾", categoryId: serviceCategory.id, images: ["sample", "sample", "sample", "sample"], ageGroups: ["3-6"], cities: ["თბილისი"], tags: [] };
   const service = await own("services", `e2e-j6-service-${stamp}`, { ...serviceBody, vendorId: vendor.uid, slug: `e2e-j6-service-${stamp}`, parentCategoryId: null, status: "rejected", rejectionReason: "შეცვალეთ აღწერა", ratingCount: 0, ratingAvg: 0, createdAt: stamp, updatedAt: stamp });
@@ -259,7 +261,7 @@ try {
   const deletedWrite = await api(vendor, "/api/vendor/products", "POST", { ...productBody, categoryId: unused.id });
   check("AD15: წაშლილ კატეგორიაში პროდუქტი არ იწერება", deletedWrite.status === 400);
   await product.update({ status: "rejected", rejectionReason: "შეცვალეთ აღწერა" });
-  check("V8: პროდუქტი ხელახლა იგზავნება", (await api(vendor, `/api/vendor/products/${product.id}`, "POST", productBody)).data.backToModeration === true && (await product.get()).data().status === "pending" && !(await product.get()).data().rejectionReason);
+  check("V8: პროდუქტი ხელახლა იგზავნება", (await api(vendor, `/api/vendor/products/${product.id}`, "POST", editBody)).data.backToModeration === true && (await product.get()).data().status === "pending" && !(await product.get()).data().rejectionReason);
   check("V8: სერვისი ხელახლა იგზავნება", (await api(vendor, `/api/vendor/services/${service.id}`, "POST", serviceBody)).data.backToModeration === true && (await service.get()).data().status === "pending" && !(await service.get()).data().rejectionReason);
 
   profile = await mkdtemp(join(tmpdir(),"all4kids-j6-fixes-"));
@@ -319,7 +321,7 @@ try {
   await mockRequest("*api.cloudinary.com*", {public_id:"j6-preview",secure_url:"https://res.cloudinary.com/demo/image/upload/sample.jpg"}, 200);
   await send("DOM.setFileInputFiles", {nodeId:fileInput.nodeId,files:[uploadFile]});
   check("V12: ფოტოს განმეორებით არჩევა მუშაობს", await until(()=>evaluate("return document.querySelectorAll('main img').length===5;"))); await send("Fetch.disable");
-  const result = await api(vendor, `/api/vendor/products/${product.id}`, "POST", { ...productBody, price: 11 });
+  const result = await api(vendor, `/api/vendor/products/${product.id}`, "POST", { ...editBody, price: 11 });
   check("V7: ფასის ცვლილება გაფრთხილებას არ შლის", result.status===200 && result.data.backToModeration===false && (await product.get()).data().safetyWarning===productBody.safetyWarning);
   const large = 123456789.99, earnings = Math.round((large * 0.9 + 5) * 100) / 100;
   const longOrder = await own("orders", `e2e-j6-long-${stamp}`, { customerUid:buyer.uid,customerName:buyer.displayName,customerPhone:"555000000",city:"თბილისი",deliveryAddress:tag,totalAmount:large+5,itemsTotal:large,deliveryTotal:5,vendorIds:[vendor.uid],vendorCount:1,paymentStatus:"paid",createdAt:stamp+1 });

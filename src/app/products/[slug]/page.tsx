@@ -421,10 +421,8 @@ export default async function ProductPage({ params }: Props) {
 
           {/* დაბრუნება მიტანის ბლოკის ქვეშ: ორივე ერთსა და იმავე კითხვას
               ეკუთვნის, „რა მოხდება ყიდვის შემდეგ", და ორივე ღილაკამდე
-              უნდა იდგეს. ფასი გადაეცემა, რადგან 30 ლარამდე ნივთზე
-              უპირობო დაბრუნება არ მოქმედებს და საერთო ფრაზა სწორედ იაფ
-              ნივთზე იქნებოდა სიცრუე. */}
-          <ReturnNote price={product.salePrice ?? product.price} />
+              უნდა იდგეს. */}
+          <ReturnNote product />
 
           {product.description && (
             <div className="flex flex-col gap-2 border-t border-gray-200 pt-6">

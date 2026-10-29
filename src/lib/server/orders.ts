@@ -17,7 +17,7 @@ import {
 import { adminUids, notify } from "@/lib/server/notify";
 import { ensureOrderLink } from "@/lib/server/order-links";
 import { orderLinkPath } from "@/lib/order-link";
-import { hasUnconditionalReturn, RETURN_DAYS, RETURN_MIN_PRICE } from "@/lib/returns";
+import { RETURN_DAYS } from "@/lib/returns";
 import { TERMS_VERSION } from "@/content/legal/terms";
 import { COMPANY } from "@/content/legal/company";
 import type {
@@ -962,9 +962,6 @@ export async function setSubOrderStatus(
   let firstShipment = false;
   // შეკვეთის პირადი ბმულის კოდი, თუ უკვე არსებობს: ზედმეტ წაკითხვას ზოგავს
   let linkCode: string | null = null;
-  /* აქვს თუ არა ამანათს 30 ლარამდე ნივთი: ჩაბარების წერილი მასზე უმიზეზო
-     დაბრუნებას ვერ დაჰპირდება (წესები 10.8). */
-  let hasCheapItem = false;
 
   await adminDb.runTransaction(async (tx) => {
     customerUid = null;
@@ -972,13 +969,11 @@ export async function setSubOrderStatus(
     customerPhone = "";
     firstShipment = false;
     linkCode = null;
-    hasCheapItem = false;
 
     const snap = await tx.get(subRef);
     if (!snap.exists) throw new CancelError("ქვე-შეკვეთა ვერ მოიძებნა");
 
     const sub = snap.data() as SubOrder;
-    hasCheapItem = sub.items.some((item) => !hasUnconditionalReturn(item.price));
     if (sub.status === "cancelled") {
       throw new CancelError("გაუქმებული შეკვეთის სტატუსი აღარ იცვლება");
     }
@@ -1071,9 +1066,7 @@ export async function setSubOrderStatus(
         title: orderNoticeTitle(said[status], orderId),
         body: `${shop || "მაღაზია"}: ${
           status === "delivered"
-            ? hasCheapItem
-              ? `დაბრუნება ${RETURN_DAYS} დღის განმავლობაში შეგიძლიათ მოითხოვოთ. ${RETURN_MIN_PRICE} ლარამდე ნივთი ბრუნდება მხოლოდ ნაკლის შემთხვევაში.`
-              : `თუ რამე არ მოგერგოთ, დაბრუნება ${RETURN_DAYS} დღის განმავლობაში შეგიძლიათ მოითხოვოთ.`
+            ? `დაბრუნება ${RETURN_DAYS} დღის განმავლობაში შეგიძლიათ მოითხოვოთ, კანონით დადგენილი გამონაკლისების გარდა.`
             : "დეტალები შეკვეთის გვერდზეა."
         }`,
         ...buyerLink(link),
@@ -1733,7 +1726,7 @@ export async function cancelSubOrder(
 /**
  * გაუქმების ან დაბრუნების მოთხოვნის უარყოფა. მხოლოდ ადმინიდან.
  *
- * აქამდე რიგში მხოლოდ „დადასტურება" იყო: უსაფუძვლო მოთხოვნა (30 ლარამდე
+ * აქამდე რიგში მხოლოდ „დადასტურება" იყო: უსაფუძვლო მოთხოვნა (გახსნილი ჰიგიენური
  * ნივთის უმიზეზო დაბრუნება, გამოყენებული ნივთი, ვენდორის დაუსაბუთებელი
  * გაუქმება) რიგში სამუდამოდ რჩებოდა, მყიდველი პასუხს ვერ იღებდა, ვენდორს
  * კი გაგზავნა ებლოკებოდა (`setSubOrderStatus`).

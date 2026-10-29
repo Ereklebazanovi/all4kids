@@ -17,7 +17,6 @@ import {
   BUYER_PAYMENT_META,
   canBuyerRequestCancel,
 } from "@/lib/order-status";
-import { hasUnconditionalReturn, RETURN_MIN_PRICE } from "@/lib/returns";
 import { actionError, withTimeout } from "@/lib/action";
 import type { FulfillmentStatus, PaymentStatus } from "@/types";
 
@@ -105,16 +104,6 @@ export default function OrderLinkView({
     }
   }
 
-  const pendingPart = action
-    ? order.parts.find((part) => part.vendorId === action.vendorId)
-    : undefined;
-  /* 10.8: 30 ლარამდე ნივთზე უმიზეზო დაბრუნება არ მოქმედებს, ნაკლიანზე კი
-     ყოველთვის მოქმედებს. ღილაკი ორივე შემთხვევაში ჩანს, ფანჯარა კი ამას
-     წინასწარ ამბობს, რომ მოთხოვნა იმედგაცრუებით არ დასრულდეს. */
-  const cheapReturn =
-    action?.kind === "return" &&
-    pendingPart !== undefined &&
-    pendingPart.items.every((item) => !hasUnconditionalReturn(item.price));
 
   return (
     <Container size="narrow" className="py-10">
@@ -262,11 +251,7 @@ export default function OrderLinkView({
         title={action?.kind === "return" ? "ნივთის დაბრუნება" : "შეკვეთის გაუქმება"}
         description={
           action?.kind === "return"
-            ? `მოთხოვნის შემდეგ დაგიკავშირდებით და შევთანხმდებით, როგორ დაბრუნდება ნივთი. თავად მისვლა არ დაგჭირდებათ. თანხა ბარათზე ნივთის მაღაზიაში დაბრუნების შემდეგ დაგიბრუნდებათ.${
-                cheapReturn
-                  ? ` ${RETURN_MIN_PRICE} ლარამდე ნივთზე უმიზეზო დაბრუნება არ მოქმედებს, ნაკლიანი ან დაზიანებული კი ყოველთვის ბრუნდება: მიზეზში აღწერეთ, რა სჭირს.`
-                  : ""
-              }`
+            ? `მოთხოვნის შემდეგ დაგიკავშირდებით და შევთანხმდებით, როგორ დაბრუნდება ნივთი. თავად მისვლა არ დაგჭირდებათ. თანხა ბარათზე ნივთის მაღაზიაში დაბრუნების შემდეგ დაგიბრუნდებათ. უმიზეზოდ არ ბრუნდება კანონით დადგენილი გამონაკლისები (მაგალითად, გახსნილი ჰიგიენური ნივთი), ნაკლიანი ან დაზიანებული ნივთი კი ყოველთვის: მიზეზში აღწერეთ, რა სჭირს.`
             : "მოთხოვნას მაღაზიაც და ჩვენც მაშინვე მივიღებთ. მაღაზია ამანათს აღარ გააგზავნის, დადასტურების შემდეგ კი თანხა იმ ბარათზე დაგიბრუნდებათ, საიდანაც გადაიხადეთ."
         }
         prompt={{

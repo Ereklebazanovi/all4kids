@@ -128,7 +128,7 @@ try {
   await goto(`/checkout/pay/${orderRefs[0].id}`);
   check("L0-03: სატესტო გადახდაზე ნომერი რვა სიმბოლოა",await evaluate(`return document.querySelector('main .font-mono')?.textContent.trim()===${JSON.stringify(orderRefs[0].id.slice(0,8))};`));
   await goto(`/checkout/success/${orderRefs[0].id}`);await until(async()=>(await text()).includes("რა მოხდება შემდეგ"));
-  check("L0-01/L0-02: პირობები ფასს ითვალისწინებს და პირად გვერდს უთითებს",await evaluate("const t=document.querySelector('main').innerText;return t.includes('30 ლარიდან')&&t.includes('ნაკლის მქონე')&&t.includes('შეკვეთის პირადი გვერდიდან')&&!t.includes('უპირობოდ შეგიძლიათ');"));
+  check("L0-01/L0-02: პირობები კანონის გამონაკლისებს ახსენებს და პირად გვერდს უთითებს",await evaluate("const t=document.querySelector('main').innerText;return t.includes('კანონით დადგენილი გამონაკლისების გარდა')&&!t.includes('30 ლარ')&&t.includes('ნაკლის მქონე')&&t.includes('შეკვეთის პირადი გვერდიდან')&&!t.includes('უპირობოდ შეგიძლიათ');"));
   check("L0-03: წარმატების ნომერიც რვა სიმბოლოა",await evaluate(`return document.querySelector('main .font-mono')?.textContent.trim()===${JSON.stringify(orderRefs[0].id.slice(0,8))};`));await sweep("success");
   await goto(`/o/${codes[3]}`);check("L7-01: პირადი გვერდი დაბრუნებას ნეიტრალური ბეჯით აჩვენებს",await until(()=>evaluate("return [...document.querySelectorAll('main span.bg-gray-100')].some(el=>el.textContent==='დაბრუნებული');")));
   await goto(`/o/${codes[1]}`);check("L5-03: გაგზავნილი მოთხოვნის ტექსტი ერთხელაა",(await text()).split("დაბრუნების მოთხოვნა გაგზავნილია").length===2);await sweep("buyer-link");
@@ -143,7 +143,7 @@ try {
   check("L6-06: მენიუს ბეჯი accent ფერს იყენებს",await evaluate("return !!document.querySelector('a[href=\"/admin/orders\"] .bg-accent-100');"));await sweep("admin-overview");
   await clickText("მოთხოვნების ნახვა");await until(()=>evaluate("return location.pathname==='/admin/orders'&&!!document.querySelector('#requests');"));
   check("L6-06: მენიუ, მიმოხილვა და რიგი ერთ მოთხოვნას იყენებს",before===1 && await evaluate("return performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/admin/orders/cancellations')).length===1;"));
-  check("L5-01: ერთეულის ფასი მოწმდება, მიუხედავად 59.98 ლარის ჯამისა",(await text()).includes("30 ლარამდე ნივთი უმიზეზოდ არ ბრუნდება: გადაამოწმეთ, აქვს თუ არა ნაკლი."));
+  check("30-ლარიანი ზღვარი ადმინის რიგში აღარ ჩანს",!(await text()).includes("ლარამდე ნივთი უმიზეზოდ არ ბრუნდება"));
   await clickOwnRow(1,"დაბრუნების დადასტურება");
   check("L6-04/L6-05: ფანჯრის სახელი და ღილაკი სწორია",await until(()=>evaluate("return document.querySelector('dialog[open]')?.textContent.includes('თანხის დაბრუნება მყიდველისთვის');")));
   check("ნივთის მიღების მონიშვნა კვლავ აუცილებელია",await evaluate("return [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='თანხის დაბრუნება მყიდველისთვის'&&b.disabled);"));await clickText("დახურვა","dialog[open]");
@@ -153,7 +153,7 @@ try {
   await evaluate(`const row=[...document.querySelectorAll('main tbody tr')].find(el=>el.textContent.includes(${JSON.stringify(orderRefs[3].id.slice(0,8))}));row?.querySelector('button')?.click();return !!row;`);
   check("L7-01: ადმინის დეტალშიც დაბრუნებულია",await until(async()=>(await text()).includes("დაბრუნებული")));
   await subs[1].update({items:[{productId:`e2e-${stamp}`,name:`${tag} ნივთი 1`,price:30,quantity:2,image:""}]});await goto("/admin/orders");
-  check("L5-01: ზუსტად 30 ლარი გამონაკლისში არ შედის",await until(()=>evaluate(`const row=[...document.querySelectorAll('#requests > ul > li')].find(el=>el.textContent.includes(${JSON.stringify(`${tag} ნივთი 1`)}));return row&&!row.textContent.includes('უმიზეზოდ არ ბრუნდება');`)));
+  check("ფასზე დამოკიდებული მინიშნება რიგში არ ჩნდება",await until(()=>evaluate(`const row=[...document.querySelectorAll('#requests > ul > li')].find(el=>el.textContent.includes(${JSON.stringify(`${tag} ნივთი 1`)}));return row&&!row.textContent.includes('უმიზეზოდ არ ბრუნდება');`)));
   await subs[1].update({returnRequested:false});
   mock={rows:[]};mockStatus=200;await send("Fetch.enable",{patterns:[{urlPattern:"*/api/admin/orders/cancellations",requestStage:"Request"}]});await goto("/admin");await wait(600);
   check("L6-06: ნულზე ბლოკი და ბეჯი იმალება",!(await text()).includes("პასუხს ელოდება") && await evaluate("return !document.querySelector('a[href=\"/admin/orders\"] .bg-accent-100');"));

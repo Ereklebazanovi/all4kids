@@ -33,7 +33,6 @@ import {
 import { Checkbox, Input } from "@/components/ui/Field";
 import { formatDate, formatDateTime, gel, orderNumber } from "@/lib/format";
 import { partStatusMeta } from "@/lib/order-status";
-import { hasUnconditionalReturn, RETURN_MIN_PRICE } from "@/lib/returns";
 import { useAdminOrderRequests } from "@/context/AdminOrderRequestsContext";
 import { actionError, withTimeout } from "@/lib/action";
 import { cn } from "@/lib/cn";
@@ -849,12 +848,6 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                 {row.reason}
               </p>
 
-              {isReturn && row.items.some((item) => !hasUnconditionalReturn(item.price)) && (
-                <p className="text-sm leading-relaxed text-gray-600">
-                  {RETURN_MIN_PRICE} ლარამდე ნივთი უმიზეზოდ არ ბრუნდება: გადაამოწმეთ, აქვს თუ არა ნაკლი.
-                </p>
-              )}
-
               {/* ადმინს წინასწარ უნდა ეწეროს, რა მოხდება დაჭერის შემდეგ,
                   და რა რჩება მას ხელით გასაკეთებელი. */}
               <p className="text-sm leading-relaxed text-gray-600">
@@ -1048,7 +1041,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
           hint: "ამ ტექსტს მოთხოვნის ავტორი წაიკითხავს",
           placeholder:
             rejecting?.kind === "return"
-              ? "მაგალითად: 30 ლარამდე ნივთზე უმიზეზო დაბრუნება არ მოქმედებს"
+              ? "მაგალითად: გახსნილი ჰიგიენური ნივთი უმიზეზოდ არ ბრუნდება"
               : "მაგალითად: ამანათი უკვე კურიერს გადაეცა",
           required: true,
         }}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Phone } from "lucide-react";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RequestActionBox from "@/components/orders/RequestActionBox";
+import RequestThread from "@/components/orders/RequestThread";
 import OrderTotals, {
   RefundNote,
   ShopCancelNote,
@@ -18,7 +19,7 @@ import {
   canBuyerRequestCancel,
 } from "@/lib/order-status";
 import { actionError, withTimeout } from "@/lib/action";
-import type { FulfillmentStatus, PaymentStatus } from "@/types";
+import type { FulfillmentStatus, PaymentStatus, ThreadMessage } from "@/types";
 
 /**
  * შეკვეთა ისე, როგორც მას პირადი ბმულის გვერდი ხედავს.
@@ -50,6 +51,11 @@ export interface LinkedOrder {
     refundedAmount: number;
     /** მყიდველის ბოლო მოთხოვნა, რომელზეც უარი ითქვა, მიზეზით */
     rejected: { kind: "cancel" | "return"; reason: string } | null;
+    /**
+     * მოთხოვნის მიმოწერა, ან `null`, თუ მოთხოვნა არასდროს ყოფილა და
+     * წერილიც არ არის. `open`: მოთხოვნა ღიაა, ანუ წერა შეიძლება.
+     */
+    thread: { messages: ThreadMessage[]; open: boolean } | null;
   }[];
 }
 
@@ -92,8 +98,19 @@ export default function OrderLinkView({
           part.vendorId !== next.vendorId
             ? part
             : next.kind === "cancel"
-              ? { ...part, cancelRequested: true, cancelRequestedByBuyer: true, rejected: null }
-              : { ...part, returnRequested: true, rejected: null }
+              ? {
+                  ...part,
+                  cancelRequested: true,
+                  cancelRequestedByBuyer: true,
+                  rejected: null,
+                  thread: { messages: part.thread?.messages ?? [], open: true },
+                }
+              : {
+                  ...part,
+                  returnRequested: true,
+                  rejected: null,
+                  thread: { messages: part.thread?.messages ?? [], open: true },
+                }
         ),
       }));
       setAction(null);
@@ -104,6 +121,18 @@ export default function OrderLinkView({
     }
   }
 
+
+  /* წერილი ბმულიდან: ავტორიზაცია თავად კოდია, ისევე როგორც მოთხოვნაზე */
+  async function sendMessage(vendorId: string, text: string) {
+    const response = await fetch(`/api/o/${code}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vendorId, text }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error ?? "წერილი ვერ გაიგზავნა. სცადეთ ხელახლა.");
+    return data as { messages: ThreadMessage[]; open: boolean };
+  }
 
   return (
     <Container size="narrow" className="py-10">
@@ -205,6 +234,20 @@ export default function OrderLinkView({
                     დაბრუნების მოთხოვნა გაგზავნილია. დაგიკავშირდებით და
                     შევთანხმდებით, როგორ დაბრუნდება ნივთი.
                   </p>
+                )}
+
+                {/* მიმოწერა მოთხოვნაზე: მაღაზია, all4kids და მყიდველი ერთ
+                    ადგილას, წერილობით. ზარი კვალს არ ტოვებს. */}
+                {part.thread && (
+                  <RequestThread
+                    /* ახალი მოთხოვნა დახურულ მიმოწერას ხელახლა ხსნის */
+                    key={String(part.thread.open)}
+                    viewer="buyer"
+                    names={{ buyer: "მყიდველი", vendor: part.vendorName }}
+                    initial={part.thread}
+                    defaultExpanded
+                    send={(text) => sendMessage(part.vendorId, text)}
+                  />
                 )}
 
                 {/* მოქმედება ცალკე ზოლშია, ახსნით: მშობელმა ჯერ უნდა წაიკითხოს,

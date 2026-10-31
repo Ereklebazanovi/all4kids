@@ -3,10 +3,11 @@ import { notFound } from "next/navigation";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { resolveOrderLink } from "@/lib/server/order-links";
+import { isThreadOpen, threadRef } from "@/lib/server/request-threads";
 import { isReturnWindowOpen } from "@/lib/order-status";
 import { orderNumber } from "@/lib/format";
 import OrderLinkView, { type LinkedOrder } from "@/components/orders/OrderLinkView";
-import type { Order, SubOrder, Vendor } from "@/types";
+import type { Order, RequestThread, SubOrder, Vendor } from "@/types";
 
 /* ==========================================================================
    შეკვეთის პირადი გვერდი, `all4kids.ge/o/{code}`.
@@ -55,12 +56,27 @@ async function loadLinkedOrder(code: string): Promise<LinkedOrder | null> {
   const order = orderSnap.data() as Order;
   const subs = subSnaps.docs.map((doc) => doc.data() as SubOrder);
 
-  const vendorSnaps =
+  /* მიმოწერა მხოლოდ იმ ნაწილზე იკითხება, სადაც ის არსებობს ან შეიძლება
+     დაიწყოს: დანარჩენზე წაკითხვა უბრალოდ დაიხარჯებოდა. */
+  const threaded = subs.filter((sub) => isThreadOpen(sub) || (sub.messageCount ?? 0) > 0);
+  const [vendorSnaps, threadSnaps] = await Promise.all([
     subs.length > 0
-      ? await adminDb.getAll(
+      ? adminDb.getAll(
           ...subs.map((sub) => adminDb.collection(COLLECTIONS.vendors).doc(sub.vendorId))
         )
-      : [];
+      : [],
+    threaded.length > 0
+      ? adminDb.getAll(...threaded.map((sub) => threadRef(orderId, sub.vendorId)))
+      : [],
+  ]);
+  const threads = new Map(
+    threadSnaps
+      .filter((snap) => snap.exists)
+      .map((snap) => {
+        const thread = snap.data() as RequestThread;
+        return [thread.vendorId, thread.messages ?? []];
+      })
+  );
   const vendors = new Map(
     vendorSnaps
       .filter((snap) => snap.exists)
@@ -92,6 +108,9 @@ async function loadLinkedOrder(code: string): Promise<LinkedOrder | null> {
       cancelRequestedByShop: Boolean(sub.cancelRequested) && sub.cancelRequestedBy === "vendor",
       returnRequested: Boolean(sub.returnRequested),
       refundedAmount: sub.status === "cancelled" ? (sub.refund?.amount ?? 0) : 0,
+      thread: threaded.includes(sub)
+        ? { messages: threads.get(sub.vendorId) ?? [], open: isThreadOpen(sub) }
+        : null,
       // ვენდორის საკუთარი მოთხოვნის უარი მყიდველის საქმე არ არის
       rejected:
         sub.rejectedRequest?.by === "buyer" && sub.status !== "cancelled"

@@ -336,6 +336,16 @@ export interface SubOrder {
    */
   returnOverride?: { by: string; reason: string; at: number } | null;
 
+  /**
+   * რამდენი წერილია ამ ნაწილის მიმოწერაში (`requestThreads`).
+   *
+   * თავად წერილები აქ არ ინახება, რადგან ამ დოკუმენტს მაღაზიაც და მყიდველიც
+   * ბრაუზერიდან კითხულობენ, მიმოწერა კი სერვერზე გადის. რიცხვი იმისთვისაა,
+   * რომ პანელმა იცოდეს, აქვს თუ არა ღილაკს რამე საჩვენებელი, და მიმოწერა
+   * წინასწარ არ წაიკითხოს.
+   */
+  messageCount?: number;
+
   /* --- თანხის დაბრუნება --- */
 
   /**
@@ -363,6 +373,38 @@ export interface SubOrder {
   } | null;
 
   createdAt: number;
+  updatedAt: number;
+}
+
+/** ვინ დაწერა მიმოწერაში */
+export type ThreadAuthor = "buyer" | "vendor" | "admin";
+
+/** მიმოწერის ერთი წერილი */
+export interface ThreadMessage {
+  id: string;
+  at: number;
+  from: ThreadAuthor;
+  text: string;
+}
+
+/**
+ * Firestore: requestThreads/{orderId}__{vendorId}
+ *
+ * გაუქმების ან დაბრუნების მოთხოვნის მიმოწერა მყიდველს, მაღაზიასა და
+ * ადმინს შორის. დამკვეთის შენიშვნიდან (30.10.2026): ტელეფონის ზარი
+ * კვალს არ ტოვებს, ხოლო დავის დროს წერილობითი მტკიცებულება სჭირდება
+ * ყველა მხარეს. ამიტომ წერილი მხოლოდ ემატება: შეცვლა და წაშლა არ არსებობს.
+ *
+ * ბრაუზერისთვის მთლიანად დახურულია (`firestore.rules`), კითხვაც და
+ * ჩაწერაც სერვერზე გადის, რადგან ერთ დოკუმენტს სამი სხვადასხვა მხარე
+ * ხედავს, და მყიდველი ხშირად სტუმარია, რომელსაც მხოლოდ ბმული აქვს.
+ */
+export interface RequestThread {
+  orderId: string;
+  vendorId: string;
+  messages: ThreadMessage[];
+  /** ვინ დაწერა რომელი წერილი: ადმინის ან მაღაზიის uid, მყიდველზე `null` */
+  authors: (string | null)[];
   updatedAt: number;
 }
 

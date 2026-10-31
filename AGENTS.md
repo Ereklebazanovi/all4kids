@@ -392,6 +392,32 @@ inside the catalog once a parent is selected.
   A pending cancellation also blocks the vendor from marking the parcel
   shipped (`setSubOrderStatus`), or the buyer would receive an item they
   cancelled while the money went back anyway.
+- **A request has a written thread, because a phone call leaves no record.**
+  The founder's note on the returns guide (30 Oct 2026) asked for written
+  evidence: the details of a cancellation or a return were agreed by phone,
+  and in a dispute nobody could show who said what. An admin-only journal
+  was considered and rejected, because it records the admin's account of
+  the call, which is exactly the burden of proof the founder wanted off the
+  admin. So every sub-order with an open request gets one thread shared by
+  the buyer (from `/o/{code}`, no sign-in), the shop (vendor panel) and the
+  admin (queue and order detail), stored in
+  `requestThreads/{orderId}__{vendorId}` (`src/lib/server/request-threads.ts`).
+  Messages are append-only: there is no edit and no delete anywhere, since a
+  thread that can be corrected is not evidence. Writing is allowed only
+  while a request is open, because this is the request's thread and not a
+  general buyer and shop chat; after the request closes the thread stays
+  readable. The collection is closed to the client for reads as well as
+  writes, because a guest buyer has no account a rule could check, so all
+  three sides go through API routes. The sub-order carries only
+  `messageCount`, so the panels know there is something to show without
+  reading the thread on every card. Each message notifies the other two
+  sides through `notify()` (in-app, email, push) and **never by SMS**:
+  every SMS costs money and a conversation produces many. The price of that
+  choice is shown on screen instead of hidden: a buyer without an email sees
+  a reply only when they open their link, and the shop's and admin's
+  composer says so. A forwarded link can write too, which is bounded by 100
+  messages per thread, and an identical message from the same side within
+  five minutes is a double click and is not written twice.
 - **"Has a uid" and "has an account" are different questions, and `hasAccount`
   is where the difference lives.** Anonymous sign-in is deliberately on
   (`startGuestSession`), so a guest token is as real as any other and

@@ -92,6 +92,10 @@ try {
     subs.push(await own(`orders/${order.id}/subOrders`,vendor.uid,{orderId:order.id,vendorId:vendor.uid,customerName:buyer.displayName,customerPhone:"555000000",city:"თბილისი",deliveryAddress:tag,paymentStatus:"paid",items:[{productId:`e2e-${stamp}`,name:`${tag} ნივთი ${i}`,price:29.99,quantity:2,image:""}],itemsTotal:59.98,deliveryFee:0,commissionPercent:10,commissionAmount:6,vendorEarnings:53.98,status,awaitingPayout:status!=="cancelled",payoutEligibleAt:i===6?stamp-1000:Date.UTC(2030,10,2,21),...(status==="delivered"?{deliveredAt:stamp-1000}:{}),...(i===0?{cancelRequested:true,cancelRequestedBy:"buyer",cancelRequestedAt:stamp,cancelReason:tag}:{}),...(i===1?{returnRequested:true,returnRequestedAt:stamp,returnReason:tag}:{}),...(i===3?{returnReceivedAt:stamp,refund:{amount:59.98,method:"test",at:stamp}}:{}),createdAt:stamp+i,updatedAt:stamp}));
     await own("orderLinks",codes[i],{orderId:order.id,createdAt:stamp});
   }
+  /* მიმოწერა დაბრუნების ნაწილზე (1): მყიდველი და ადმინი. პირდაპირ ბაზაში,
+     რომ ნამდვილმა წერილმა ნამდვილ ადმინებს შეტყობინება არ გაუგზავნოს. */
+  await own("requestThreads",`${orderRefs[1].id}__${vendor.uid}`,{orderId:orderRefs[1].id,vendorId:vendor.uid,messages:[{id:"m1",at:stamp,from:"buyer",text:`${tag} სად გამოვაგზავნო?`},{id:"m2",at:stamp+1,from:"admin",text:`${tag} კურიერი ხვალ მოვა`}],authors:[null,admin.uid],updatedAt:stamp});
+  await subs[1].update({messageCount:2});
   let initialRows=[];
   for(let i=0;i<3;i++) {
     const start=performance.now();
@@ -135,6 +139,15 @@ try {
   await clickText("დადასტურება","dialog[open]");
   check("დასტურის შემდეგ ბარათი თარიღს აჩვენებს და ღილაკი ქრება",await until(async()=>(await text()).includes("ნივთის მიღება დაადასტურეთ") && !await evaluate("return !!document.querySelector('dialog[open]') || [...document.querySelectorAll('main button')].some(b=>b.textContent.trim()==='ნივთი დამიბრუნდა');")));
   await send("Fetch.disable");
+  check("მაღაზიას მიმოწერის ღილაკი რაოდენობით აქვს",await until(()=>clickText("მიმოწერა (2)")));
+  check("მაღაზია მიმოწერას ხსნის და ორივე წერილს ხედავს",await until(()=>evaluate("const s=document.querySelector('section[aria-label=მიმოწერა]');return !!s && [...document.querySelectorAll('section[aria-label=მიმოწერა] ol[role=log] > li')].length===2 && s.textContent.includes('all4kids') && s.textContent.includes('customer') && !!s.querySelector('textarea');")));
+  check("მაღაზიას ეწერება, რომ მყიდველს ფოსტა არ აქვს",(await text()).includes("მყიდველს ელფოსტა არ მიუთითებია"));
+  mock={messages:[{id:"m1",at:stamp,from:"buyer",text:`${tag} სად გამოვაგზავნო?`},{id:"m2",at:stamp+1,from:"admin",text:`${tag} კურიერი ხვალ მოვა`},{id:"m3",at:stamp+2,from:"vendor",text:`${tag} ნივთი მივიღე`}],open:true,buyerHasEmail:false};mockStatus=200;
+  await send("Fetch.enable",{patterns:[{urlPattern:"*/api/vendor/orders/messages",requestStage:"Request"}]});
+  await fill('section[aria-label=მიმოწერა] textarea',`${tag} ნივთი მივიღე`);
+  await clickText("გაგზავნა","section[aria-label=მიმოწერა]");
+  check("მაღაზიის წერილი სიაში ჩნდება და ველი სუფთავდება",await until(()=>evaluate("const s=document.querySelector('section[aria-label=მიმოწერა]');return [...document.querySelectorAll('section[aria-label=მიმოწერა] ol[role=log] > li')].length===3 && [...s.querySelectorAll('ol li')].at(-1).textContent.includes('თქვენ') && s.querySelector('textarea').value==='';")));
+  await send("Fetch.disable");await sweep("vendor-thread");
 
   await login(buyer,"/orders");
   check("L0-03: ისტორიის ნომერი რვა სიმბოლოა",await until(()=>evaluate(`return [...document.querySelectorAll('main .font-mono')].some(el=>el.textContent.trim()===${JSON.stringify(orderRefs[0].id.slice(0,8))});`)));
@@ -146,6 +159,14 @@ try {
   check("L0-03: წარმატების ნომერიც რვა სიმბოლოა",await evaluate(`return document.querySelector('main .font-mono')?.textContent.trim()===${JSON.stringify(orderRefs[0].id.slice(0,8))};`));await sweep("success");
   await goto(`/o/${codes[3]}`);check("L7-01: პირადი გვერდი დაბრუნებას ნეიტრალური ბეჯით აჩვენებს",await until(()=>evaluate("return [...document.querySelectorAll('main span.bg-gray-100')].some(el=>el.textContent==='დაბრუნებული');")));
   await goto(`/o/${codes[1]}`);check("L5-03: გაგზავნილი მოთხოვნის ტექსტი ერთხელაა",(await text()).split("დაბრუნების მოთხოვნა გაგზავნილია").length===2);await sweep("buyer-link");
+  check("მყიდველის გვერდზე მიმოწერა გახსნილია",await until(()=>evaluate("const s=document.querySelector('section[aria-label=მიმოწერა]');return !!s && [...document.querySelectorAll('section[aria-label=მიმოწერა] ol[role=log] > li')].length===2 && s.textContent.includes('თქვენ') && s.textContent.includes('all4kids') && !!s.querySelector('textarea');")));
+  check("მყიდველს ფოსტის მინიშნება არ ეწერება",!(await text()).includes("მყიდველს ელფოსტა არ მიუთითებია"));
+  mock={messages:[{id:"m1",at:stamp,from:"buyer",text:`${tag} სად გამოვაგზავნო?`},{id:"m2",at:stamp+1,from:"admin",text:`${tag} კურიერი ხვალ მოვა`},{id:"m4",at:stamp+3,from:"buyer",text:`${tag} კარგი`}],open:true};mockStatus=200;
+  await send("Fetch.enable",{patterns:[{urlPattern:`*/api/o/${codes[1]}/messages`,requestStage:"Request"}]});
+  await fill('section[aria-label=მიმოწერა] textarea',`${tag} კარგი`);
+  await clickText("გაგზავნა","section[aria-label=მიმოწერა]");
+  check("მყიდველის წერილი სიაში ჩნდება",await until(()=>evaluate("return [...document.querySelectorAll('section[aria-label=მიმოწერა] ol[role=log] > li')].length===3;")));
+  await send("Fetch.disable");await sweep("buyer-thread");
   mock={ok:true};mockStatus=200;await send("Fetch.enable",{patterns:[{urlPattern:`*/api/o/${codes[2]}`,requestStage:"Request"}]});
   await goto(`/o/${codes[2]}`);await until(()=>clickText("ნივთის დაბრუნება"));await until(()=>evaluate("return !!document.querySelector('dialog[open] textarea');"));await fill('dialog[open] textarea',tag);await clickText("მოთხოვნის გაგზავნა","dialog[open]");
   check("L5-03: უშუალოდ გაგზავნის შემდეგ ტექსტიც ერთხელაა",await until(async()=>(await text()).split("დაბრუნების მოთხოვნა გაგზავნილია").length===2 && !await evaluate("return !!document.querySelector('dialog[open]');")));
@@ -167,6 +188,8 @@ try {
   await fill('dialog[open] input:not([type])',`${tag} მყიდველს ქვითარი აქვს`);
   check("მიზეზის შემდეგ გამონაკლისი იხსნება",await until(()=>evaluate("return [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='თანხის დაბრუნება მყიდველისთვის'&&!b.disabled);")));
   await clickText("დახურვა","dialog[open]");
+  check("ადმინს რიგში მიმოწერის ღილაკი აქვს",await until(()=>clickOwnRow(1,"მიმოწერა (2)")));
+  check("ადმინი მიმოწერას ხსნის, საკუთარი წერილი ასე ჩანს",await until(()=>evaluate("const s=document.querySelector('#requests section[aria-label=მიმოწერა]');return !!s && [...s.querySelectorAll('ol li')].length===2 && s.textContent.includes('all4kids (თქვენ)') && !!s.querySelector('textarea');")));
   await sweep("admin-queue");
   await clickOwnRow(0,"უარი");await until(()=>evaluate("return !!document.querySelector('dialog[open] textarea');"));await fill('dialog[open] textarea',`${tag} სატესტო უარი`);await clickText("უარის გაგზავნა","dialog[open]");
   check("L6-06: მოქმედება რიგს და მენიუს აახლებს",await until(async()=>!(await subs[0].get()).data().cancelRequested) && await until(()=>evaluate("return performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/admin/orders/cancellations')).length===2;")));

@@ -13,6 +13,7 @@ export const COLLECTIONS = {
   orders: "orders",
   subOrders: "subOrders", // subcollection: orders/{id}/subOrders
   orderLinks: "orderLinks", // შეკვეთის პირადი ბმულის კოდი → შეკვეთა, იხ. server/order-links.ts
+  requestThreads: "requestThreads", // მოთხოვნის მიმოწერა, იხ. server/request-threads.ts
   bookingRequests: "bookingRequests",
   communityPosts: "communityPosts",
   contactViews: "contactViews", // ვინ რამდენი ნომერი ნახა დღეს

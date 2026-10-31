@@ -6,6 +6,8 @@ import { useAuth } from "@/context/AuthContext";
 import {
   confirmReturnReceived,
   getVendorOrders,
+  loadThread,
+  sendThreadMessage,
   requestCancel,
   withdrawCancel,
   setSubOrderStatus,
@@ -14,6 +16,7 @@ import {
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import RequestThread from "@/components/orders/RequestThread";
 import { Checkbox, Field, Textarea } from "@/components/ui/Field";
 import LoadError from "@/components/ui/LoadError";
 import {
@@ -527,10 +530,10 @@ export default function VendorOrdersPage() {
                       </Notice>
                     ) : (
                       <Notice tone="pending">
-                        მყიდველმა ნივთის დაბრუნება მოითხოვა. ადმინისტრაცია
-                        დაგიკავშირდებათ დეტალების შესათანხმებლად. როცა ნივთი
-                        მოგივათ, დააჭირეთ „ნივთი დამიბრუნდა": თანხა მყიდველს
-                        ამის შემდეგ დაუბრუნდება, ბალანსიც მხოლოდ მაშინ შემცირდება.
+                        მყიდველმა ნივთის დაბრუნება მოითხოვა. დეტალები
+                        ქვემოთ, მიმოწერაში შეთანხმდება. როცა ნივთი მოგივათ,
+                        დააჭირეთ „ნივთი დამიბრუნდა": თანხა მყიდველს ამის
+                        შემდეგ დაუბრუნდება, ბალანსიც მხოლოდ მაშინ შემცირდება.
                       </Notice>
                     )}
                     {order.returnReason && (
@@ -714,6 +717,22 @@ export default function VendorOrdersPage() {
                       )}
                     </div>
                   )
+                )}
+
+                {/* მიმოწერა მოთხოვნაზე. ღია მოთხოვნაზე ყოველთვის ჩანს,
+                    დახურულზე მხოლოდ მაშინ, თუ წერილი დარჩა. გახსნისას
+                    იკითხება, რომ სია ყოველ ბარათზე წინასწარ არ წაიკითხოს. */}
+                {((order.status !== "cancelled" && (order.returnRequested || order.cancelRequested)) ||
+                  (order.messageCount ?? 0) > 0) && (
+                  <div className="border-t border-gray-200 p-4">
+                    <RequestThread
+                      viewer="vendor"
+                      names={{ buyer: order.customerName || "მყიდველი", vendor: "მაღაზია" }}
+                      count={order.messageCount ?? 0}
+                      load={() => loadThread("vendor", order.orderId, order.vendorId)}
+                      send={(text) => sendThreadMessage("vendor", order.orderId, order.vendorId, text)}
+                    />
+                  </div>
                 )}
               </Card>
             );

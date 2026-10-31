@@ -22,6 +22,8 @@ import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import LoadError from "@/components/ui/LoadError";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import RequestThread from "@/components/orders/RequestThread";
+import { loadThread, sendThreadMessage } from "@/services/orders";
 import {
   Badge,
   Card,
@@ -572,6 +574,19 @@ function OrderDetailPanel({
                 {sub.returnReason ?? sub.cancelReason}
               </p>
             )}
+
+            {/* მიმოწერა ისტორიაშიც რჩება: დავა შეიძლება მოთხოვნის
+                დახურვის შემდეგ დაიწყოს. */}
+            {((sub.status !== "cancelled" && (sub.cancelRequested || sub.returnRequested)) ||
+              (sub.messageCount ?? 0) > 0) && (
+              <RequestThread
+                viewer="admin"
+                names={{ buyer: order.customerName || "მყიდველი", vendor: vendorName }}
+                count={sub.messageCount ?? 0}
+                load={() => loadThread("admin", sub.orderId, sub.vendorId)}
+                send={(text) => sendThreadMessage("admin", sub.orderId, sub.vendorId, text)}
+              />
+            )}
           </Card>
         ))}
       </ul>
@@ -868,6 +883,16 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
               <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
                 {row.reason}
               </p>
+
+              {/* დეტალები აქ თანხმდება და არა მხოლოდ ტელეფონით: ზარი
+                  კვალს არ ტოვებს (დამკვეთის შენიშვნა, 30.10.2026). */}
+              <RequestThread
+                viewer="admin"
+                names={{ buyer: row.customerName || "მყიდველი", vendor: row.vendorName }}
+                count={row.messageCount}
+                load={() => loadThread("admin", row.orderId, row.vendorId)}
+                send={(text) => sendThreadMessage("admin", row.orderId, row.vendorId, text)}
+              />
 
               {/* ადმინს წინასწარ უნდა ეწეროს, რა მოხდება დაჭერის შემდეგ,
                   და რა რჩება მას ხელით გასაკეთებელი. */}

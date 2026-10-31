@@ -58,6 +58,8 @@ export interface CancellationRow {
    * უკვე წასული იყოს და ხელით მეორედ დაბრუნდეს.
    */
   refundStarted: boolean;
+  /** რამდენი წერილია მოთხოვნის მიმოწერაში (თავად წერილები გახსნისას იკითხება) */
+  messageCount: number;
   /** დაბრუნებაზე: მაღაზიის დასტური, რომ ნივთი მიიღო, თუ უკვე დაადასტურა */
   returnConfirmation: NonNullable<SubOrder["returnConfirmation"]> | null;
   /**
@@ -213,6 +215,7 @@ export async function GET(request: Request) {
           requestedBy:
             kind === "cancel" && sub.cancelRequestedBy === "buyer" ? "buyer" : "vendor",
           refundAmount: sub.itemsTotal + sub.deliveryFee,
+          messageCount: sub.messageCount ?? 0,
           bankPaid: Boolean(order.bogOrderId),
           refundStarted: Boolean(sub.refundStartedAt),
           returnConfirmation: kind === "return" ? sub.returnConfirmation ?? null : null,

@@ -114,7 +114,7 @@ export function assertReturnSettleable(
  * შეკვეთებს აჩვენებდა. ამიტომ პირადი ბმული ყოველთვის ჯობია, სია კი მხოლოდ
  * მაშინ რჩება, როცა კოდი ვერ შეიქმნა.
  */
-function buyerLink(code: string | null): { href: string; linkLabel?: string } {
+export function buyerLink(code: string | null): { href: string; linkLabel?: string } {
   return code
     ? { href: orderLinkPath(code), linkLabel: "შეკვეთის ნახვა" }
     : { href: "/orders" };
@@ -186,12 +186,12 @@ function money(value: number): number {
 }
 
 /* ნომერი ყველა უფასო არხს მიჰყვება; SMS საკუთარ ტექსტს კითხულობს. */
-function orderNoticeTitle(title: string, orderId: string): string {
+export function orderNoticeTitle(title: string, orderId: string): string {
   return `${title} #${orderId.slice(0, 8)}`;
 }
 
 /** მაღაზიის სახელი შეტყობინებისთვის, ფულის ტრანზაქციის გარეთ. */
-async function shopNameForNotice(vendorId: string): Promise<string> {
+export async function shopNameForNotice(vendorId: string): Promise<string> {
   const snap = await adminDb
     .collection(COLLECTIONS.vendors)
     .doc(vendorId)

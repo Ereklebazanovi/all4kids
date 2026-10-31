@@ -22,6 +22,7 @@ import type {
   OrderItem,
   Product,
   SubOrder,
+  ThreadMessage,
 } from "@/types";
 
 /**
@@ -155,6 +156,58 @@ export async function confirmReturnReceived(
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error ?? "დასტური ვერ გაიგზავნა");
   }
+}
+
+/** მიმოწერა ეკრანისთვის. `buyerHasEmail` მხოლოდ მაღაზიასა და ადმინს მოსდით. */
+export interface ThreadState {
+  messages: ThreadMessage[];
+  open: boolean;
+  buyerHasEmail?: boolean;
+}
+
+/**
+ * მიმოწერის მოთხოვნა მაღაზიის ან ადმინის მხრიდან.
+ *
+ * მიმოწერა ბრაუზერისთვის დახურულია, ამიტომ ორივე API-ზე გადის. მყიდველის
+ * მხარე ცალკეა (`/api/o/{code}/messages`): მას ანგარიში შეიძლება არც ჰქონდეს.
+ */
+async function threadRequest(
+  side: "vendor" | "admin",
+  init: { method: "GET"; orderId: string; vendorId: string } | { method: "POST"; orderId: string; vendorId: string; text: string }
+): Promise<ThreadState> {
+  const token = await auth.currentUser?.getIdToken();
+  const path = `/api/${side}/orders/messages`;
+  const response =
+    init.method === "GET"
+      ? await fetch(
+          `${path}?${new URLSearchParams({ orderId: init.orderId, vendorId: init.vendorId })}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        )
+      : await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ orderId: init.orderId, vendorId: init.vendorId, text: init.text }),
+        });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      data.error ?? (init.method === "GET" ? "მიმოწერა ვერ ჩაიტვირთა" : "წერილი ვერ გაიგზავნა")
+    );
+  }
+  return data as ThreadState;
+}
+
+export function loadThread(side: "vendor" | "admin", orderId: string, vendorId: string) {
+  return threadRequest(side, { method: "GET", orderId, vendorId });
+}
+
+export function sendThreadMessage(
+  side: "vendor" | "admin",
+  orderId: string,
+  vendorId: string,
+  text: string
+) {
+  return threadRequest(side, { method: "POST", orderId, vendorId, text });
 }
 
 /** ვენდორი საკუთარ გაუქმების მოთხოვნას ხსნის და შეკვეთას გააგზავნის */

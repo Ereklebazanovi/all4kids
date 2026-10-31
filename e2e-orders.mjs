@@ -397,6 +397,9 @@ async function sweep(title) {
     // ბმულის კოდი შეკვეთასთან ერთად: ობოლი კოდი არარსებულ შეკვეთაზე მიდის
     const linkCode = doc.data().linkCode;
     if (linkCode) await db.collection("orderLinks").doc(linkCode).delete();
+    // მიმოწერა შეკვეთის გარეთ ინახება, ანუ თავად არ წაიშლება
+    const threads = await db.collection("requestThreads").where("orderId", "==", doc.id).get();
+    for (const thread of threads.docs) await thread.ref.delete();
     await doc.ref.delete();
   }
 
@@ -2435,6 +2438,140 @@ async function main() {
   await scenarioAdminTerms(context);
   await scenarioMoneyRounding(context);
   await scenarioNoticeContext();
+  await scenarioThread(context);
+}
+
+/**
+ * მოთხოვნის მიმოწერა: მყიდველი ბმულიდან, მაღაზია პანელიდან, ადმინი რიგიდან.
+ *
+ * დამკვეთის შენიშვნიდან (30.10.2026): დეტალები ტელეფონით თანხმდებოდა და
+ * დავის დროს კვალი არ რჩებოდა. აქ მოწმდება ის, რაზეც მტკიცებულება დგას:
+ * წერილი მხოლოდ ღია მოთხოვნაზე იწერება, მხოლოდ თავისი მხრიდან, ბრაუზერიდან
+ * ვერავინ კითხულობს, და დახურვის შემდეგ ის რჩება.
+ */
+async function scenarioThread({ customerToken, adminToken, vendorId, customerUid, adminUid }) {
+  console.log("\n19. მოთხოვნის მიმოწერა");
+
+  const productId = await makeProduct(vendorId, { stock: 2, price: 20 });
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  await pay(customerToken, data.orderId, true);
+
+  const orderRef = db.collection("orders").doc(data.orderId);
+  const subRef = orderRef.collection("subOrders").doc(vendorId);
+  const threadId = `${data.orderId}__${vendorId}`;
+  const vendorToken = await idTokenFor(vendorId);
+  const code = (await orderRef.get()).data().linkCode;
+  check("შეკვეთას პირადი ბმული აქვს", typeof code, "string");
+
+  const buyerSay = (text, link = code) =>
+    api(`/api/o/${link}/messages`, { method: "POST", body: { vendorId, text } });
+  const vendorSay = (text, token = vendorToken) =>
+    api("/api/vendor/orders/messages", { token, method: "POST", body: { orderId: data.orderId, vendorId, text } });
+  const adminSay = (text, token = adminToken) =>
+    api("/api/admin/orders/messages", { token, method: "POST", body: { orderId: data.orderId, vendorId, text } });
+  const query = new URLSearchParams({ orderId: data.orderId, vendorId });
+
+  // მოთხოვნის გარეშე მიმოწერა არ იწყება: ეს ზოგადი ჩატი არ არის
+  check("მოთხოვნის გარეშე მყიდველი ვერ წერს", (await buyerSay(`${TAG} გამარჯობა`)).status, 409);
+  check("მოთხოვნის გარეშე მაღაზია ვერ წერს", (await vendorSay(`${TAG} გამარჯობა`)).status, 409);
+  check("მოთხოვნის გარეშე ადმინიც ვერ წერს", (await adminSay(`${TAG} გამარჯობა`)).status, 409);
+  check("არარსებული ბმული უარდება", (await buyerSay(`${TAG} x`, "ZZZZZZZZ")).status, 404);
+
+  const asked = await api(`/api/o/${code}`, {
+    method: "POST",
+    body: { action: "cancel", vendorId, reason: `${TAG} გადავიფიქრე` },
+  });
+  check("მყიდველმა გაუქმება ბმულიდან მოითხოვა", asked.status, 200);
+
+  check("ცარიელი წერილი არ გადის", (await buyerSay("   \n  ")).status, 400);
+  const first = await buyerSay(`${TAG} როდის დამიბრუნდება თანხა?`);
+  check("მყიდველის წერილი გავიდა", first.status, 200);
+  check("პასუხში ერთი წერილია", first.data.messages?.length, 1);
+  check("წერილი მყიდველისაა", first.data.messages?.[0]?.from, "buyer");
+  check("მყიდველს ფოსტის ნიშანი არ უბრუნდება", first.data.buyerHasEmail, undefined);
+  const repeat = await buyerSay(`${TAG} როდის დამიბრუნდება თანხა?`);
+  check("ორჯერ დაჭერა მეორე წერილს არ წერს", repeat.data.messages?.length, 1);
+
+  // ყველა მხარე მხოლოდ თავისი გზით
+  const otherVendor = await makeVendor();
+  const otherToken = await idTokenFor(otherVendor);
+  check(
+    "სხვა მაღაზია მიმოწერას ვერ კითხულობს",
+    (await api(`/api/vendor/orders/messages?${query}`, { token: otherToken })).status,
+    403
+  );
+  check("მყიდველი მაღაზიის სახელით ვერ წერს", (await vendorSay(`${TAG} x`, customerToken)).status, 403);
+  check("მაღაზია ადმინის სახელით ვერ წერს", (await adminSay(`${TAG} x`, vendorToken)).status, 403);
+  check(
+    "შესვლის გარეშე მაღაზიის გზა დაკეტილია",
+    (await api("/api/vendor/orders/messages", { method: "POST", body: { orderId: data.orderId, vendorId, text: "x" } })).status,
+    401
+  );
+
+  const vendorRead = await api(`/api/vendor/orders/messages?${query}`, { token: vendorToken });
+  check("მაღაზია მიმოწერას კითხულობს", vendorRead.data.messages?.length, 1);
+  check("მაღაზიისთვის მიმოწერა ღიაა", vendorRead.data.open, true);
+  check("მაღაზიამ იცის, აქვს თუ არა მყიდველს ფოსტა", typeof vendorRead.data.buyerHasEmail, "boolean");
+
+  const vendorReply = await vendorSay(`${TAG} ${"ა".repeat(1500)}`);
+  check("მაღაზიის პასუხი გავიდა", vendorReply.status, 200);
+  check("გრძელი წერილი 1000 სიმბოლოზე იჭრება", vendorReply.data.messages?.[1]?.text.length, 1000);
+  const adminReply = await adminSay(`${TAG} თანხა 3 დღეში დაბრუნდება`);
+  check("ადმინის პასუხი გავიდა", adminReply.status, 200);
+  check(
+    "წერილების რიგი შენარჩუნებულია",
+    adminReply.data.messages?.map((message) => message.from).join(","),
+    "buyer,vendor,admin"
+  );
+
+  const stored = (await db.collection("requestThreads").doc(threadId).get()).data();
+  check("ავტორების uid ინახება", JSON.stringify(stored?.authors), JSON.stringify([null, vendorId, adminUid]));
+  check("ნაწილზე წერილების რაოდენობა ჩაიწერა", (await subRef.get()).data().messageCount, 3);
+
+  const queue = await api("/api/admin/orders/cancellations", { token: adminToken });
+  const row = (queue.data.rows ?? []).find(
+    (item) => item.orderId === data.orderId && item.vendorId === vendorId
+  );
+  check("რიგში წერილების რაოდენობა ჩანს", row?.messageCount, 3);
+
+  /* შეტყობინება დანარჩენ ორ მხარეს მიდის და ავტორს არა */
+  const messageNotes = async (uid) =>
+    (await db.collection("users").doc(uid).collection("notifications").where("type", "==", "order.message").get())
+      .docs.map((doc) => doc.data())
+      .filter((note) => note.title?.includes(data.orderId.slice(0, 8)));
+  const vendorNotes = await messageNotes(vendorId);
+  const buyerNotes = await messageNotes(customerUid);
+  const adminNotes = await messageNotes(adminUid);
+  check("მაღაზიას ორი შეტყობინება (მყიდველი და ადმინი)", vendorNotes.length, 2);
+  check("მყიდველს ორი შეტყობინება (მაღაზია და ადმინი)", buyerNotes.length, 2);
+  check("ადმინს ორი შეტყობინება (მყიდველი და მაღაზია)", adminNotes.length, 2);
+  check("მყიდველის შეტყობინება პირად ბმულზე მიდის", buyerNotes.every((note) => note.href === `/o/${code}`), true);
+  check(
+    "ადმინის შეტყობინება მაღაზიასა და მყიდველს ასახელებს",
+    adminNotes.some((note) => note.body.includes("წერს მყიდველი") && note.body.includes(TAG)),
+    true
+  );
+
+  /* ბრაუზერიდან მიმოწერა ვერავინ წაიკითხავს, მისი მაღაზიაც კი: ცოცხალ
+     წესებზე, ნამდვილი ტოკენით */
+  const direct = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${process.env.FIREBASE_ADMIN_PROJECT_ID}/databases/(default)/documents/requestThreads/${threadId}`,
+    { headers: { Authorization: `Bearer ${vendorToken}` } }
+  );
+  check("მაღაზია მიმოწერას ბრაუზერიდან ვერ კითხულობს", direct.status, 403);
+
+  // დახურვის შემდეგ მიმოწერა რჩება, მაგრამ აღარ იწერება
+  const settled = await api("/api/admin/orders/cancellations", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId },
+  });
+  check("ადმინმა გაუქმება გაატარა", settled.status, 200);
+  check("დახურულზე მყიდველი ვეღარ წერს", (await buyerSay(`${TAG} კიდევ ერთი`)).status, 409);
+  check("დახურულზე ადმინიც ვეღარ წერს", (await adminSay(`${TAG} კიდევ ერთი`)).status, 409);
+  const closed = await api(`/api/admin/orders/messages?${query}`, { token: adminToken });
+  check("დახურულზე მიმოწერა ისევ იკითხება", closed.data.messages?.length, 3);
+  check("დახურულზე მიმოწერა დახურულად ჩანს", closed.data.open, false);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

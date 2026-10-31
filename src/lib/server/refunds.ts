@@ -3,7 +3,12 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { BogError, refundBogPayment } from "@/lib/server/bog";
-import { assertOpenRequest, CancelError, cancelSubOrder } from "@/lib/server/orders";
+import {
+  assertOpenRequest,
+  assertReturnSettleable,
+  CancelError,
+  cancelSubOrder,
+} from "@/lib/server/orders";
 import type { Order, SubOrder, SubOrderRefund } from "@/types";
 
 /* ==========================================================================
@@ -50,10 +55,14 @@ export async function cancelWithRefund(input: {
   reason?: string;
   /** ადმინმა თანხა manager.bog.ge-ზე თავად დააბრუნა */
   manualRefund?: boolean;
-  /** ადმინმა დაადასტურა, რომ ნივთი ვენდორს დაუბრუნდა */
-  itemReturned?: boolean;
+  /**
+   * ადმინი დაბრუნების თანხას მაღაზიის დასტურის გარეშე აბრუნებს: ვინ და
+   * რატომ. ჩვეულებრივ საჭირო არ არის, მაღაზია ნივთის მიღებას პანელიდან
+   * ადასტურებს (`confirmReturnBySeller`).
+   */
+  returnOverride?: { by: string; reason: string } | null;
 }): Promise<SubOrderRefund | null> {
-  const { orderId, vendorId, reason, manualRefund = false, itemReturned = false } = input;
+  const { orderId, vendorId, reason, manualRefund = false, returnOverride = null } = input;
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
 
@@ -70,15 +79,11 @@ export async function cancelWithRefund(input: {
     throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
   }
   assertOpenRequest(sub);
-  if (sub.returnRequested && !itemReturned) {
-    throw new CancelError(
-      "ჯერ დაადასტურეთ, რომ ნივთი ვენდორს დაუბრუნდა. თანხა მხოლოდ ამის შემდეგ ბრუნდება."
-    );
-  }
+  assertReturnSettleable(sub, returnOverride);
 
   const amount = sub.itemsTotal + sub.deliveryFee;
   if (order.paymentStatus !== "paid" || amount <= 0) {
-    await cancelSubOrder(orderId, vendorId, { reason, refund: null, itemReturned });
+    await cancelSubOrder(orderId, vendorId, { reason, refund: null, returnOverride });
     return null;
   }
 
@@ -128,7 +133,7 @@ export async function cancelWithRefund(input: {
   }
 
   try {
-    await cancelSubOrder(orderId, vendorId, { reason, refund, itemReturned });
+    await cancelSubOrder(orderId, vendorId, { reason, refund, returnOverride });
   } catch (error) {
     /* ბანკში ფული უკვე წავიდა, ჩვენთან კი არ ჩაიწერა. ეს ერთადერთი
        მდგომარეობაა, სადაც ორი წყარო ერთმანეთს ეწინააღმდეგება, ამიტომ

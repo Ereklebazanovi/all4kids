@@ -135,6 +135,28 @@ export async function requestCancel(
   }
 }
 
+/** ვენდორი ადასტურებს, რომ დაბრუნებული ნივთი მიიღო (`confirmReturnBySeller`) */
+export async function confirmReturnReceived(
+  orderId: string,
+  vendorId: string,
+  condition: "ok" | "damaged",
+  note: string
+): Promise<void> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch("/api/vendor/orders/return-received", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ orderId, vendorId, condition, note }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error ?? "დასტური ვერ გაიგზავნა");
+  }
+}
+
 /** ვენდორი საკუთარ გაუქმების მოთხოვნას ხსნის და შეკვეთას გააგზავნის */
 export async function withdrawCancel(orderId: string, vendorId: string): Promise<void> {
   const token = await auth.currentUser?.getIdToken();

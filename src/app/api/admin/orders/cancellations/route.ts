@@ -58,6 +58,8 @@ export interface CancellationRow {
    * უკვე წასული იყოს და ხელით მეორედ დაბრუნდეს.
    */
   refundStarted: boolean;
+  /** დაბრუნებაზე: მაღაზიის დასტური, რომ ნივთი მიიღო, თუ უკვე დაადასტურა */
+  returnConfirmation: NonNullable<SubOrder["returnConfirmation"]> | null;
   /**
    * ვენდორის წილი უკვე გადაირიცხა. მაშინ გაუქმება ბალანსს აღარ ეხება:
    * წილი ვალად იწერება და მომდევნო გადარიცხვას აკლდება (`cancelSubOrder`).
@@ -213,6 +215,7 @@ export async function GET(request: Request) {
           refundAmount: sub.itemsTotal + sub.deliveryFee,
           bankPaid: Boolean(order.bogOrderId),
           refundStarted: Boolean(sub.refundStartedAt),
+          returnConfirmation: kind === "return" ? sub.returnConfirmation ?? null : null,
           paidOut: (sub.paidOutAt ?? null) !== null,
           vendorCancelCount: vendorCancels.get(sub.vendorId) ?? 0,
         };
@@ -232,8 +235,9 @@ export async function GET(request: Request) {
  * სტატუსი გაუქმებული (`cancelWithRefund`).
  *
  * `manualRefund` ნიშნავს, რომ ადმინმა თანხა manager.bog.ge-ზე თავად
- * დააბრუნა. `itemReturned` დაბრუნებაზე სავალდებულოა და ამას სერვერი
- * ამოწმებს, არა მხოლოდ ფანჯარა.
+ * დააბრუნა. დაბრუნებაზე თანხა მხოლოდ მაღაზიის დასტურის შემდეგ ბრუნდება,
+ * ან `overrideReason`-ით: ადმინი მიზეზს წერს და ის მისი სახელით ინახება.
+ * ამას სერვერი ამოწმებს, არა მხოლოდ ფანჯარა.
  */
 export async function POST(request: Request) {
   const uid = await getUidFromRequest(request);
@@ -241,7 +245,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
   }
 
-  const { action, orderId, vendorId, reason, manualRefund, itemReturned } = (await request
+  const { action, orderId, vendorId, reason, manualRefund, overrideReason } = (await request
     .json()
     .catch(() => ({}))) as {
     /** `reject`: უარი მოთხოვნაზე. სხვა ნებისმიერი მნიშვნელობა გატარებაა. */
@@ -250,7 +254,8 @@ export async function POST(request: Request) {
     vendorId?: string;
     reason?: string;
     manualRefund?: boolean;
-    itemReturned?: boolean;
+    /** დაბრუნება მაღაზიის დასტურის გარეშე: რატომ */
+    overrideReason?: string;
   };
 
   if (!orderId || !vendorId) {
@@ -285,7 +290,9 @@ export async function POST(request: Request) {
       vendorId,
       reason: reason?.trim() || undefined,
       manualRefund: manualRefund === true,
-      itemReturned: itemReturned === true,
+      returnOverride: overrideReason?.trim()
+        ? { by: uid, reason: overrideReason.trim().slice(0, 500) }
+        : null,
     });
     return NextResponse.json({ ok: true, refund });
   } catch (error) {

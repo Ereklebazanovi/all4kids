@@ -617,9 +617,14 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
      შემთხვევითი დაჭერა ძვირი ჯდება. */
   const [selected, setPending] = useState<CancellationRow | null>(null);
   const pending = selected ? rows.find((row) => row.orderId === selected.orderId && row.vendorId === selected.vendorId) ?? selected : null;
-  /* ორი კითხვა ფანჯარაში. ორივე ყოველ გახსნაზე თავიდან იწყება: წინა
-     ჩანაწერზე მონიშნული „ნივთი დაბრუნდა" სხვა ჩანაწერზე ტყუილი იქნებოდა. */
-  const [itemReturned, setItemReturned] = useState(false);
+  /* ფანჯრის კითხვები. ყოველ გახსნაზე თავიდან იწყება: წინა ჩანაწერზე
+     ჩაწერილი გამონაკლისი სხვა ჩანაწერზე ტყუილი იქნებოდა.
+
+     დაბრუნებაზე თანხა მაღაზიის დასტურის შემდეგ ბრუნდება. თუ ის ჯერ არ არის,
+     ადმინს შეუძლია მის გარეშე დააბრუნოს, მაგრამ მხოლოდ მიზეზით, რომელიც
+     მისი სახელით ინახება (დამკვეთის შენიშვნა, 30.10.2026). */
+  const [overrideOn, setOverrideOn] = useState(false);
+  const [overrideReason, setOverrideReason] = useState("");
   const [manualRefund, setManualRefund] = useState(false);
   /* რა მოხდა ბოლო გატარებაზე. რიგი ხშირად სწორედ ამ ჩანაწერით ცარიელდება
      და სექცია ქრება, ანუ დადასტურება სხვაგან ვერ გამოჩნდებოდა: ცოცხალ
@@ -630,7 +635,8 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
   const [rejecting, setRejecting] = useState<CancellationRow | null>(null);
 
   function open(row: CancellationRow) {
-    setItemReturned(false);
+    setOverrideOn(false);
+    setOverrideReason("");
     setManualRefund(false);
     setError("");
     setDone("");
@@ -656,7 +662,9 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
             vendorId: row.vendorId,
             reason: row.reason,
             manualRefund,
-            itemReturned: row.kind === "return" && itemReturned,
+            ...(row.kind === "return" && !row.returnConfirmation && overrideOn
+              ? { overrideReason: overrideReason.trim() }
+              : {}),
           }),
         })
       );
@@ -835,6 +843,19 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                 </p>
               )}
 
+              {/* მაღაზიის დასტური: თანხა მის გარეშე ჩვეულებრივ არ ბრუნდება */}
+              {isReturn && (
+                <p className={cn("text-sm", row.returnConfirmation ? "text-mint-800" : "text-accent-800")}>
+                  {row.returnConfirmation
+                    ? `მაღაზიამ ნივთის მიღება დაადასტურა ${formatDateTime(row.returnConfirmation.at)}: ${
+                        row.returnConfirmation.condition === "ok"
+                          ? "ნივთი წესრიგშია"
+                          : "ნივთი დაზიანებული ან არასრულია"
+                      }${row.returnConfirmation.note ? `. შენიშვნა: ${row.returnConfirmation.note}` : ""}`
+                    : "მაღაზიას ნივთის მიღება ჯერ არ დაუდასტურებია."}
+                </p>
+              )}
+
               <ul className="flex flex-col gap-0.5">
                 {row.items.map((item) => (
                   <li key={item.productId} className="tnum text-sm text-gray-700">
@@ -886,7 +907,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                     {!row.bankPaid &&
                       " ეს გადახდა ბანკთან კავშირის გარეშე მოხდა, ამიტომ თანხა ავტომატურად ვერ დაბრუნდება."}
                     {isReturn &&
-                      " თანხა მხოლოდ მაშინ ბრუნდება, როცა ნივთი ვენდორს დაუბრუნდება."}
+                      " თანხა მხოლოდ მაშინ ბრუნდება, როცა მაღაზია ნივთის მიღებას დაადასტურებს."}
                   </>
                 ) : (
                   isReturn
@@ -971,7 +992,11 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
         tone="danger"
         busy={pendingBusy}
         busyLabel={auto ? "ბანკს ვუგზავნით" : "ინახება"}
-        confirmDisabled={pending?.kind === "return" && !itemReturned}
+        confirmDisabled={
+          pending?.kind === "return" &&
+          !pending.returnConfirmation &&
+          !(overrideOn && overrideReason.trim())
+        }
         error={pending && error ? error : undefined}
         onConfirm={() => pending && confirm(pending)}
         onCancel={() => {
@@ -981,14 +1006,41 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
       >
         {pending && (
           <div className="flex flex-col gap-3">
-            {pending.kind === "return" && (
-              <Checkbox
-                checked={itemReturned}
-                onChange={(event) => setItemReturned(event.target.checked)}
-              >
-                ვენდორთან გადავამოწმე: ნივთი მას დაუბრუნდა.
-              </Checkbox>
-            )}
+            {pending.kind === "return" &&
+              (pending.returnConfirmation ? (
+                <Notice tone="success">
+                  მაღაზიამ ნივთის მიღება დაადასტურა{" "}
+                  {formatDateTime(pending.returnConfirmation.at)}:{" "}
+                  {pending.returnConfirmation.condition === "ok"
+                    ? "ნივთი წესრიგშია"
+                    : "ნივთი დაზიანებული ან არასრულია"}
+                  {pending.returnConfirmation.note
+                    ? `. შენიშვნა: ${pending.returnConfirmation.note}`
+                    : ""}
+                </Notice>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <Notice tone="pending">
+                    მაღაზიას ჯერ არ დაუდასტურებია, რომ ნივთი მიიღო. ჩვეულებრივ
+                    თანხა მხოლოდ მისი დასტურის შემდეგ ბრუნდება.
+                  </Notice>
+                  <Checkbox
+                    checked={overrideOn}
+                    onChange={(event) => setOverrideOn(event.target.checked)}
+                  >
+                    მაღაზიის დასტურის გარეშე ვაბრუნებ
+                  </Checkbox>
+                  {overrideOn && (
+                    <Input
+                      aria-label="რატომ ბრუნდება თანხა მაღაზიის დასტურის გარეშე"
+                      value={overrideReason}
+                      onChange={(event) => setOverrideReason(event.target.value)}
+                      placeholder="მიზეზი, მაგალითად: მყიდველმა გაგზავნის ქვითარი გამოგზავნა"
+                      maxLength={500}
+                    />
+                  )}
+                </div>
+              ))}
 
             {pendingBusy && auto && (
               <Notice tone="info">

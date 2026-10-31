@@ -10,6 +10,9 @@ export type NotificationType =
   | "order.cancelled"
   | "order.cancelRequested"
   | "order.returnRequested"
+  /* მაღაზიამ პანელიდან დაადასტურა, რომ დაბრუნებული ნივთი მიიღო. ადმინისთვის
+     ეს სიგნალია, რომ თანხის დაბრუნება შეიძლება. */
+  | "order.returnConfirmed"
   /* ადმინმა გაუქმების ან დაბრუნების მოთხოვნაზე უარი თქვა. ფული არ მოძრაობს,
      მაგრამ მოთხოვნის ავტორი პასუხს ელოდება. */
   | "order.requestRejected"

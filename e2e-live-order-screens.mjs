@@ -121,6 +121,20 @@ try {
   check("L4-02: თარიღი თბილისის სარტყელზეა",(await text()).includes("გადარიცხვისთვის ხელმისაწვდომი გახდება 3 ნოემბერს, თუ მყიდველი ნივთს არ დააბრუნებს."));
   check("L7-01: დაბრუნებული და გაუქმებული სხვადასხვა ბეჯია",await evaluate("const badges=[...document.querySelectorAll('main span')];return badges.some(b=>b.textContent==='დაბრუნებული'&&b.classList.contains('bg-gray-100'))&&badges.some(b=>b.textContent==='გაუქმებული');"));
   await sweep("vendor-orders");
+  /* მაღაზიის დასტური დაბრუნებულ ნივთზე. API ჩანაცვლებულია: ნამდვილი გამოძახება
+     ნამდვილ ადმინებს შეტყობინებას დაუწერდა, ეს ტესტი კი მათ ყუთს არ ასუფთავებს.
+     სერვერის მხარე e2e-orders-ის მე-10 სცენარშია. */
+  mock={ok:true};mockStatus=200;await send("Fetch.enable",{patterns:[{urlPattern:"*/api/vendor/orders/return-received",requestStage:"Request"}]});
+  check("მაღაზიას დაბრუნებაზე „ნივთი დამიბრუნდა“ აქვს",await until(()=>clickText("ნივთი დამიბრუნდა")));
+  check("მდგომარეობის არჩევამდე დადასტურება დაკეტილია",await until(()=>evaluate("return [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='დადასტურება'&&b.disabled) && !document.querySelector('dialog[open] input[type=radio]:checked');")));
+  await evaluate("document.querySelectorAll('dialog[open] input[type=radio]')[1].click();return true;");
+  check("დაზიანებულზე შენიშვნის გარეშე დაკეტილია",await until(()=>evaluate("return [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='დადასტურება'&&b.disabled) && !!document.querySelector('dialog[open] input[type=radio]:checked');")));
+  await fill('dialog[open] textarea',`${tag} ყუთი დაზიანებულია`);
+  check("შენიშვნის შემდეგ დადასტურება იხსნება",await until(()=>evaluate("return [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='დადასტურება'&&!b.disabled);")));
+  await sweep("vendor-return-confirm");
+  await clickText("დადასტურება","dialog[open]");
+  check("დასტურის შემდეგ ბარათი თარიღს აჩვენებს და ღილაკი ქრება",await until(async()=>(await text()).includes("ნივთის მიღება დაადასტურეთ") && !await evaluate("return !!document.querySelector('dialog[open]') || [...document.querySelectorAll('main button')].some(b=>b.textContent.trim()==='ნივთი დამიბრუნდა');")));
+  await send("Fetch.disable");
 
   await login(buyer,"/orders");
   check("L0-03: ისტორიის ნომერი რვა სიმბოლოა",await until(()=>evaluate(`return [...document.querySelectorAll('main .font-mono')].some(el=>el.textContent.trim()===${JSON.stringify(orderRefs[0].id.slice(0,8))});`)));
@@ -146,7 +160,13 @@ try {
   check("30-ლარიანი ზღვარი ადმინის რიგში აღარ ჩანს",!(await text()).includes("ლარამდე ნივთი უმიზეზოდ არ ბრუნდება"));
   await clickOwnRow(1,"დაბრუნების დადასტურება");
   check("L6-04/L6-05: ფანჯრის სახელი და ღილაკი სწორია",await until(()=>evaluate("return document.querySelector('dialog[open]')?.textContent.includes('თანხის დაბრუნება მყიდველისთვის');")));
-  check("ნივთის მიღების მონიშვნა კვლავ აუცილებელია",await evaluate("return [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='თანხის დაბრუნება მყიდველისთვის'&&b.disabled);"));await clickText("დახურვა","dialog[open]");
+  check("მაღაზიის დასტურის გარეშე თანხა დაკეტილია",await evaluate("return [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='თანხის დაბრუნება მყიდველისთვის'&&b.disabled);"));
+  check("რიგში ჩანს, რომ მაღაზიას ჯერ არ დაუდასტურებია",(await text()).includes("მაღაზიას ნივთის მიღება ჯერ არ დაუდასტურებია."));
+  await evaluate("document.querySelector('dialog[open] input[type=checkbox]').click();return true;");
+  check("გამონაკლისი მიზეზის გარეშე დაკეტილია",await until(()=>evaluate("return !!document.querySelector('dialog[open] input:not([type])') && [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='თანხის დაბრუნება მყიდველისთვის'&&b.disabled);")));
+  await fill('dialog[open] input:not([type])',`${tag} მყიდველს ქვითარი აქვს`);
+  check("მიზეზის შემდეგ გამონაკლისი იხსნება",await until(()=>evaluate("return [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='თანხის დაბრუნება მყიდველისთვის'&&!b.disabled);")));
+  await clickText("დახურვა","dialog[open]");
   await sweep("admin-queue");
   await clickOwnRow(0,"უარი");await until(()=>evaluate("return !!document.querySelector('dialog[open] textarea');"));await fill('dialog[open] textarea',`${tag} სატესტო უარი`);await clickText("უარის გაგზავნა","dialog[open]");
   check("L6-06: მოქმედება რიგს და მენიუს აახლებს",await until(async()=>!(await subs[0].get()).data().cancelRequested) && await until(()=>evaluate("return performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/admin/orders/cancellations')).length===2;")));
@@ -157,12 +177,13 @@ try {
   await subs[1].update({returnRequested:false});
   mock={rows:[]};mockStatus=200;await send("Fetch.enable",{patterns:[{urlPattern:"*/api/admin/orders/cancellations",requestStage:"Request"}]});await goto("/admin");await wait(600);
   check("L6-06: ნულზე ბლოკი და ბეჯი იმალება",!(await text()).includes("პასუხს ელოდება") && await evaluate("return !document.querySelector('a[href=\"/admin/orders\"] .bg-accent-100');"));
-  mock={rows:initialRows.filter(row=>row.vendorId===vendor.uid&&row.kind==="return").map(row=>({...row,bankPaid:true,refundStarted:false})),limited:true};holdResponse=true;await goto("/admin/orders");
+  mock={rows:initialRows.filter(row=>row.vendorId===vendor.uid&&row.kind==="return").map(row=>({...row,bankPaid:true,refundStarted:false,returnConfirmation:{at:stamp,condition:"ok",note:""}})),limited:true};holdResponse=true;await goto("/admin/orders");
   check("L6-06: დაგვიანებულ პასუხამდე ჩატვირთვა ჩანს",await until(async()=>(await text()).includes("მოთხოვნები იტვირთება")));
   holdResponse=false;releaseResponse?.();
   check("L6-06: შეზღუდულ პასუხს სრული რაოდენობა არ ეწერება",await until(()=>evaluate("return document.querySelector('a[href=\"/admin/orders\"] .bg-accent-100')?.textContent==='1+';")));
   postFailure={error:"სატესტო საბანკო მოთხოვნა ვერ შესრულდა. გადაამოწმეთ ბანკში."};await clickOwnRow(1,"დაბრუნების დადასტურება");
-  await until(()=>evaluate("const box=document.querySelector('dialog[open] input[type=checkbox]');box?.click();return !!box;"));await clickText("თანხის დაბრუნება მყიდველისთვის","dialog[open]");
+  check("მაღაზიის დასტურით თანხა გამონაკლისის გარეშე იხსნება",await until(()=>evaluate("const d=document.querySelector('dialog[open]');return !!d && d.textContent.includes('მაღაზიამ ნივთის მიღება დაადასტურა') && !d.querySelector('input[type=checkbox]') && [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='თანხის დაბრუნება მყიდველისთვის'&&!b.disabled);")));
+  await clickText("თანხის დაბრუნება მყიდველისთვის","dialog[open]");
   check("ბანკის შეცდომა დაწყებულ დაბრუნებად არ ცხადდება, ხელით აღრიცხვის გზა რჩება",await until(()=>evaluate("const d=document.querySelector('dialog[open]');return d?.textContent.includes('თანხა უკვე დავაბრუნე ხელით manager.bog.ge-ზე.')&&!d.textContent.includes('ბანკს ეს დაბრუნება უკვე გაეგზავნა');")));postFailure=null;await clickText("დახურვა","dialog[open]");
   mock={rows:[],incomplete:true};await goto("/admin/orders");check("L6-06: ნაწილობრივ ჩავარდნილი პასუხი არ იმალება",await until(async()=>(await text()).includes("მოთხოვნები სრულად ვერ ჩაიტვირთა")));
   mockStatus=503;await goto("/admin/orders");check("L6-06: შეცდომა ცარიელ რიგად არ იმალება",await until(async()=>(await text()).includes("მოთხოვნები სრულად ვერ ჩაიტვირთა")));

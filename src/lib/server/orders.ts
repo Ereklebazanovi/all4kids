@@ -85,6 +85,28 @@ export function assertOpenRequest(sub: SubOrder): void {
 }
 
 /**
+ * დაბრუნების თანხა მხოლოდ მაშინ ბრუნდება, თუ ნივთის მიღება დოკუმენტირებულია.
+ *
+ * ორი გზაა და ორივე ჩანაწერზე რჩება: მაღაზიამ პანელიდან დაადასტურა
+ * (`returnConfirmation`), ან ადმინმა თავისი სახელით და მიზეზით გადაწყვიტა
+ * (`returnOverride`, მაგალითად გაგზავნის ქვითარი, წესები 10.7). დამკვეთის
+ * შენიშვნით (30.10.2026), დავის შემთხვევაში მტკიცება ადმინზე არ უნდა იყოს.
+ * შემოწმება ორ ადგილასაა: ბანკამდე (`cancelWithRefund`) და გაუქმების
+ * ტრანზაქციაში, რომ ბანკამდე წასული თანხა დაუსაბუთებელი არასდროს იყოს.
+ */
+export function assertReturnSettleable(
+  sub: SubOrder,
+  override: { reason: string } | null | undefined
+): void {
+  if (!sub.returnRequested || sub.returnConfirmation) return;
+  if (!override?.reason.trim()) {
+    throw new CancelError(
+      "მაღაზიას ჯერ არ დაუდასტურებია, რომ ნივთი მიიღო. დაელოდეთ დასტურს, ან, თუ თანხის დაბრუნება მის გარეშე აუცილებელია (მაგალითად, მყიდველს გაგზავნის ქვითარი აქვს), მიუთითეთ მიზეზი."
+    );
+  }
+}
+
+/**
  * მყიდველის შეტყობინების ბმული: შეკვეთის პირადი გვერდი, ან სია.
  *
  * `/orders` მხოლოდ იმ ბრაუზერში მუშაობს, სადაც შეკვეთა გაფორმდა: სტუმრის
@@ -1151,6 +1173,9 @@ export async function requestReturn(
       returnReason: reason,
       returnRequestedAt: now,
       rejectedRequest: null,
+      /* წინა (უარყოფილი) მოთხოვნის დასტური ამ მოთხოვნას არ ეკუთვნის */
+      returnConfirmation: null,
+      returnOverride: null,
       updatedAt: now,
     });
   });
@@ -1178,6 +1203,73 @@ export async function requestReturn(
       href: "/vendor/orders",
     },
   ]);
+}
+
+/** ნივთის მდგომარეობის შენიშვნის ჭერი: ადმინი მას რიგში კითხულობს */
+const MAX_RETURN_NOTE = 500;
+
+/**
+ * მაღაზია ადასტურებს, რომ დაბრუნებული ნივთი მიიღო.
+ *
+ * ეს ჩანაწერია და არა ფული: თანხას ისევ ადმინი აბრუნებს, მაგრამ მხოლოდ ამ
+ * დასტურის შემდეგ (`assertReturnSettleable`). მდგომარეობა სავალდებულოა,
+ * „დაზიანებულზე“ კი შენიშვნაც: სწორედ ეს ფაქტი გადაწყვეტს, დაკმაყოფილდეს თუ
+ * არა მოთხოვნა, და დავისას ის მაღაზიის სიტყვით უნდა იყოს ჩაწერილი, არა
+ * ადმინის. დასტური ერთხელ იწერება და მერე აღარ იცვლება.
+ */
+export async function confirmReturnBySeller(
+  orderId: string,
+  vendorId: string,
+  input: { condition: "ok" | "damaged"; note: string }
+): Promise<void> {
+  const condition = input.condition === "damaged" ? "damaged" : "ok";
+  const note = input.note.trim().slice(0, MAX_RETURN_NOTE);
+  if (condition === "damaged" && !note) {
+    throw new CancelError("აღწერეთ, რა სჭირს ნივთს: ადმინისტრაცია ამის მიხედვით გადაწყვეტს.");
+  }
+
+  const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
+  const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
+  let buyerName = "";
+
+  await adminDb.runTransaction(async (tx) => {
+    buyerName = "";
+    const [orderSnap, subSnap] = await Promise.all([tx.get(orderRef), tx.get(subRef)]);
+    if (!orderSnap.exists || !subSnap.exists) {
+      throw new CancelError("შეკვეთა ვერ მოიძებნა");
+    }
+    const sub = subSnap.data() as SubOrder;
+    if (sub.status === "cancelled") {
+      throw new CancelError("ეს შეკვეთა უკვე დახურულია.");
+    }
+    if (!sub.returnRequested) {
+      throw new CancelError("ამ შეკვეთაზე დაბრუნების მოთხოვნა აღარ არის. განაახლეთ გვერდი.");
+    }
+    if (sub.returnConfirmation) {
+      throw new CancelError("ნივთის მიღება უკვე დადასტურებულია.");
+    }
+    buyerName = (orderSnap.data() as Order).customerName?.trim() ?? "";
+    const now = Date.now();
+    tx.update(subRef, {
+      returnConfirmation: { at: now, condition, note },
+      updatedAt: now,
+    });
+  });
+
+  /* ადმინისთვის ეს სიგნალია, რომ თანხის დაბრუნება შეიძლება. მაღაზია და
+     მყიდველი სახელით, როგორც ადმინის ყველა შეტყობინებაში (AGENTS.md). */
+  const shop = await shopNameForNotice(vendorId);
+  await notify(
+    (await adminUids()).map((uid) => ({
+      uid,
+      type: "order.returnConfirmed" as const,
+      title: orderNoticeTitle("მაღაზიამ დაბრუნებული ნივთი მიიღო", orderId),
+      body: `${shop || "მაღაზია"}, ${buyerName || "მყიდველი"}: ${
+        condition === "ok" ? "ნივთი წესრიგშია" : "ნივთი დაზიანებული ან არასრულია"
+      }${note ? `. შენიშვნა: ${note}` : ""}. თანხის დაბრუნება ახლა შეიძლება.`,
+      href: "/admin/orders",
+    }))
+  );
 }
 
 /**
@@ -1472,7 +1564,9 @@ export async function requestCancelByBuyer(
  * 1. **გადახდილი შეკვეთა დაბრუნების ჩანაწერის გარეშე არ უქმდება.** ადრე
  *    გაუქმება ბალანსს აკლებდა და მყიდველს „ფული ბრუნდება"-ს სწერდა,
  *    ფულს კი არავინ აბრუნებდა, თუ ადმინს ბანკში შესვლა დაავიწყდებოდა.
- * 2. **დაბრუნება ნივთის დაბრუნებამდე არ ტარდება** (`itemReturned`).
+ * 2. **დაბრუნება ნივთის დაბრუნებამდე არ ტარდება:** მაღაზიამ პანელიდან უნდა
+ *    დაადასტუროს (`returnConfirmation`), ან ადმინმა მიზეზით გადაწყვიტოს
+ *    (`returnOverride`).
  *    სხვაგვარად მყიდველი თანხასაც იღებდა და ნივთსაც იტოვებდა.
  * 3. **მოთხოვნის გარეშე არაფერი უქმდება** (`assertOpenRequest`).
  */
@@ -1483,11 +1577,14 @@ export async function cancelSubOrder(
     reason?: string;
     /** რა დაუბრუნდა მყიდველს. გადახდილ შეკვეთაზე სავალდებულოა. */
     refund?: SubOrderRefund | null;
-    /** ადმინმა დაადასტურა, რომ ნივთი ვენდორს დაუბრუნდა */
-    itemReturned?: boolean;
+    /**
+     * ადმინი თანხას მაღაზიის დასტურის გარეშე აბრუნებს, მიზეზით. მხოლოდ
+     * დაბრუნებაზე და მხოლოდ მაშინ, თუ მაღაზიას ჯერ არ დაუდასტურებია.
+     */
+    returnOverride?: { by: string; reason: string } | null;
   } = {}
 ): Promise<void> {
-  const { reason, refund = null, itemReturned = false } = options;
+  const { reason, refund = null, returnOverride = null } = options;
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
 
@@ -1526,11 +1623,7 @@ export async function cancelSubOrder(
       throw new CancelError("ეს შეკვეთა უკვე გაუქმებულია");
     }
     assertOpenRequest(sub);
-    if (sub.returnRequested && !itemReturned) {
-      throw new CancelError(
-        "ჯერ დაადასტურეთ, რომ ნივთი ვენდორს დაუბრუნდა. თანხა მხოლოდ ამის შემდეგ ბრუნდება."
-      );
-    }
+    assertReturnSettleable(sub, returnOverride);
 
     const paid = order.paymentStatus === "paid";
     const owed = sub.itemsTotal + sub.deliveryFee;
@@ -1569,6 +1662,10 @@ export async function cancelSubOrder(
       ...(reason ? { cancelReason: reason } : {}),
       ...(paid && refund ? { refund } : {}),
       ...(sub.returnRequested ? { returnReceivedAt: now } : {}),
+      /* გამონაკლისი ჩანაწერზე რჩება: ვინ, რატომ, როდის */
+      ...(sub.returnRequested && !sub.returnConfirmation && returnOverride
+        ? { returnOverride: { ...returnOverride, at: now } }
+        : {}),
     });
 
     /* ბალანსი მხოლოდ მაშინ იცვლება, თუ გადახდისას გაიზარდა.

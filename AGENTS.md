@@ -304,8 +304,17 @@ inside the catalog once a parent is selected.
   fallback and is recorded as `method: "manual"`. Two rules live in the
   transaction, not only in the dialog: a paid sub-order cannot be cancelled
   without a refund record, and a buyer return cannot be settled until the
-  admin confirms the item came back (`returnReceivedAt`), or the buyer keeps
-  both the item and the money. A return never restores stock, while a
+  **shop** confirms the item came back, or the buyer keeps both the item and
+  the money. The shop presses "ნივთი დამიბრუნდა" in its own panel and states
+  the condition (`returnConfirmation`: ok, or damaged with a required note),
+  because the shop is the one holding the parcel; the old admin checkbox
+  ("I checked with the vendor by phone") left no trace of who said what.
+  Only the shop's own uid can confirm, never an admin on its behalf. The
+  admin keeps one way around it for a shop that does not answer while the
+  buyer holds a postal receipt, and that way costs a written reason stored
+  with the admin's uid (`returnOverride`); a blank reason is refused in
+  `assertReturnSettleable`, which the refund precheck and the
+  `cancelSubOrder` transaction both call. A return never restores stock, while a
   cancellation does: a cancelled parcel never left the shop, a returned item
   was with the buyer and may come back damaged (the live test of 20 Oct put a
   "damaged" return straight back on sale), so the vendor adds it back

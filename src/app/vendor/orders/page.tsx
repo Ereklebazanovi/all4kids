@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, MapPin, Phone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
+  confirmReturnReceived,
   getVendorOrders,
   requestCancel,
   withdrawCancel,
@@ -13,6 +14,7 @@ import {
 import { PanelHeading } from "@/components/panel/PanelShell";
 import { Button } from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { Checkbox, Field, Textarea } from "@/components/ui/Field";
 import LoadError from "@/components/ui/LoadError";
 import {
   Badge,
@@ -172,6 +174,12 @@ export default function VendorOrdersPage() {
      ინახება, რომ შეცდომა იმავე ბარათში გამოჩნდეს, სადაც ღილაკს დააჭირეს,
      და არა გვერდის თავში, სადაც გრძელ სიაში ის ვერავინ დაინახავდა. */
   const [failed, setFailed] = useState<{ orderId: string; message: string } | null>(null);
+  /* რომელ დაბრუნებას ადასტურებს მაღაზია ახლა, და რა მდგომარეობაში მიიღო
+     ნივთი. მდგომარეობა არჩევის გარეშე იწყება: წინასწარ მონიშნული „წესრიგშია"
+     ერთი დაჭერით დაზიანებულ ნივთსაც „წესრიგში" ჩაწერდა. */
+  const [receiving, setReceiving] = useState<VendorOrder | null>(null);
+  const [condition, setCondition] = useState<"ok" | "damaged" | null>(null);
+  const [conditionNote, setConditionNote] = useState("");
   /* რომელ ნაბიჯს ადასტურებს ვენდორი ახლა. `null` ნიშნავს დახურულ ფანჯარას. */
   const [stepping, setStepping] = useState<{
     order: VendorOrder;
@@ -245,6 +253,30 @@ export default function VendorOrdersPage() {
             : item
         )
       );
+    } catch (error) {
+      setFailed({ orderId: order.orderId, message: actionError(error) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /* მაღაზია ადასტურებს, რომ დაბრუნებული ნივთი მიიღო. თანხას ადმინი
+     მხოლოდ ამის შემდეგ აბრუნებს (დამკვეთის შენიშვნა, 30.10.2026): ადრე ამას
+     ადმინი ტელეფონით არკვევდა და სისტემაში კვალი არ რჩებოდა. */
+  async function confirmReceived(order: VendorOrder, state: "ok" | "damaged", note: string) {
+    setBusyId(order.orderId);
+    setFailed(null);
+    try {
+      await withTimeout(confirmReturnReceived(order.orderId, order.vendorId, state, note));
+      setRetained((previous) => new Set(previous).add(order.orderId));
+      setOrders((previous) =>
+        previous.map((item) =>
+          item.orderId === order.orderId
+            ? { ...item, returnConfirmation: { at: Date.now(), condition: state, note } }
+            : item
+        )
+      );
+      setReceiving(null);
     } catch (error) {
       setFailed({ orderId: order.orderId, message: actionError(error) });
     } finally {
@@ -486,15 +518,40 @@ export default function VendorOrdersPage() {
                   <div className="flex flex-col gap-2 border-t border-gray-200 p-4">
                     {/* შედეგს არ ჰპირდება: ადმინს მყიდველის მოთხოვნაზე
                         უარის თქმაც შეუძლია (j6-flows F9). */}
-                    <Notice tone="pending">
-                      მყიდველმა ნივთის დაბრუნება მოითხოვა. ადმინისტრაცია
-                      დაგიკავშირდებათ დეტალების შესათანხმებლად. თანხა ბალანსს
-                      მხოლოდ ნივთის დაბრუნების შემდეგ დააკლდება.
-                    </Notice>
+                    {order.returnConfirmation ? (
+                      <Notice tone="success">
+                        ნივთის მიღება დაადასტურეთ{" "}
+                        {formatDateTime(order.returnConfirmation.at)}. ადმინისტრატორი
+                        მყიდველს თანხას დაუბრუნებს და ბალანსს{" "}
+                        {gel(order.vendorEarnings)} დააკლდება.
+                      </Notice>
+                    ) : (
+                      <Notice tone="pending">
+                        მყიდველმა ნივთის დაბრუნება მოითხოვა. ადმინისტრაცია
+                        დაგიკავშირდებათ დეტალების შესათანხმებლად. როცა ნივთი
+                        მოგივათ, დააჭირეთ „ნივთი დამიბრუნდა": თანხა მყიდველს
+                        ამის შემდეგ დაუბრუნდება, ბალანსიც მხოლოდ მაშინ შემცირდება.
+                      </Notice>
+                    )}
                     {order.returnReason && (
                       <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
                         მიზეზი: {order.returnReason}
                       </p>
+                    )}
+                    {!order.returnConfirmation && order.status !== "cancelled" && (
+                      <Button
+                        size="sm"
+                        className="w-fit"
+                        disabled={busyId === order.orderId}
+                        onClick={() => {
+                          setCondition(null);
+                          setConditionNote("");
+                          setFailed(null);
+                          setReceiving(order);
+                        }}
+                      >
+                        ნივთი დამიბრუნდა
+                      </Button>
                     )}
                   </div>
                 ) : order.cancelRequested ? (
@@ -696,6 +753,76 @@ export default function VendorOrdersPage() {
           setFailed(null);
         }}
       />
+
+      {/* დაბრუნებული ნივთის მიღება. მდგომარეობის არჩევა სავალდებულოა,
+          დაზიანებულზე შენიშვნაც: ადმინი სწორედ ამით წყვეტს, სრულად
+          დაუბრუნოს თანხა თუ მყიდველს დაუკავშირდეს. */}
+      <ConfirmDialog
+        open={receiving !== null}
+        title="ნივთი დამიბრუნდა"
+        description={
+          receiving
+            ? `#${orderNumber(receiving.orderId)}. დაადასტურეთ მხოლოდ მაშინ, როცა ნივთი ხელში გაქვთ. ამის შემდეგ ადმინისტრატორი მყიდველს თანხას დაუბრუნებს და ბალანსს ${gel(receiving.vendorEarnings)} დააკლდება. მარაგს ნივთი თავისით არ დაემატება: თუ ის ისევ გასაყიდია, მარაგი თავად შეცვალეთ.`
+            : undefined
+        }
+        confirmLabel="დადასტურება"
+        cancelLabel="ჯერ არა"
+        busy={busyId === receiving?.orderId}
+        error={
+          receiving && failed?.orderId === receiving.orderId
+            ? failed.message
+            : undefined
+        }
+        confirmDisabled={
+          condition === null || (condition === "damaged" && !conditionNote.trim())
+        }
+        onConfirm={() =>
+          receiving && condition && confirmReceived(receiving, condition, conditionNote.trim())
+        }
+        onCancel={() => {
+          setReceiving(null);
+          setFailed(null);
+        }}
+      >
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-medium text-gray-800">
+            რა მდგომარეობაში მიიღეთ ნივთი?
+          </legend>
+          <Checkbox
+            type="radio"
+            name="return-condition"
+            checked={condition === "ok"}
+            onChange={() => setCondition("ok")}
+          >
+            წესრიგშია, სრულად
+          </Checkbox>
+          <Checkbox
+            type="radio"
+            name="return-condition"
+            checked={condition === "damaged"}
+            onChange={() => setCondition("damaged")}
+          >
+            დაზიანებულია ან რამე აკლია
+          </Checkbox>
+        </fieldset>
+        <Field
+          label="შენიშვნა"
+          hint={
+            condition === "damaged"
+              ? "აღწერეთ, რა არის დაზიანებული ან რა აკლია. ამას ადმინისტრატორი დაინახავს."
+              : "არჩევითია. ამას ადმინისტრატორი დაინახავს."
+          }
+          required={condition === "damaged"}
+        >
+          <Textarea
+            rows={3}
+            maxLength={500}
+            value={conditionNote}
+            onChange={(event) => setConditionNote(event.target.value)}
+            placeholder="მაგალითად: ყუთი გახსნილია, ნივთი ხელუხლებელია"
+          />
+        </Field>
+      </ConfirmDialog>
 
       {/* ნაბიჯის დადასტურება. იგივე ერთი ფანჯარა მთელ სიაზე, იმავე
           მიზეზით, რაც გაუქმების ფანჯარას აქვს ზემოთ. */}

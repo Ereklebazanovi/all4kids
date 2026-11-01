@@ -1,0 +1,36 @@
+# მიტოვებული გადახდების მარაგის დაბრუნება ყოველ 30 წუთში.
+#
+# შეკვეთის შექმნისას მარაგი იჭრება, ბანკი კი მიტოვებულ გადახდაზე არაფერს
+# გვატყობინებს. Vercel-ის განრიგი ჩვენს გეგმაზე დღეში ერთხელ ეშვება, ამიტომ
+# მიტოვებულ გადახდაში მოხვედრილი ბოლო ცალი დილამდე „ამოიწურა"-დ ჩანდა.
+# ეს გაშვება მას მაქსიმუმ დაახლოებით ერთ საათში აბრუნებს.
+#
+# საჭიროა რეპოზიტორიის საიდუმლო CRON_SECRET, იგივე მნიშვნელობით, რაც
+# Vercel-ში. მის გარეშე გაშვება უბრალოდ გამოტოვდება და შეცდომას არ აგდებს.
+# 30 წუთი შემთხვევით არ არის: დახურული რეპოზიტორიის უფასო ლიმიტი თვეში
+# 2000 წუთია, ყოველი გაშვება კი ერთ წუთად ითვლება (თვეში დაახლოებით 1440).
+
+name: release-stock
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Release expired orders
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://www.all4kids.ge' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not set in the repository secrets, skipping."
+            exit 0
+          fi
+          curl -fsSL --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/release-stock"

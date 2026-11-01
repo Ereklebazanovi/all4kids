@@ -2547,6 +2547,7 @@ async function main() {
   await scenarioNoticeContext();
   await scenarioThread(context);
   await scenarioPayoutAccount(context);
+  await scenarioStaleOrders(context);
 }
 
 /**
@@ -2765,6 +2766,113 @@ async function scenarioPayoutAccount({ adminToken, adminUid, customerToken }) {
     400
   );
   check("ადმინს გადარიცხვების სიის მოთხოვნა ჩვეულებრივ მუშაობს", (await api("/api/admin/payouts", { token: adminToken })).status, 200);
+}
+
+/**
+ * გაჭედილი შეკვეთები და მიტოვებული გადახდა.
+ *
+ * ჩაბარებისწინა მიმოხილვამ (01.11.2026) აჩვენა, რომ უმოქმედობას არავინ
+ * ამჩნევდა: მაღაზია გადახდილ შეკვეთას თუ არ დაადასტურებდა, მყიდველი
+ * უსასრულოდ ელოდებოდა, ბანკი კი მიტოვებულ გადახდაზე არაფერს გვატყობინებს.
+ * თარიღები ბაზაში უკან იწევს, რადგან დღეების ლოდინი ტესტში შეუძლებელია.
+ *
+ * დილის განრიგი აქ მხოლოდ სატესტო მაღაზიაზე ეშვება (`?vendors=`), რომ
+ * ნამდვილ მაღაზიებს შეხსენება არ მიუვიდეთ. სერვერი `CRON_SECRET`-ით უნდა
+ * იყოს გაშვებული, ტესტი კი იგივეს `E2E_CRON_SECRET`-ით იღებს.
+ */
+async function scenarioStaleOrders({ customerToken, adminUid }) {
+  console.log("\n21. გაჭედილი შეკვეთები და მიტოვებული გადახდა");
+  const secret = process.env.E2E_CRON_SECRET;
+  if (!secret) {
+    console.log("  (გამოტოვდა: E2E_CRON_SECRET არ არის მითითებული)");
+    return;
+  }
+  const cron = (path, withSecret = true) =>
+    fetch(`${BASE_URL}${path}`, { headers: withSecret ? { Authorization: `Bearer ${secret}` } : {} })
+      .then(async (response) => ({ status: response.status, data: await response.json().catch(() => ({})) }));
+  check("დილის განრიგი საიდუმლოს გარეშე არ გადის", (await cron("/api/cron/release-expired", false)).status, 401);
+  check("მარაგის განრიგი საიდუმლოს გარეშე არ გადის", (await cron("/api/cron/release-stock", false)).status, 401);
+
+  const vendor = await makeVendor();
+  const vendorToken = await idTokenFor(vendor);
+  const DAY = 24 * 60 * 60 * 1000;
+  const place = async (steps = []) => {
+    const product = await makeProduct(vendor, { stock: 3, price: 10 });
+    const { data } = await checkout(customerToken, [{ productId: product, quantity: 1 }]);
+    await pay(customerToken, data.orderId, true);
+    for (const status of steps) {
+      await api("/api/vendor/orders/status", { token: vendorToken, method: "POST", body: { orderId: data.orderId, vendorId: vendor, status } });
+    }
+    return { orderId: data.orderId, ref: db.collection("orders").doc(data.orderId).collection("subOrders").doc(vendor) };
+  };
+
+  /* ხუთი კალენდარული დღე ყოველთვის მოიცავს მინიმუმ სამ სამუშაო დღეს */
+  const unconfirmed = await place();
+  await unconfirmed.ref.update({ createdAt: Date.now() - 5 * DAY });
+  const unshipped = await place(["confirmed"]);
+  await unshipped.ref.update({ createdAt: Date.now() - 7 * DAY });
+  const undelivered = await place(["confirmed", "shipped"]);
+  await undelivered.ref.update({ shippedAt: Date.now() - 8 * DAY });
+  const unanswered = await place(["confirmed", "shipped", "delivered"]);
+  await api(`/api/orders/${unanswered.orderId}/return`, { token: customerToken, method: "POST", body: { vendorId: vendor, reason: `${TAG} არ მოერგო` } });
+  await unanswered.ref.update({ returnRequestedAt: Date.now() - 6 * DAY });
+  const fresh = await place();
+  const cancelling = await place();
+  await api(`/api/orders/${cancelling.orderId}/cancel`, { token: customerToken, method: "POST", body: { vendorId: vendor, reason: `${TAG} გადავიფიქრე` } });
+  await cancelling.ref.update({ createdAt: Date.now() - 5 * DAY, cancelRequestedAt: Date.now() - 2 * DAY });
+
+  const run = await cron(`/api/cron/release-expired?vendors=${vendor}`);
+  check("დილის შემოწმება გავიდა", run.status, 200);
+  check("გაჭედილია ხუთი", run.data.nudges?.stale, 5);
+  check("მაღაზიას ოთხი შეხსენება (გაუქმება ადმინისაა)", run.data.nudges?.vendorNudges, 4);
+  const stamped = async (item) => (await item.ref.get()).data().nudgedAt ?? {};
+  check("დაუდასტურებელზე შეხსენება ჩაიწერა", typeof (await stamped(unconfirmed)).new, "number");
+  check("გაუგზავნელზე შეხსენება ჩაიწერა", typeof (await stamped(unshipped)).confirmed, "number");
+  check("ჩაუბარებელზე შეხსენება ჩაიწერა", typeof (await stamped(undelivered)).shipped, "number");
+  check("უპასუხო დაბრუნებაზე შეხსენება ჩაიწერა", typeof (await stamped(unanswered)).return, "number");
+  check("ახალ შეკვეთას შეხსენება არ ეხება", Object.keys(await stamped(fresh)).length, 0);
+  check("გაუქმების მოთხოვნაზე მაღაზიას „გააგზავნეთ“ არ მიდის", Object.keys(await stamped(cancelling)).length, 0);
+
+  const reminders = async () =>
+    (await db.collection("users").doc(vendor).collection("notifications").where("type", "==", "order.reminder").get())
+      .docs.map((doc) => doc.data());
+  const vendorNotes = await reminders();
+  check("მაღაზიას ოთხი შეტყობინება მიუვიდა", vendorNotes.length, 4);
+  check(
+    "დაუდასტურებელზე ეწერება, რა გააკეთოს",
+    vendorNotes.some((note) => note.title === `შეკვეთა დადასტურებას ელოდება #${unconfirmed.orderId.slice(0, 8)}` && note.body.includes("დაადასტურეთ და გააგზავნეთ")),
+    true
+  );
+  check(
+    "დაბრუნებაზე „ნივთი დამიბრუნდა“ ეწერება",
+    vendorNotes.some((note) => note.title.startsWith("დაბრუნება თქვენს პასუხს ელოდება") && note.body.includes("ნივთი დამიბრუნდა")),
+    true
+  );
+  const digests = async () =>
+    (await db.collection("users").doc(adminUid).collection("notifications").where("type", "==", "admin.digest").get())
+      .docs.map((doc) => doc.data())
+      .filter((note) => note.body?.includes(TAG))
+      .sort((a, b) => b.createdAt - a.createdAt);
+  const digest = (await digests())[0];
+  check("ადმინს დილის სია მიუვიდა", digest?.title, "ყურადღება სჭირდება: 5 შეკვეთა");
+  check("სიაში გაუქმების მოთხოვნაც არის", digest?.body.includes("გაუქმება თქვენს გადაწყვეტილებას ელოდება: 1"), true);
+  check("სიაში მაღაზიის სახელი და დღეები წერია", /\d+ დღე/.test(digest?.body ?? "") && digest?.body.includes(TAG), true);
+
+  const again = await cron(`/api/cron/release-expired?vendors=${vendor}`);
+  check("მეორე დილით მაღაზიას იგივე აღარ ახსენდება", again.data.nudges?.vendorNudges, 0);
+  check("მაღაზიის შეტყობინებები არ გამრავლდა", (await reminders()).length, 4);
+  check("ადმინს სია ისევ მოდის, სანამ გაჭედილია", again.data.nudges?.stale, 5);
+
+  /* მიტოვებული გადახდა: მარაგი შეკვეთისთანავე იჭრება და ხშირი განრიგი
+     მას ვადის გასვლის შემდეგ აბრუნებს, შემდეგი checkout-ის მოლოდინის გარეშე */
+  const lastOne = await makeProduct(vendor, { stock: 1, price: 10 });
+  const abandoned = await checkout(customerToken, [{ productId: lastOne, quantity: 1 }]);
+  check("ბოლო ცალი დაიკავა", (await readProduct(lastOne)).stock, 0);
+  await db.collection("orders").doc(abandoned.data.orderId).update({ expiresAt: Date.now() - 60 * 1000 });
+  const released = await cron("/api/cron/release-stock");
+  check("ხშირმა განრიგმა მიტოვებული შეკვეთა გაათავისუფლა", released.status === 200 && released.data.released >= 1, true);
+  check("ბოლო ცალი მარაგში დაბრუნდა", (await readProduct(lastOne)).stock, 1);
+  check("მიტოვებული შეკვეთა ვადაგასულია", (await db.collection("orders").doc(abandoned.data.orderId).get()).data().paymentStatus, "expired");
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

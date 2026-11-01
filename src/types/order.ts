@@ -344,6 +344,12 @@ export interface SubOrder {
   returnOverride?: { by: string; reason: string; at: number } | null;
 
   /**
+   * როდის მიუვიდა მაღაზიას შეხსენება გაჭედილ ეტაპზე (`server/order-nudges.ts`).
+   * თითო ეტაპზე ერთხელ: ყოველდღიური განმეორება შეხსენებას ხმაურად აქცევდა.
+   */
+  nudgedAt?: Partial<Record<"new" | "confirmed" | "shipped" | "return", number>>;
+
+  /**
    * რამდენი წერილია ამ ნაწილის მიმოწერაში (`requestThreads`).
    *
    * თავად წერილები აქ არ ინახება, რადგან ამ დოკუმენტს მაღაზიაც და მყიდველიც

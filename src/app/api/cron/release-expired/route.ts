@@ -3,6 +3,7 @@ import { releaseExpiredOrders } from "@/lib/server/orders";
 import { sweepCommunityPosts } from "@/lib/server/community";
 import { sweepSearchMisses } from "@/lib/server/search-misses";
 import { checkSmsBalance } from "@/lib/server/sms";
+import { nudgeStaleOrders } from "@/lib/server/order-nudges";
 
 /**
  * ვადაგასულის გასუფთავება განრიგით.
@@ -24,6 +25,15 @@ import { checkSmsBalance } from "@/lib/server/sms";
  *
  * `CRON_SECRET` სავალდებულოა. მისი გარეშე მარშრუტი მუშაობს, მაგრამ
  * ყოველთვის 401-ს აბრუნებს: ღია endpoint, რომელიც ბაზას წერს, არ გვინდა.
+ *
+ * მეოთხე საქმე გაჭედილი შეკვეთებია (`nudgeStaleOrders`): მაღაზიას
+ * შეხსენება, ადმინს დილის სია. სწორედ ამიტომ არის დილით და დღეში ერთხელ.
+ * მიტოვებული გადახდის მარაგი კი უფრო ხშირად თავისუფლდება, ცალკე მარშრუტით
+ * (`/api/cron/release-stock`), რადგან Vercel-ის ეს განრიგი დღეში ერთხელ ეშვება.
+ *
+ * `?vendors=a,b` მხოლოდ ამ მაღაზიების შეხსენებას ამოწმებს და სხვას არაფერს
+ * აკეთებს. ეს ტესტისთვისაა: ის ცოცხალ ბაზაზე ეშვება და ნამდვილ მაღაზიებს
+ * არ უნდა შეეხოს. იგივე საიდუმლოს ითხოვს.
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -34,6 +44,12 @@ export async function GET(request: Request) {
   }
 
   try {
+    const scoped = new URL(request.url).searchParams.get("vendors");
+    if (scoped) {
+      const vendorIds = scoped.split(",").map((id) => id.trim()).filter(Boolean).slice(0, 10);
+      return NextResponse.json({ nudges: await nudgeStaleOrders({ vendorIds }) });
+    }
+
     /* თანმიმდევრობით და არა პარალელურად: ორივე ერთსა და იმავე ბაზას წერს
        და ღამის სამუშაოს სიჩქარე არავის აინტერესებს. */
     const released = await releaseExpiredOrders();
@@ -42,10 +58,11 @@ export async function GET(request: Request) {
     /* SMS-ის ბალანსი: თუ ამოწურვას უახლოვდება, Sentry ადმინს აფრთხილებს,
        სანამ მყიდველებს ბმული აღარ მიუვათ. ბაზას არ ეხება. */
     const smsBalance = await checkSmsBalance();
+    const nudges = await nudgeStaleOrders();
 
     /* რიცხვები პასუხში ჩანს განზრახ: ჩუმად მომუშავე განრიგი, რომელიც ერთ
        დღეს შეწყვეტს მუშაობას, არავის შეუმჩნევია. */
-    return NextResponse.json({ released, community, searchMisses, smsBalance });
+    return NextResponse.json({ released, community, searchMisses, smsBalance, nudges });
   } catch (error) {
     console.error("release-expired failed", error);
     return NextResponse.json({ error: "ოპერაცია ვერ შესრულდა" }, { status: 500 });

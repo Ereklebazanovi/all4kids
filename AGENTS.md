@@ -347,6 +347,34 @@ inside the catalog once a parent is selected.
   `status`, `vendorId` and every denormalized field are now written by the
   server, so the request body cannot claim them. `src/lib/listing-input.ts`
   holds the form contract both sides read.
+- **Inaction is a state the system must notice, because nobody else will.**
+  The most common marketplace complaint is not a bug but silence: "I paid
+  and nothing happens". A shop got one SMS for a new order and nothing
+  after, so an order it never confirmed, a parcel it never shipped, or a
+  return it never answered sat until somebody happened to open a list. The
+  pre-handover review of 1 Nov 2026 found three such holes, and the rule
+  behind them is worth more than the fixes: for every flow, ask what
+  happens when the person whose turn it is does nothing. The morning cron
+  (`nudgeStaleOrders`, `src/lib/server/order-nudges.ts`) now reminds the
+  shop once per stage (unconfirmed 2 business days, confirmed and unshipped
+  3, shipped and unmarked 7 days, a return unanswered 5) and sends every
+  admin one digest of everything still stuck, buyer cancellations waiting
+  on the admin included. Once per stage is stamped in `nudgedAt` before the
+  notification goes out, so a failed send is not repeated every morning;
+  the admin digest repeats daily on purpose, since it is the admin's list.
+  What counts as stuck is decided in plain `src/lib/order-nudges.mjs` and
+  checked offline by `node nudge-check.mjs`, weekends included, for the
+  same reason the SMS and bank rules are plain files. The queries reuse the
+  payout and request indexes, so no index had to be deployed. The second
+  silence is the bank's: an abandoned BOG payment sends no callback
+  (measured on a live order), so its reserved stock waited for the next
+  checkout or the daily cron and the last unit read "sold out" until
+  morning. Vercel's cron is daily on this plan, so `/api/cron/release-stock`
+  is called every 30 minutes by `.github/workflows/release-stock.yml`, which
+  needs the repository secret `CRON_SECRET` (the same value as in Vercel)
+  and skips quietly without it. Thirty minutes is the free private-repo
+  budget, not a guess. The e2e scenario runs the morning check with
+  `?vendors=` so a test against the live database never reminds a real shop.
 - **A shop's bank account is written on the server only, because changing it
   quietly is how a stolen shop account turns into stolen money.** The
   payouts themselves are safe by construction: the site never sends money

@@ -45,11 +45,6 @@ service cloud.firestore {
        გადარიცხვასაც აჩერებს და ახალი ნივთის დამატებასაც. შემოწმება მხოლოდ
        მაშინ ირთვება, როცა `payout` იცვლება, რომ ძველი ჩანაწერი პროფილის
        სხვა ველის შენახვას არ ბლოკავდეს. */
-    function payoutKept(before, after) {
-      return !after.diff(before).affectedKeys().hasAny(['payout'])
-        || (after.get('payout', {}).get('iban', '') is string
-          && after.get('payout', {}).get('iban', '').size() > 0);
-    }
     function deliveryWithinCap(data) {
       return !('delivery' in data.keys())
         || (data.delivery.tbilisi == null || data.delivery.tbilisi <= 500)
@@ -128,7 +123,13 @@ service cloud.firestore {
 
          საბანკო რეკვიზიტები პირიქით, ვენდორის შესავსებია: ის განაცხადში
          არ იკითხება და პანელში ივსება. */
-      /* ჩამოთვლილია, რისი შეცვლა შეუძლია, და არა რისი არა (j6-vendor V2).
+      /* საბანკო ანგარიში (`payout`) ამ სიიდან ამოვიდა: ის ახლა მხოლოდ
+         `/api/vendor/payout`-ზე იწერება, რომ ყოველ ცვლილებაზე ადმინმაც და
+         მფლობელმაც გაიგონ. მოპარული ანგარიშიდან ფულის გატანა სწორედ
+         რეკვიზიტების ჩუმი შეცვლით იწყება, ბრაუზერის ღია ჩაწერა კი
+         შეტყობინებას გვერდს აუვლიდა.
+
+         ჩამოთვლილია, რისი შეცვლა შეუძლია, და არა რისი არა (j6-vendor V2).
          ძველი სია ცალკეულ ველებს კეტავდა, და ყველაფერი, რაც მასში არ
          მოხვდა, ღია რჩებოდა: ხელშეკრულებაზე თანხმობის ჩანაწერი
          (`acceptedTerms`), მფლობელი, გაყინული მისამართი, შეჩერების მიზეზი
@@ -138,10 +139,9 @@ service cloud.firestore {
         || (isSelf(vendorId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'businessName', 'description', 'contacts', 'website', 'address',
-            'logoUrl', 'delivery', 'payout', 'updatedAt'
+            'logoUrl', 'delivery', 'updatedAt'
           ])
-          && deliveryWithinCap(request.resource.data)
-          && payoutKept(resource.data, request.resource.data));
+          && deliveryWithinCap(request.resource.data));
       allow delete: if isAdmin();
 
       // ფინანსური ჟურნალი, წერს მხოლოდ სერვერი (Admin SDK)

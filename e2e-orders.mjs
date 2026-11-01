@@ -2546,6 +2546,7 @@ async function main() {
   await scenarioMoneyRounding(context);
   await scenarioNoticeContext();
   await scenarioThread(context);
+  await scenarioPayoutAccount(context);
 }
 
 /**
@@ -2679,6 +2680,91 @@ async function scenarioThread({ customerToken, adminToken, vendorId, customerUid
   const closed = await api(`/api/admin/orders/messages?${query}`, { token: adminToken });
   check("დახურულზე მიმოწერა ისევ იკითხება", closed.data.messages?.length, 3);
   check("დახურულზე მიმოწერა დახურულად ჩანს", closed.data.open, false);
+}
+
+/** ქართული IBAN ნამდვილი საკონტროლო ციფრებით: ბანკის კოდი და 16 ციფრი */
+function validIban(bank, account) {
+  const numeric = `${bank}${account}GE00`.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
+  let rest = 0;
+  for (const digit of numeric) rest = (rest * 10 + Number(digit)) % 97;
+  return `GE${String(98 - rest).padStart(2, "0")}${bank}${account}`;
+}
+
+/**
+ * მაღაზიის საბანკო ანგარიში: ერთადერთი გზა სერვერზეა და ყოველ ცვლილებას
+ * ორი მხარე იგებს. ანგარიშის მოპარვის ყველაზე ღირებული ნაბიჯი შემოსავლის
+ * სხვა ანგარიშზე გადამისამართებაა, ამიტომ ცვლილება ჩუმი არ უნდა იყოს.
+ * ბრაუზერის პირდაპირი ჩაწერის აკრძალვას (`firestore.rules`) ცოცხალ წესებზე
+ * `rules-payout-check` ამოწმებს, წესების გამოქვეყნების შემდეგ.
+ */
+async function scenarioPayoutAccount({ adminToken, adminUid, customerToken }) {
+  console.log("\n20. მაღაზიის საბანკო ანგარიში");
+
+  const vendor = await makeVendor();
+  const token = await idTokenFor(vendor);
+  const ref = db.collection("vendors").doc(vendor);
+  const save = (body, as = token) => api("/api/vendor/payout", { token: as, method: "POST", body });
+  const first = validIban("TB", "1111222233334444");
+  const second = validIban("BG", "5555666677778888");
+  const notes = async (uid) =>
+    (await db.collection("users").doc(uid).collection("notifications").where("type", "==", "vendor.payoutAccount").get())
+      .docs.map((doc) => doc.data())
+      .filter((note) => note.body?.includes(first.slice(-4)) || note.body?.includes(second.slice(-4)));
+
+  check("შესვლის გარეშე არ გადის", (await api("/api/vendor/payout", { method: "POST", body: { iban: first, accountHolder: "x" } })).status, 401);
+  check("მყიდველს მაღაზია არ აქვს", (await save({ iban: first, accountHolder: `${TAG} მფლობელი` }, customerToken)).status, 400);
+  check("არასწორი ნომერი არ გადის", (await save({ iban: "GE00TB1111222233334444", accountHolder: `${TAG} მფლობელი` })).status, 400);
+  check("მფლობელის გარეშე არ გადის", (await save({ iban: first, accountHolder: "  " })).status, 400);
+
+  const set = await save({ iban: ` ${first.toLowerCase()} `, accountHolder: `${TAG} მფლობელი` });
+  check("ანგარიში მიეთითა", set.status, 200);
+  check("პასუხი ცვლილებას ამბობს", set.data.changed, true);
+  const afterFirst = (await ref.get()).data().payout;
+  check("ნომერი ნორმალიზებულად ჩაიწერა", afterFirst?.iban, first);
+  check("პირველ შევსებას შეცვლის თარიღი არ აქვს", afterFirst?.changedAt ?? null, null);
+  check(
+    "ადმინს „მიუთითა“ ეწერება",
+    (await notes(adminUid)).some((note) => note.title === "მაღაზიამ საბანკო ანგარიში მიუთითა"),
+    true
+  );
+
+  const same = await save({ iban: first, accountHolder: `${TAG} მფლობელი` });
+  check("იგივე ანგარიშით შენახვა არაფერს ცვლის", same.data.changed, false);
+  check("იგივე ანგარიშზე ახალი შეტყობინება არ მიდის", (await notes(vendor)).length, 1);
+
+  const moved = await save({ iban: second, accountHolder: `${TAG} სხვა მფლობელი` });
+  check("ანგარიში შეიცვალა", moved.status, 200);
+  const afterSecond = (await ref.get()).data().payout;
+  check("ახალი ნომერი ჩაიწერა", afterSecond?.iban, second);
+  check("შეცვლის თარიღი ჩაიწერა", typeof afterSecond?.changedAt, "number");
+  const adminNote = (await notes(adminUid)).find((note) => note.title === "მაღაზიამ საბანკო ანგარიში შეცვალა");
+  check("ადმინს „შეცვალა“ ეწერება", Boolean(adminNote), true);
+  check(
+    "ადმინს ძველი და ახალი ნომრის ბოლოც ეწერება",
+    adminNote?.body.includes(first.slice(-4)) && adminNote?.body.includes(second.slice(-4)),
+    true
+  );
+  check("ადმინის შეტყობინება მაღაზიას ასახელებს", adminNote?.body.includes(TAG), true);
+  check("მფლობელსაც ეცნობა ორივე ცვლილება", (await notes(vendor)).length, 2);
+  check(
+    "მფლობელს ეწერება, რა ქნას, თუ ეს ის არ იყო",
+    (await notes(vendor)).every((note) => note.body.includes("დაუყოვნებლივ დაგვირეკეთ")),
+    true
+  );
+
+  const renamed = await save({ iban: second, accountHolder: `${TAG} გასწორებული სახელი` });
+  check("მხოლოდ სახელის გასწორება გადის", renamed.data.changed, true);
+  check(
+    "სახელის გასწორება შეცვლის თარიღს არ ცვლის",
+    (await ref.get()).data().payout?.changedAt,
+    afterSecond?.changedAt
+  );
+  check(
+    "წაშლა (ცარიელი ნომერი) არ გადის",
+    (await save({ iban: "", accountHolder: `${TAG} მფლობელი` })).status,
+    400
+  );
+  check("ადმინს გადარიცხვების სიის მოთხოვნა ჩვეულებრივ მუშაობს", (await api("/api/admin/payouts", { token: adminToken })).status, 200);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

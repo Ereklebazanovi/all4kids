@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { doc, updateDoc } from "firebase/firestore";
+import { savePayoutAccount } from "@/services/payout-account";
 import { Landmark, ShieldCheck, Truck } from "lucide-react";
 import { db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
@@ -146,6 +147,27 @@ export default function VendorProfilePage() {
     }
 
     setBusy(true);
+
+    /* ანგარიში ცალკე და სერვერზე: ბრაუზერს მისი ჩაწერა აღარ შეუძლია
+       (`firestore.rules`), სერვერი კი ცვლილებას ადმინსაც და მფლობელსაც
+       ატყობინებს. უცვლელი არ იგზავნება, თორემ ყოველი შენახვა ცრუ
+       გაფრთხილებას გააგზავნიდა. სერვერის უარი (მაგალითად, ანგარიშის
+       ნომერი) ზუსტად იმ ტექსტით ჩანს, რაც სერვერმა თქვა. */
+    let savedPayout = vendor?.payout;
+    if (
+      payout &&
+      (payout.iban !== vendor?.payout?.iban ||
+        payout.accountHolder !== vendor?.payout?.accountHolder)
+    ) {
+      try {
+        savedPayout = (await savePayoutAccount(payout.iban, payout.accountHolder)).payout;
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "საბანკო ანგარიში ვერ შეინახა. სცადეთ ხელახლა.");
+        setBusy(false);
+        return;
+      }
+    }
+
     try {
       /* ცვლილება ცალკე ცვლადში და არა პირდაპირ `updateDoc`-ში.
 
@@ -183,14 +205,15 @@ export default function VendorProfilePage() {
           daysTbilisi: daysTbilisi === "" ? null : (daysTbilisi as DeliveryDays),
           daysRegions: daysRegions === "" ? null : (daysRegions as DeliveryDays),
         },
-        ...(payout ? { payout } : {}),
         updatedAt: Date.now(),
       };
 
       await updateDoc(doc(db, COLLECTIONS.vendors, firebaseUser.uid), patch);
-      setVendor((current) => (current ? { ...current, ...patch } : current));
+      setVendor((current) =>
+        current ? { ...current, ...patch, ...(savedPayout ? { payout: savedPayout } : {}) } : current
+      );
       setSaved("შენახულია");
-      if (payout) setIban(formatIban(payout.iban));
+      if (savedPayout) setIban(formatIban(savedPayout.iban));
     } catch {
       setError("შენახვა ვერ მოხერხდა. სცადეთ ხელახლა.");
     } finally {

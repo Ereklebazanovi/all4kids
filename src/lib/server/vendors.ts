@@ -2,7 +2,8 @@ import "server-only";
 
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import { checkTaxId } from "@/lib/identifiers";
+import { checkIban, checkTaxId } from "@/lib/identifiers";
+import { COMPANY } from "@/content/legal/company";
 import { makeSlug } from "@/lib/slug";
 import { PHONE_ERROR, isValidPhone, phoneDigits } from "@/lib/phone";
 import { VENDOR_TERMS_VERSION } from "@/content/legal/vendor";
@@ -12,7 +13,7 @@ import {
   type ListingCounts,
 } from "@/lib/listing-count";
 import { refreshCatalog } from "@/lib/server/cache";
-import { notify } from "@/lib/server/notify";
+import { adminUids, notify } from "@/lib/server/notify";
 import type {
   LegalType,
   ModerationStatus,
@@ -54,6 +55,99 @@ async function uniqueVendorSlug(
 
 export class VendorApplicationError extends Error {}
 export class VendorStatusError extends Error {}
+export class PayoutAccountError extends Error {}
+
+/** ანგარიშის მფლობელის სახელის ჭერი */
+const MAX_ACCOUNT_HOLDER = 120;
+
+/**
+ * მაღაზიის საბანკო ანგარიში: ერთადერთი გზა მის ჩასაწერად.
+ *
+ * ადრე პროფილის გვერდი მას ბრაუზერიდან პირდაპირ წერდა, ანუ შეცვლა ჩუმად
+ * ხდებოდა. ეს მაღაზიის ანგარიშის მოპარვის ყველაზე ღირებული ნაბიჯია:
+ * შემოსავალი უცხო ანგარიშზე წავა, ადმინი კი გადარიცხვას ჩვეულებრივ
+ * გააკეთებს. ამიტომ ჩაწერა სერვერზე გადავიდა (`firestore.rules` მას
+ * ბრაუზერისთვის კეტავს) და ყოველ ცვლილებაზე ორი მხარე იგებს: ადმინი,
+ * რომელიც ფულს აგზავნის, და მაღაზიის ნამდვილი მფლობელი, ელფოსტით,
+ * რომელსაც მოპარული სესია ვერ შეცვლის.
+ *
+ * იგივე ნომრით და სახელით ხელახლა შენახვა არაფერს წერს და არავის აწუხებს:
+ * პროფილის ფორმა ანგარიშს ყოველ შენახვაზე გზავნის.
+ *
+ * @returns `changed: false`, თუ არაფერი შეცვლილა
+ */
+export async function setPayoutAccount(
+  vendorId: string,
+  input: { iban: unknown; accountHolder: unknown }
+): Promise<{ changed: boolean; payout: Vendor["payout"] }> {
+  const checked = checkIban(typeof input.iban === "string" ? input.iban : "");
+  if ("error" in checked) throw new PayoutAccountError(checked.error);
+  const accountHolder =
+    typeof input.accountHolder === "string"
+      ? input.accountHolder.trim().slice(0, MAX_ACCOUNT_HOLDER)
+      : "";
+  if (!accountHolder) throw new PayoutAccountError("შეიყვანეთ ანგარიშის მფლობელის სახელი");
+
+  const ref = adminDb.collection(COLLECTIONS.vendors).doc(vendorId);
+  let before: Vendor["payout"] | undefined;
+  let after: Vendor["payout"] | undefined;
+  let shop = "";
+
+  await adminDb.runTransaction(async (tx) => {
+    before = undefined;
+    after = undefined;
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new PayoutAccountError("მაღაზია ვერ მოიძებნა.");
+    const vendor = snap.data() as Vendor;
+    shop = vendor.businessName?.trim() ?? "";
+    before = vendor.payout;
+    if (before?.iban === checked.value && before.accountHolder === accountHolder) return;
+
+    const now = Date.now();
+    after = {
+      iban: checked.value,
+      accountHolder,
+      updatedAt: now,
+      /* ნომრის შეცვლა ახალ თარიღს წერს, სახელის გასწორება კი ძველს ტოვებს:
+         ფული მხოლოდ ნომრის მიხედვით მიდის */
+      ...(before?.iban && before.iban !== checked.value
+        ? { changedAt: now }
+        : before?.changedAt
+          ? { changedAt: before.changedAt }
+          : {}),
+    };
+    tx.update(ref, { payout: after, updatedAt: now });
+  });
+
+  const saved = after as Vendor["payout"] | undefined;
+  const previous = before as Vendor["payout"] | undefined;
+  if (!saved) return { changed: false, payout: previous };
+
+  const tail = (iban: string) => `...${iban.slice(-4)}`;
+  const replaced = Boolean(previous?.iban && previous.iban !== saved.iban);
+  const name = shop || "მაღაზია";
+  await notify([
+    {
+      uid: vendorId,
+      type: "vendor.payoutAccount",
+      title: "საბანკო ანგარიში შეიცვალა",
+      body: `შემოსავალი ახლა ${tail(saved.iban)} ანგარიშზე ჩაირიცხება (${saved.accountHolder}). თუ ეს თქვენ არ შეგიცვლიათ, დაუყოვნებლივ დაგვირეკეთ: ${COMPANY.phone}.`,
+      href: "/vendor/profile#payout",
+    },
+    /* ადმინს მაღაზიის სახელით, როგორც ყოველ ადმინის შეტყობინებაში
+       (AGENTS.md), და ძველი ნომრის ბოლოთიც, რომ ზარისას შეადაროს */
+    ...(await adminUids()).map((uid) => ({
+      uid,
+      type: "vendor.payoutAccount" as const,
+      title: replaced ? "მაღაზიამ საბანკო ანგარიში შეცვალა" : "მაღაზიამ საბანკო ანგარიში მიუთითა",
+      body: replaced
+        ? `${name}: ახალი ანგარიში ${tail(saved.iban)} (${saved.accountHolder}), ძველი ${tail(previous!.iban)}. გადარიცხვამდე დაურეკეთ მაღაზიას ცნობილ ნომერზე და გადაამოწმეთ.`
+        : `${name}: ანგარიში ${tail(saved.iban)} (${saved.accountHolder}).`,
+      href: `/admin/vendors/${vendorId}`,
+    })),
+  ]);
+  return { changed: true, payout: saved };
+}
 
 export interface VendorApplicationInput {
   businessName: string;

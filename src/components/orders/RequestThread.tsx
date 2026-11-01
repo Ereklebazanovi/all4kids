@@ -178,6 +178,7 @@ export default function RequestThread({
               შეკვეთის ბმულს გახსნის. სასწრაფო საქმეზე, დაურეკეთ.
             </p>
           )}
+
           <Textarea
             aria-label="წერილის ტექსტი"
             rows={3}

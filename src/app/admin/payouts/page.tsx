@@ -10,7 +10,11 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import LoadError from "@/components/ui/LoadError";
 import { Card, EmptyState, Notice, Skeleton } from "@/components/ui/Surface";
 import { formatIban } from "@/lib/identifiers";
-import { gel } from "@/lib/format";
+import { formatDate, gel } from "@/lib/format";
+
+/* რამდენ ხანს აფრთხილებს გვერდი შეცვლილ ანგარიშზე: გადარიცხვის ორი
+   ციკლი მაინც, რომ ერთი გამოტოვებული ზარი ფულის დაკარგვად არ იქცეს */
+const RECENT_CHANGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface PayoutPreview {
   vendorId: string;
@@ -26,6 +30,8 @@ interface PayoutPreview {
   orderCount: number;
   iban: string;
   accountHolder: string;
+  /** როდის შეიცვალა ანგარიშის ნომერი, თუ შეიცვალა */
+  payoutChangedAt: number | null;
 }
 
 /** სიის პასუხი: ან მონაცემი, ან ეკრანზე დასაწერი მიზეზი. */
@@ -225,13 +231,26 @@ export default function AdminPayoutsPage() {
                         ფორმაში ხელით გადააქვს და გვერდის დატოვება
                         ზედმეტი შეცდომის საშუალებაა. */}
                     {preview.iban ? (
-                      <p className="tnum mt-1 font-mono text-xs text-gray-700">
-                        {formatIban(preview.iban)}
-                        <span className="font-sans text-gray-500">
-                          {" · "}
-                          {preview.accountHolder}
-                        </span>
-                      </p>
+                      <>
+                        <p className="tnum mt-1 font-mono text-xs text-gray-700">
+                          {formatIban(preview.iban)}
+                          <span className="font-sans text-gray-500">
+                            {" · "}
+                            {preview.accountHolder}
+                          </span>
+                        </p>
+                        {/* ახლახან შეცვლილი ანგარიში: მოპარული მაღაზიის
+                            ანგარიშიდან ფული სწორედ ასე გადის. ზარი ცნობილ
+                            ნომერზე და არა იმაზე, რაც ახლა წერია. */}
+                        {preview.payoutChangedAt &&
+                          Date.now() - preview.payoutChangedAt < RECENT_CHANGE_MS && (
+                            <p className="mt-1 text-xs font-medium text-accent-800">
+                              ანგარიში შეიცვალა {formatDate(preview.payoutChangedAt)}.
+                              გადარიცხვამდე დაურეკეთ მაღაზიას ნაცნობ ნომერზე და
+                              გადაამოწმეთ, რომ ეს მათი ცვლილებაა.
+                            </p>
+                          )}
+                      </>
                     ) : (
                       <p className="mt-1 text-xs font-medium text-sale-700">
                         საბანკო ანგარიში შევსებული არ არის
@@ -281,7 +300,7 @@ export default function AdminPayoutsPage() {
         title="გადარიცხვის დაფიქსირება"
         description={
           paying
-            ? `„${paying.businessName}", ${gel(paying.payable)}. დაადასტურეთ მხოლოდ მაშინ, თუ თანხა ბანკიდან უკვე გაგზავნეთ: ეს ღილაკი ფულს არ გზავნის, ის ბალანსს ანულებს და ჟურნალში ჩანაწერს ქმნის.`
+            ? `„${paying.businessName}", ${gel(paying.payable)}. დაადასტურეთ მხოლოდ მაშინ, თუ თანხა ბანკიდან უკვე გაგზავნეთ: ეს ღილაკი ფულს არ გზავნის, ის ბალანსს ანულებს და ჟურნალში ჩანაწერს ქმნის.${paying.payoutChangedAt && Date.now() - paying.payoutChangedAt < RECENT_CHANGE_MS ? ` ანგარიში ${formatDate(paying.payoutChangedAt)} შეიცვალა: დარწმუნდით, რომ მაღაზიას ნაცნობ ნომერზე დაურეკეთ.` : ""}`
             : undefined
         }
         prompt={{

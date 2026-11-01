@@ -76,6 +76,8 @@ export interface PayoutPreview {
   /** სად უნდა გადაირიცხოს. ცარიელი ნიშნავს, რომ ვენდორს ჯერ არ შეუვსია */
   iban: string;
   accountHolder: string;
+  /** როდის შეიცვალა ანგარიშის ნომერი, თუ ოდესმე შეიცვალა (`PayoutDetails.changedAt`) */
+  payoutChangedAt: number | null;
 }
 
 export interface PayoutOverview {
@@ -256,6 +258,7 @@ export async function getPayoutPreviews(): Promise<PayoutOverview> {
       orderCount: entry.orderCount,
       iban: vendor?.payout?.iban ?? "",
       accountHolder: vendor?.payout?.accountHolder ?? "",
+      payoutChangedAt: vendor?.payout?.changedAt ?? null,
     };
   });
 

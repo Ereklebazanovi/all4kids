@@ -5,6 +5,34 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        /* დაცვის ჰედერები ყველა გვერდზე.
+
+           `frame-ancestors` და `X-Frame-Options`: საიტს სხვა საიტი ჩარჩოში
+           ვერ ჩასვამს. ამის გარეშე ადმინისა და მაღაზიის პანელი უხილავად
+           შეიძლება ჩაესვათ უცხო გვერდზე და ადამიანი თავისი ხელით
+           დააჭერინონ ღილაკს (clickjacking). ჩვენ არც ერთ გვერდს ჩარჩოში
+           არ ვაჩვენებთ, ანუ აკრძალვა არაფერს ტეხს. ორივე იწერება, რადგან
+           ძველი ბრაუზერი მხოლოდ მეორეს კითხულობს.
+
+           სრული Content-Security-Policy (რომელი სკრიპტი საიდან) აქ
+           შეგნებულად არ არის: Cloudinary, ბანკი, Google-ით შესვლა და
+           Sentry ერთად მას ფრთხილ აწყობას და ცალკე შემოწმებას ითხოვს,
+           ნაჩქარევი კი ბრაუზერში ჩუმად გატეხავს გადახდას ან შესვლას.
+
+           HSTS-ს Vercel თავად აბრუნებს, ამიტომ აქ აღარ მეორდება. */
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
+          },
+        ],
+      },
+      {
         /* Service worker არასდროს უნდა დაიქეშოს.
            ბრაუზერს უფლება აქვს, `sw.js` 24 საათით შეინახოს, ხოლო worker
            სწორედ ის ფაილია, რომლის შესწორებაც დაუყოვნებლივ უნდა

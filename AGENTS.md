@@ -347,6 +347,23 @@ inside the catalog once a parent is selected.
   `status`, `vendorId` and every denormalized field are now written by the
   server, so the request body cannot claim them. `src/lib/listing-input.ts`
   holds the form contract both sides read.
+- **A shop's bank account is written on the server only, because changing it
+  quietly is how a stolen shop account turns into stolen money.** The
+  payouts themselves are safe by construction: the site never sends money
+  to a shop, an admin does it by hand in the bank, and the only money the
+  site moves on its own is a refund to the card that paid. That leaves one
+  lever for an intruder in a shop account: swap the IBAN and wait for the
+  next payout. So `payout` is out of the vendor's writable keys in
+  `firestore.rules`, `/api/vendor/payout` (`setPayoutAccount`) is the one
+  way in, and every real change notifies both the admin (shop name, old and
+  new last four digits) and the owner by email, which a stolen session
+  cannot redirect. Saving the same account again writes nothing and sends
+  nothing, because the profile form submits it on every save.
+  `payout.changedAt` is stamped only when an existing number is replaced,
+  never on first fill or a name correction, and the payouts page warns for
+  30 days after it: call the shop on the number you already know before
+  sending money. The server enforces the rule, not the form: a client
+  write to `payout` is refused by the live rules.
 - **`notify()` is the only entry point, and it owns the channels.** Every event
   writes one notification, and the recipient's channels are decided in that one
   function: in-app always, email through Resend (`src/lib/server/email.ts`)

@@ -562,7 +562,7 @@ function OrderDetailPanel({
                 ? `გადარიცხულია ${formatDate(sub.paidOutAt)}.`
                 : sub.awaitingPayout
                   ? !sub.deliveredAt
-                    ? "გადარიცხვა შესაძლებელი გახდება ჩაბარებიდან 14 დღეში."
+                    ? "გადარიცხვა შესაძლებელი გახდება ჩაბარებიდან 14 დღის შემდეგ."
                     : sub.payoutEligibleAt
                       ? `გადარიცხვა შესაძლებელი გახდება ${formatDate(sub.payoutEligibleAt)}.`
                       : "გადარიცხვას ელოდება."
@@ -747,7 +747,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
       setDone(
         `#${orderNumber(row.orderId)}, ${row.vendorName}: მოთხოვნაზე უარი ითქვა, ფული არ მოძრაობს. ${
           row.kind === "return" || row.requestedBy === "buyer"
-            ? "მყიდველს მეილით და შეკვეთის გვერდზე ეცნობა."
+            ? "მყიდველს SMS-ით ეცნობა, მიზეზი შეკვეთის გვერდზე წერია."
             : "ვენდორს ეცნობა, რომ შეკვეთა უნდა შეასრულოს."
         }`
       );
@@ -1060,7 +1060,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                       aria-label="რატომ ბრუნდება თანხა მაღაზიის დასტურის გარეშე"
                       value={overrideReason}
                       onChange={(event) => setOverrideReason(event.target.value)}
-                      placeholder="მიზეზი, მაგალითად: მყიდველმა გაგზავნის ქვითარი გამოგზავნა"
+                      placeholder="მიზეზი, მაგალითად: მყიდველს ფოსტის ქვითარი აქვს, მაღაზია არ პასუხობს"
                       maxLength={500}
                     />
                   )}
@@ -1108,7 +1108,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                 `#${orderNumber(rejecting.orderId)}, ${rejecting.vendorName}.`,
                 "ფული არ მოძრაობს და შეკვეთა ჩვეულებრივ გრძელდება.",
                 rejecting.kind === "return" || rejecting.requestedBy === "buyer"
-                  ? `მიზეზს მყიდველი მეილით და შეკვეთის გვერდზე ნახავს. SMS არ იგზავნება, ამიტომ თუ მეილი არ აქვს, დაურეკეთ: ${rejecting.customerPhone}.`
+                  ? `მყიდველს SMS მიუვა შეკვეთის ბმულით, მიზეზს იქ ნახავს (ელფოსტა თუ მიუთითა, წერილითაც). საჭიროების შემთხვევაში დაურეკეთ: ${rejecting.customerPhone}.`
                   : "მიზეზს ვენდორი ნახავს, და შეკვეთა მან უნდა შეასრულოს.",
               ].join(" ")
             : undefined

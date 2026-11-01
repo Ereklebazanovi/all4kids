@@ -121,7 +121,7 @@ export default function VendorFinancePage() {
                   ? `ვადადამდგარი ${gel(money.matured)}, დავალიანება −${gel(money.debtApplied)}`
                   : money.matured > 0
                     ? "ვადა დამდგარია, გადაირიცხება უახლოეს ანგარიშსწორებაზე"
-                    : "ჯერ არაფრის ვადა არ დამდგარა"
+                    : "გადასარიცხად მზა თანხა ჯერ არ არის"
             }
           />
           <StatTile

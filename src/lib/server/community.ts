@@ -797,7 +797,9 @@ export async function sweepCommunityPosts(): Promise<{
           uid: post.authorUid,
           type: "community.expiring" as const,
           title: "განცხადებას ვადა ეწურება",
-          body: `„${post.title}" ${REMIND_BEFORE_DAYS} დღეში დაიხურება. თუ ნივთი ჯერ კიდევ გაქვთ, ერთი ღილაკით გაახანგრძლივეთ.`,
+          body: `„${post.title}" ${REMIND_BEFORE_DAYS} დღეში დაიხურება. ${
+            post.kind === "looking" ? "თუ ჯერ კიდევ ეძებთ" : "თუ ნივთი ჯერ კიდევ გაქვთ"
+          }, ერთი ღილაკით გაახანგრძლივეთ.`,
           href: "/community/mine",
         };
       })

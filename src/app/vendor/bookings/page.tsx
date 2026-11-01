@@ -107,8 +107,8 @@ export default function VendorBookingsPage() {
       {fresh > 0 && (
         <div className="mb-5">
           <Notice tone="pending">
-            {fresh} ახალი მოთხოვნა ელოდება პასუხს. მშობელი დღეს ელოდება ზარს,
-            არა მომავალ კვირას.
+            {fresh} ახალი მოთხოვნა ელოდება პასუხს. მშობელი ზარს დღესვე
+            ელოდება.
           </Notice>
         </div>
       )}

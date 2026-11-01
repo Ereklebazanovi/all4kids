@@ -572,7 +572,7 @@ async function statusScenario(ctx, bookingId) {
   check("დაკავშირების ტექსტი მომავალ ზარს არ ჰპირდება", note?.body.includes("დაგიკავშირდებათ"), false);
   const booking = await readBooking(bookingId);
   check("მშობელს ბუნებრივი ტექსტი და ზარის არმიღების გზა აქვს", note?.body,
-    `„${booking.serviceName}“ აღნიშნავს, რომ დაგიკავშირდათ. თუ ზარი არ მიგიღიათ, დაუკავშირდით სერვისის გვერდზე მითითებული ნომრით.`);
+    `„${booking.serviceName}": შემსრულებელმა მონიშნა, რომ დაგიკავშირდათ. თუ ზარი არ მიგიღიათ, დაუკავშირდით მას სერვისის გვერდზე მითითებული ნომრით.`);
   check("დაკავშირების ბმული კონკრეტულ ჯავშანზე მიდის", note?.href, `/orders#booking-${bookingId}`);
   check("მრიცხველი გაიზარდა", await unreadCount(ctx.customerUid), before + 1);
 

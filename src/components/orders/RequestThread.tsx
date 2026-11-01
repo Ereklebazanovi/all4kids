@@ -175,7 +175,7 @@ export default function RequestThread({
           {viewer !== "buyer" && state.buyerHasEmail === false && (
             <p className="text-xs leading-relaxed text-accent-800">
               მყიდველს ელფოსტა არ მიუთითებია: წერილს მაშინ ნახავს, როცა
-              შეკვეთის ბმულს გახსნის. სასწრაფო საქმეზე დაურეკეთ.
+              შეკვეთის ბმულს გახსნის. სასწრაფო საქმეზე, დაურეკეთ.
             </p>
           )}
           <Textarea

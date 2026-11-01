@@ -29,7 +29,7 @@ function nextPayoutHint(money: VendorPayoutSummary | null): string {
   if (money.debt > 0) return `დავალიანება ${gel(money.debt)} იქვითება`;
   if (money.matured > 0) return "ვადა დამდგარია, გადაირიცხება უახლოეს ანგარიშსწორებაზე";
   if (money.maturing > 0) return `მოლოდინში კიდევ ${gel(money.maturing)}`;
-  return "ჯერ არაფრის ვადა არ დამდგარა";
+  return "გადასარიცხად მზა თანხა ჯერ არ არის";
 }
 
 export default function VendorHomePage() {

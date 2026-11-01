@@ -795,7 +795,7 @@ async function main() {
   await evaluate(`
     (() => {
       const button = [...document.querySelectorAll('button')]
-        .find(b => b.textContent.includes('შენახვა ჩანახატად'));
+        .find(b => b.textContent.includes('შენახვა მონახაზად'));
       button.click();
       return true;
     })()

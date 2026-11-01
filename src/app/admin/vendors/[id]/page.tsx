@@ -195,7 +195,7 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
               label="შემდეგი გადარიცხვა"
               value={gel(money.nextPayout)}
               tone={money.nextPayout > 0 ? "success" : "neutral"}
-              hint={money.debtApplied > 0 ? `ვალი დაფარავს ${gel(money.debtApplied)}` : undefined}
+              hint={money.debtApplied > 0 ? `${gel(money.debtApplied)} დავალიანებას დაფარავს` : undefined}
             />
             {/* იგივე სიტყვა, რაც ვენდორის ფინანსებში: ერთ თანხას ორ ეკრანზე
                 ერთი სახელი უნდა ჰქონდეს, თორემ ზარისას ადმინი და მაღაზია

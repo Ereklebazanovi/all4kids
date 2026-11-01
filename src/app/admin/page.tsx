@@ -143,7 +143,7 @@ export default function AdminHomePage() {
             tone={!sms || sms.balance === null ? "neutral" : sms.low || sms.mode !== "live" ? "warning" : "info"}
             hint={
               !sms || sms.balance === null
-                ? "smsoffice.ge-დან ვერ წავიკითხე"
+                ? "smsoffice.ge-დან ბალანსი ვერ ჩაიტვირთა"
                 : sms.mode !== "live"
                   ? "SMS გაგზავნა გამორთულია"
                   : sms.low

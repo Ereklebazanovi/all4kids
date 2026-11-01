@@ -284,7 +284,7 @@ const STATUS_NOTICE: Record<BookingStatus, { title: string; body: string }> = {
   },
   contacted: {
     title: "შემსრულებელი დაგიკავშირდათ",
-    body: "აღნიშნავს, რომ დაგიკავშირდათ. თუ ზარი არ მიგიღიათ, დაუკავშირდით სერვისის გვერდზე მითითებული ნომრით.",
+    body: "შემსრულებელმა მონიშნა, რომ დაგიკავშირდათ. თუ ზარი არ მიგიღიათ, დაუკავშირდით მას სერვისის გვერდზე მითითებული ნომრით.",
   },
   completed: {
     title: "ჯავშანი დასრულებულად აღინიშნა",
@@ -353,9 +353,7 @@ export async function setBookingStatus(
       uid: booking.customerUid,
       type: "booking.status",
       title: notice.title,
-      body: status === "contacted"
-        ? `„${booking.serviceName}“ ${notice.body}`
-        : `„${booking.serviceName}": ${notice.body}`,
+      body: `„${booking.serviceName}": ${notice.body}`,
       href: `/orders#booking-${bookingId}`,
     },
   ]);

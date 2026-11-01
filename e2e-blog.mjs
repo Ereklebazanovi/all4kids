@@ -453,7 +453,7 @@ async function visibilityScenario(ctx, draftId) {
   check("მოკლე ტექსტი გამოქვეყნებაზე უარს იღებს", short.status, 400);
   checkTrue(
     "უარის ტექსტი ამბობს, რა ქნას",
-    String(short.data.error).includes("ჩანახატად")
+    String(short.data.error).includes("მონახაზად")
   );
 
   const publish = await api("/api/admin/blog", {

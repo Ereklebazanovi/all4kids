@@ -341,7 +341,7 @@ export default function BlogPostForm({ post }: Props) {
           disabled={saving !== null}
         >
           <Save size={16} />
-          {saving === "draft" ? "ინახება" : "შენახვა ჩანახატად"}
+          {saving === "draft" ? "ინახება" : "შენახვა მონახაზად"}
         </Button>
 
         {publishedAlready ? (

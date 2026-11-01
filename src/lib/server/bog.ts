@@ -190,7 +190,7 @@ export async function fetchBogOrder(bogOrderId: string): Promise<BogOrderDetails
     method: "GET",
   });
   if (!response.ok) {
-    throw new BogError(`ბანკის სტატუსი ვერ წავიკითხე: HTTP ${response.status}`);
+    throw new BogError(`ბანკიდან სტატუსი ვერ მივიღეთ: HTTP ${response.status}`);
   }
   return (await response.json()) as BogOrderDetails;
 }

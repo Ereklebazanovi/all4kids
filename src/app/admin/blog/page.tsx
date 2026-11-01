@@ -166,7 +166,7 @@ export default function AdminBlogPage() {
                     {post.published ? (
                       <Badge tone="success">გამოქვეყნებული</Badge>
                     ) : (
-                      <Badge tone="pending">ჩანახატი</Badge>
+                      <Badge tone="pending">მონახაზი</Badge>
                     )}
                   </div>
                   <p className="tnum mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-gray-500">

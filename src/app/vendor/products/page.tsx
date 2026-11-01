@@ -151,9 +151,10 @@ export default function VendorProductsPage() {
       {stale > 0 && (
         <div className="mb-5">
           <Notice tone="pending">
-            {stale} ნივთის მარაგს {STALE_DAYS} დღეზე მეტია არ შეხებიხართ.
-            გადაამოწმეთ, თორემ მყიდველი შეიძლება იმას შეუკვეთოს, რაც აღარ
-            გაქვთ.
+            {stale} ნივთის მარაგი {STALE_DAYS} დღეზე მეტია არ განახლებულა.
+            შეამოწმეთ, ისევ გაქვთ თუ არა: თუ გაქვთ, გახსენით ნივთი და
+            შეინახეთ; თუ გათავდა, მარაგი ნულზე დააყენეთ, რომ მყიდველმა ის
+            ვეღარ შეუკვეთოს.
           </Notice>
         </div>
       )}
@@ -214,7 +215,9 @@ export default function VendorProductsPage() {
                     ) : (
                       gel(product.price)
                     )}
-                    {touched != null && (
+                    {/* ზემოთა შეხსენება ამბობს „N ნივთის"; ეს ხაზი
+                        აჩვენებს, რომელი. თარიღის გარეშე ძველ ნივთზეც. */}
+                    {touched != null ? (
                       <span
                         className={
                           isStale ? "text-accent-700" : "text-gray-400"
@@ -223,6 +226,13 @@ export default function VendorProductsPage() {
                         {" · "}
                         მარაგი განახლდა {formatDate(touched)}
                       </span>
+                    ) : (
+                      isStale && (
+                        <span className="text-accent-700">
+                          {" · "}
+                          მარაგი დამატების შემდეგ არ განახლებულა
+                        </span>
+                      )
                     )}
                   </p>
                   {product.status === "rejected" && product.rejectionReason && (

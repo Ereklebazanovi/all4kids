@@ -387,7 +387,7 @@ export async function recordPayout(
     {
       uid: ownerUid,
       type: "payout.sent",
-      title: payout.amount > 0 ? "თანხა გადმოგერიცხათ" : "გატარება დავალიანებაში",
+      title: payout.amount > 0 ? "თანხა გადმოგერიცხათ" : "დავალიანება დაიფარა",
       body:
         payout.amount > 0
           ? debtApplied > 0

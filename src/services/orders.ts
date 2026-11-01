@@ -92,7 +92,7 @@ export async function setSubOrderStatus(
   orderId: string,
   vendorId: string,
   status: Exclude<FulfillmentStatus, "cancelled">
-): Promise<void> {
+): Promise<{ deliveredAt: number | null; payoutEligibleAt: number | null }> {
   const token = await auth.currentUser?.getIdToken();
   const response = await fetch("/api/vendor/orders/status", {
     method: "POST",
@@ -102,10 +102,13 @@ export async function setSubOrderStatus(
     },
     body: JSON.stringify({ orderId, vendorId, status }),
   });
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.error ?? "სტატუსი ვერ შეიცვალა");
-  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? "სტატუსი ვერ შეიცვალა");
+  // სერვერის დაწერილი თარიღები: ეკრანი მათ იყენებს და თავად არ ითვლის
+  return {
+    deliveredAt: typeof data.deliveredAt === "number" ? data.deliveredAt : null,
+    payoutEligibleAt: typeof data.payoutEligibleAt === "number" ? data.payoutEligibleAt : null,
+  };
 }
 
 /**
@@ -140,7 +143,7 @@ export async function requestCancel(
 export async function confirmReturnReceived(
   orderId: string,
   vendorId: string,
-  condition: "ok" | "damaged",
+  verdict: "agree" | "dispute",
   note: string
 ): Promise<void> {
   const token = await auth.currentUser?.getIdToken();
@@ -150,7 +153,7 @@ export async function confirmReturnReceived(
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ orderId, vendorId, condition, note }),
+    body: JSON.stringify({ orderId, vendorId, verdict, note }),
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));

@@ -85,11 +85,13 @@ export function assertOpenRequest(sub: SubOrder): void {
 }
 
 /**
- * დაბრუნების თანხა მხოლოდ მაშინ ბრუნდება, თუ ნივთის მიღება დოკუმენტირებულია.
+ * დაბრუნების თანხა მხოლოდ მაშინ ბრუნდება, თუ გადაწყვეტილება დოკუმენტირებულია.
  *
- * ორი გზაა და ორივე ჩანაწერზე რჩება: მაღაზიამ პანელიდან დაადასტურა
- * (`returnConfirmation`), ან ადმინმა თავისი სახელით და მიზეზით გადაწყვიტა
- * (`returnOverride`, მაგალითად გაგზავნის ქვითარი, წესები 10.7). დამკვეთის
+ * ორი გზაა და ორივე ჩანაწერზე რჩება: მაღაზიამ ნივთი მიიღო და დაბრუნებას
+ * დაეთანხმა (`returnConfirmation.verdict === "agree"`), ან ადმინმა თავისი
+ * სახელით და მიზეზით გადაწყვიტა (`returnOverride`): მაღაზია არ პასუხობს
+ * და მყიდველს გაგზავნის ქვითარი აქვს (წესები 10.7), ან მაღაზია არ ეთანხმება,
+ * ადმინმა კი ორივე მხარე მოისმინა. დამკვეთის
  * შენიშვნით (30.10.2026), დავის შემთხვევაში მტკიცება ადმინზე არ უნდა იყოს.
  * შემოწმება ორ ადგილასაა: ბანკამდე (`cancelWithRefund`) და გაუქმების
  * ტრანზაქციაში, რომ ბანკამდე წასული თანხა დაუსაბუთებელი არასდროს იყოს.
@@ -98,10 +100,12 @@ export function assertReturnSettleable(
   sub: SubOrder,
   override: { reason: string } | null | undefined
 ): void {
-  if (!sub.returnRequested || sub.returnConfirmation) return;
+  if (!sub.returnRequested || sub.returnConfirmation?.verdict === "agree") return;
   if (!override?.reason.trim()) {
     throw new CancelError(
-      "მაღაზიას ჯერ არ დაუდასტურებია, რომ ნივთი მიიღო. დაელოდეთ დასტურს, ან, თუ თანხის დაბრუნება მის გარეშე აუცილებელია (მაგალითად, მყიდველს გაგზავნის ქვითარი აქვს), მიუთითეთ მიზეზი."
+      sub.returnConfirmation
+        ? "მაღაზია თანხის დაბრუნებას არ ეთანხმება. მიმოწერაში მოისმინეთ მყიდველიც: თუ მაინც აბრუნებთ, მიუთითეთ მიზეზი, თუ არა, თქვით უარი."
+        : "მაღაზიას ჯერ არ დაუდასტურებია, რომ ნივთი მიიღო. დაელოდეთ დასტურს, ან, თუ თანხის დაბრუნება მის გარეშე აუცილებელია (მაგალითად, მყიდველს ფოსტის ქვითარი აქვს), მიუთითეთ მიზეზი."
     );
   }
 }
@@ -970,9 +974,15 @@ export async function setSubOrderStatus(
   vendorId: string,
   status: Exclude<FulfillmentStatus, "cancelled">,
   { asAdmin = false }: { asAdmin?: boolean } = {}
-): Promise<void> {
+): Promise<{ deliveredAt: number | null; payoutEligibleAt: number | null }> {
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
+
+  /* რაც ჩაიწერა, ის ბრუნდება ეკრანზე. ადრე პანელი მხოლოდ სტატუსს
+     ცვლიდა და გადახდისას დაწერილ სარეზერვო თარიღს ტოვებდა („გადახდიდან
+     44 დღე"), ანუ ჩაბარების შემდეგ 15 ნოემბრის ნაცვლად 15 დეკემბერს
+     აჩვენებდა, სანამ გვერდს არ განაახლებდი (ცოცხალი ტესტი, 01.11.2026). */
+  let written = { deliveredAt: null as number | null, payoutEligibleAt: null as number | null };
 
   let customerUid: string | null = null;
   // სტუმარს ანგარიში არ აქვს, ანუ მისამართიც და ნომერიც მხოლოდ შეკვეთაშია
@@ -1055,6 +1065,11 @@ export async function setSubOrderStatus(
     }
 
     tx.update(subRef, update);
+    written = {
+      deliveredAt: (update.deliveredAt as number | undefined) ?? sub.deliveredAt ?? null,
+      payoutEligibleAt:
+        (update.payoutEligibleAt as number | undefined) ?? sub.payoutEligibleAt ?? null,
+    };
   });
 
   /* სახელი ყველა სტატუსს სჭირდება; წაკითხვა ფულის ტრანზაქციას არ ეხება. */
@@ -1098,6 +1113,7 @@ export async function setSubOrderStatus(
       },
     ]);
   }
+  return written;
 }
 
 /**
@@ -1211,21 +1227,23 @@ const MAX_RETURN_NOTE = 500;
 /**
  * მაღაზია ადასტურებს, რომ დაბრუნებული ნივთი მიიღო.
  *
- * ეს ჩანაწერია და არა ფული: თანხას ისევ ადმინი აბრუნებს, მაგრამ მხოლოდ ამ
- * დასტურის შემდეგ (`assertReturnSettleable`). მდგომარეობა სავალდებულოა,
- * „დაზიანებულზე“ კი შენიშვნაც: სწორედ ეს ფაქტი გადაწყვეტს, დაკმაყოფილდეს თუ
- * არა მოთხოვნა, და დავისას ის მაღაზიის სიტყვით უნდა იყოს ჩაწერილი, არა
- * ადმინის. დასტური ერთხელ იწერება და მერე აღარ იცვლება.
+ * ეს ჩანაწერია და არა ფული: თანხას ისევ ადმინი აბრუნებს (`assertReturnSettleable`).
+ * მაღაზია ორიდან ერთს ირჩევს, `agree` ან `dispute` (იხ. `returnConfirmation`).
+ * უთანხმოებაზე შენიშვნა სავალდებულოა: ეს მაღაზიის წერილობითი პასუხია
+ * (გამყიდველის წესები 11.2), და დავისას ის მისი სიტყვით უნდა იყოს ჩაწერილი
+ * და არა ადმინის. პასუხი ერთხელ იწერება და მერე აღარ იცვლება.
  */
 export async function confirmReturnBySeller(
   orderId: string,
   vendorId: string,
-  input: { condition: "ok" | "damaged"; note: string }
+  input: { verdict: "agree" | "dispute"; note: string }
 ): Promise<void> {
-  const condition = input.condition === "damaged" ? "damaged" : "ok";
+  const verdict = input.verdict === "dispute" ? "dispute" : "agree";
   const note = input.note.trim().slice(0, MAX_RETURN_NOTE);
-  if (condition === "damaged" && !note) {
-    throw new CancelError("აღწერეთ, რა სჭირს ნივთს: ადმინისტრაცია ამის მიხედვით გადაწყვეტს.");
+  if (verdict === "dispute" && !note) {
+    throw new CancelError(
+      "დაწერეთ, რატომ არ ეთანხმებით: რა დაზიანდა ან რა აკლია. ეს თქვენი წერილობითი პასუხია, ადმინისტრაცია მის მიხედვით გადაწყვეტს."
+    );
   }
 
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
@@ -1251,22 +1269,30 @@ export async function confirmReturnBySeller(
     buyerName = (orderSnap.data() as Order).customerName?.trim() ?? "";
     const now = Date.now();
     tx.update(subRef, {
-      returnConfirmation: { at: now, condition, note },
+      returnConfirmation: { at: now, verdict, note },
       updatedAt: now,
     });
   });
 
-  /* ადმინისთვის ეს სიგნალია, რომ თანხის დაბრუნება შეიძლება. მაღაზია და
-     მყიდველი სახელით, როგორც ადმინის ყველა შეტყობინებაში (AGENTS.md). */
+  /* ადმინისთვის ეს ან სიგნალია, რომ თანხის დაბრუნება შეიძლება, ან დავა,
+     რომელიც მან უნდა გადაწყვიტოს. მაღაზია და მყიდველი სახელით, როგორც
+     ადმინის ყველა შეტყობინებაში (AGENTS.md). */
   const shop = await shopNameForNotice(vendorId);
+  const who = `${shop || "მაღაზია"}, ${buyerName || "მყიდველი"}`;
   await notify(
     (await adminUids()).map((uid) => ({
       uid,
       type: "order.returnConfirmed" as const,
-      title: orderNoticeTitle("მაღაზიამ დაბრუნებული ნივთი მიიღო", orderId),
-      body: `${shop || "მაღაზია"}, ${buyerName || "მყიდველი"}: ${
-        condition === "ok" ? "ნივთი წესრიგშია" : "ნივთი დაზიანებული ან არასრულია"
-      }${note ? `. შენიშვნა: ${note}` : ""}. თანხის დაბრუნება ახლა შეიძლება.`,
+      title: orderNoticeTitle(
+        verdict === "agree"
+          ? "მაღაზიამ ნივთი მიიღო, დაბრუნებას ეთანხმება"
+          : "მაღაზია დაბრუნებას არ ეთანხმება",
+        orderId
+      ),
+      body:
+        verdict === "agree"
+          ? `${who}: ნივთი მიიღო და თანხის დაბრუნებას ეთანხმება${note ? `. შენიშვნა: ${note}` : ""}. თანხის დაბრუნება ახლა შეიძლება.`
+          : `${who}: ნივთი მიიღო, მაგრამ არ ეთანხმება: ${note}. მიმოწერაში მოისმინეთ მყიდველიც და გადაწყვიტეთ.`,
       href: "/admin/orders",
     }))
   );
@@ -1663,7 +1689,7 @@ export async function cancelSubOrder(
       ...(paid && refund ? { refund } : {}),
       ...(sub.returnRequested ? { returnReceivedAt: now } : {}),
       /* გამონაკლისი ჩანაწერზე რჩება: ვინ, რატომ, როდის */
-      ...(sub.returnRequested && !sub.returnConfirmation && returnOverride
+      ...(sub.returnRequested && sub.returnConfirmation?.verdict !== "agree" && returnOverride
         ? { returnOverride: { ...returnOverride, at: now } }
         : {}),
     });
@@ -1852,6 +1878,7 @@ export async function rejectSubOrderRequest(
     email: string;
     phone: string;
     linkCode: string | null;
+    itemAtShop: boolean;
   } | null = null;
 
   await adminDb.runTransaction(async (tx) => {
@@ -1903,11 +1930,14 @@ export async function rejectSubOrderRequest(
       email: order.customerEmail ?? "",
       phone: order.customerPhone ?? "",
       linkCode: order.linkCode ?? null,
+      /* მაღაზიამ ნივთი უკვე მიიღო: უარი ნიშნავს, რომ ის მყიდველს უკან
+         უნდა წავიდეს, და ტექსტმა „ნივთი მყიდველთან რჩება" აღარ უნდა თქვას */
+      itemAtShop: kind === "return" && Boolean(sub.returnConfirmation),
     };
   });
 
   if (!outcome) return;
-  const { kind, by, customerUid, buyerName, email, phone, linkCode } = outcome as {
+  const { kind, by, customerUid, buyerName, email, phone, linkCode, itemAtShop } = outcome as {
     kind: "cancel" | "return";
     by: "vendor" | "buyer";
     customerUid: string;
@@ -1915,6 +1945,7 @@ export async function rejectSubOrderRequest(
     email: string;
     phone: string;
     linkCode: string | null;
+    itemAtShop: boolean;
   };
 
   /* მყიდველს SMS-იც მიდის, ბმულით, სადაც მიზეზი წერია. ფოსტა შეკვეთისას
@@ -1934,7 +1965,9 @@ export async function rejectSubOrderRequest(
             phone,
             type: "order.requestRejected" as const,
             title: orderNoticeTitle(`${subject} არ დაკმაყოფილდა`, orderId),
-            body: `${shop || "მაღაზია"}: მიზეზი: ${reason}. კითხვა თუ გაქვთ, დაგვირეკეთ: ${COMPANY.phone}.`,
+            body: `${shop || "მაღაზია"}: მიზეზი: ${reason}.${
+              itemAtShop ? " ნივთი მაღაზიიდან დაგიბრუნდებათ, ისე როგორც შეთანხმდით." : ""
+            } კითხვა თუ გაქვთ, დაგვირეკეთ: ${COMPANY.phone}.`,
             ...buyerLink(linkCodeForBuyer),
             sms: { event: "request_rejected" as const, orderId, shop, link: linkCodeForBuyer },
           },
@@ -1949,7 +1982,9 @@ export async function rejectSubOrderRequest(
           ? `მიზეზი: ${reason}. შეკვეთა უნდა შესრულდეს: დაადასტურეთ და გააგზავნეთ.`
           : kind === "cancel"
             ? `მიზეზი: ${reason}. შეკვეთა ჩვეულებრივ გააგრძელეთ: დაადასტურეთ და გააგზავნეთ.`
-            : `მიზეზი: ${reason}. ნივთი მყიდველთან რჩება, ბალანსი არ იცვლება.`
+            : itemAtShop
+              ? `მიზეზი: ${reason}. ნივთი მყიდველს უკან უნდა გაუგზავნოთ, ისე როგორც შეთანხმდით. ბალანსი არ იცვლება.`
+              : `მიზეზი: ${reason}. ნივთი მყიდველთან რჩება, ბალანსი არ იცვლება.`
       }`,
       href: "/vendor/orders",
     },

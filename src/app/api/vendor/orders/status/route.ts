@@ -52,13 +52,13 @@ export async function POST(request: Request) {
   }
 
   try {
-    await setSubOrderStatus(
+    const written = await setSubOrderStatus(
       orderId,
       vendorId,
       status as Exclude<FulfillmentStatus, "cancelled">,
       { asAdmin }
     );
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, ...written });
   } catch (error) {
     if (error instanceof CancelError) {
       return NextResponse.json({ error: error.message }, { status: 409 });

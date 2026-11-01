@@ -305,16 +305,25 @@ inside the catalog once a parent is selected.
   transaction, not only in the dialog: a paid sub-order cannot be cancelled
   without a refund record, and a buyer return cannot be settled until the
   **shop** confirms the item came back, or the buyer keeps both the item and
-  the money. The shop presses "ნივთი დამიბრუნდა" in its own panel and states
-  the condition (`returnConfirmation`: ok, or damaged with a required note),
-  because the shop is the one holding the parcel; the old admin checkbox
-  ("I checked with the vendor by phone") left no trace of who said what.
-  Only the shop's own uid can confirm, never an admin on its behalf. The
-  admin keeps one way around it for a shop that does not answer while the
-  buyer holds a postal receipt, and that way costs a written reason stored
-  with the admin's uid (`returnOverride`); a blank reason is refused in
+  the money. The shop presses "ნივთი დამიბრუნდა" in its own panel and gives
+  a **verdict, not a condition** (`returnConfirmation.verdict`): `agree`,
+  or `dispute` with a required written reason, which is the shop's written
+  answer that vendor terms 11.2 ask for. The first version asked for the
+  item's condition, and "damaged" meant two opposite things in one button:
+  "the defect the buyer describes is real" (refund, terms 10.9) and "the
+  buyer broke it" (a dispute). The live test of 1 Nov showed it green and
+  refunded like any other. The shop is the one holding the parcel, and the
+  old admin checkbox ("I checked with the vendor by phone") left no trace
+  of who said what. Only the shop's own uid can answer, never an admin on
+  its behalf. **Without the shop's agreement the money moves only on the
+  admin's written reason** (`returnOverride`, stored with their uid):
+  that covers a shop that never answers while the buyer holds a postal
+  receipt, and a dispute the admin settles for the buyer after hearing both
+  sides in the thread. A blank reason is refused in
   `assertReturnSettleable`, which the refund precheck and the
-  `cancelSubOrder` transaction both call. A return never restores stock, while a
+  `cancelSubOrder` transaction both call. Rejecting a return the shop
+  already holds tells both sides the item goes back to the buyer, since
+  "the item stays with the buyer" would be false by then. A return never restores stock, while a
   cancellation does: a cancelled parcel never left the shop, a returned item
   was with the buyer and may come back damaged (the live test of 20 Oct put a
   "damaged" return straight back on sale), so the vendor adds it back

@@ -177,12 +177,12 @@ export default function VendorOrdersPage() {
      ინახება, რომ შეცდომა იმავე ბარათში გამოჩნდეს, სადაც ღილაკს დააჭირეს,
      და არა გვერდის თავში, სადაც გრძელ სიაში ის ვერავინ დაინახავდა. */
   const [failed, setFailed] = useState<{ orderId: string; message: string } | null>(null);
-  /* რომელ დაბრუნებას ადასტურებს მაღაზია ახლა, და რა მდგომარეობაში მიიღო
-     ნივთი. მდგომარეობა არჩევის გარეშე იწყება: წინასწარ მონიშნული „წესრიგშია"
-     ერთი დაჭერით დაზიანებულ ნივთსაც „წესრიგში" ჩაწერდა. */
+  /* რომელ დაბრუნებას ადასტურებს მაღაზია ახლა და რას ამბობს: ეთანხმება თუ
+     არა თანხის დაბრუნებას. არჩევანი ცარიელი იწყება: წინასწარ მონიშნული
+     „ვეთანხმები" ერთი დაჭერით დავასაც თანხმობად ჩაწერდა. */
   const [receiving, setReceiving] = useState<VendorOrder | null>(null);
-  const [condition, setCondition] = useState<"ok" | "damaged" | null>(null);
-  const [conditionNote, setConditionNote] = useState("");
+  const [verdict, setVerdict] = useState<"agree" | "dispute" | null>(null);
+  const [verdictNote, setVerdictNote] = useState("");
   /* რომელ ნაბიჯს ადასტურებს ვენდორი ახლა. `null` ნიშნავს დახურულ ფანჯარას. */
   const [stepping, setStepping] = useState<{
     order: VendorOrder;
@@ -204,12 +204,21 @@ export default function VendorOrdersPage() {
     setBusyId(order.orderId);
     setFailed(null);
     try {
-      await withTimeout(setSubOrderStatus(order.orderId, order.vendorId, status));
+      const written = await withTimeout(
+        setSubOrderStatus(order.orderId, order.vendorId, status)
+      );
       setTab(activeTab);
       setRetained((previous) => new Set(previous).add(order.orderId));
       setOrders((previous) =>
         previous.map((item) =>
-          item.orderId === order.orderId ? { ...item, status } : item
+          item.orderId === order.orderId
+            ? {
+                ...item,
+                status,
+                deliveredAt: written.deliveredAt ?? undefined,
+                payoutEligibleAt: written.payoutEligibleAt,
+              }
+            : item
         )
       );
       setStepping(null);
@@ -266,16 +275,16 @@ export default function VendorOrdersPage() {
   /* მაღაზია ადასტურებს, რომ დაბრუნებული ნივთი მიიღო. თანხას ადმინი
      მხოლოდ ამის შემდეგ აბრუნებს (დამკვეთის შენიშვნა, 30.10.2026): ადრე ამას
      ადმინი ტელეფონით არკვევდა და სისტემაში კვალი არ რჩებოდა. */
-  async function confirmReceived(order: VendorOrder, state: "ok" | "damaged", note: string) {
+  async function confirmReceived(order: VendorOrder, answer: "agree" | "dispute", note: string) {
     setBusyId(order.orderId);
     setFailed(null);
     try {
-      await withTimeout(confirmReturnReceived(order.orderId, order.vendorId, state, note));
+      await withTimeout(confirmReturnReceived(order.orderId, order.vendorId, answer, note));
       setRetained((previous) => new Set(previous).add(order.orderId));
       setOrders((previous) =>
         previous.map((item) =>
           item.orderId === order.orderId
-            ? { ...item, returnConfirmation: { at: Date.now(), condition: state, note } }
+            ? { ...item, returnConfirmation: { at: Date.now(), verdict: answer, note } }
             : item
         )
       );
@@ -521,11 +530,23 @@ export default function VendorOrdersPage() {
                   <div className="flex flex-col gap-2 border-t border-gray-200 p-4">
                     {/* შედეგს არ ჰპირდება: ადმინს მყიდველის მოთხოვნაზე
                         უარის თქმაც შეუძლია (j6-flows F9). */}
-                    {order.returnConfirmation ? (
+                    {/* პასუხის მიხედვით: თანხმობაზე შედეგი ცნობილია, დავაზე
+                        კი გადაწყვეტილება ადმინისაა და ტექსტი მას არ ჰპირდება. */}
+                    {order.returnConfirmation?.verdict === "agree" ? (
                       <Notice tone="success">
                         ნივთის მიღება დაადასტურეთ{" "}
-                        {formatDateTime(order.returnConfirmation.at)}. ადმინისტრატორი
-                        მყიდველს თანხას დაუბრუნებს და ბალანსს{" "}
+                        {formatDateTime(order.returnConfirmation.at)} და
+                        დაბრუნებას დაეთანხმეთ. ადმინისტრატორი მყიდველს თანხას
+                        დაუბრუნებს და ბალანსს {gel(order.vendorEarnings)}{" "}
+                        დააკლდება.
+                      </Notice>
+                    ) : order.returnConfirmation ? (
+                      <Notice tone="pending">
+                        ნივთის მიღება დაადასტურეთ{" "}
+                        {formatDateTime(order.returnConfirmation.at)} და დაწერეთ,
+                        რომ თანხის დაბრუნებას არ ეთანხმებით. ადმინისტრაცია
+                        მიმოწერაში ორივე მხარეს მოისმენს და გადაწყვეტს. თუ
+                        თანხა მაინც დაბრუნდება, ბალანსს{" "}
                         {gel(order.vendorEarnings)} დააკლდება.
                       </Notice>
                     ) : (
@@ -536,9 +557,16 @@ export default function VendorOrdersPage() {
                         შემდეგ დაუბრუნდება, ბალანსიც მხოლოდ მაშინ შემცირდება.
                       </Notice>
                     )}
+                    {/* ვისი სიტყვაა, ეწერება: ცოცხალ ტესტზე „მიზეზი:"
+                        მაღაზიის ჩანაწერად წაიკითხეს, ის კი მყიდველისა იყო. */}
                     {order.returnReason && (
                       <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
-                        მიზეზი: {order.returnReason}
+                        მყიდველის მიზეზი: {order.returnReason}
+                      </p>
+                    )}
+                    {order.returnConfirmation?.note && (
+                      <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
+                        თქვენი პასუხი: {order.returnConfirmation.note}
                       </p>
                     )}
                     {!order.returnConfirmation && order.status !== "cancelled" && (
@@ -547,8 +575,8 @@ export default function VendorOrdersPage() {
                         className="w-fit"
                         disabled={busyId === order.orderId}
                         onClick={() => {
-                          setCondition(null);
-                          setConditionNote("");
+                          setVerdict(null);
+                          setVerdictNote("");
                           setFailed(null);
                           setReceiving(order);
                         }}
@@ -586,7 +614,7 @@ export default function VendorOrdersPage() {
                     )}
                     {order.cancelRequestedBy === "buyer" && order.cancelReason && (
                       <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
-                        მიზეზი: {order.cancelReason}
+                        მყიდველის მიზეზი: {order.cancelReason}
                       </p>
                     )}
                   </div>
@@ -773,15 +801,15 @@ export default function VendorOrdersPage() {
         }}
       />
 
-      {/* დაბრუნებული ნივთის მიღება. მდგომარეობის არჩევა სავალდებულოა,
-          დაზიანებულზე შენიშვნაც: ადმინი სწორედ ამით წყვეტს, სრულად
-          დაუბრუნოს თანხა თუ მყიდველს დაუკავშირდეს. */}
+      {/* დაბრუნებული ნივთის მიღება. მაღაზია ორიდან ერთს ირჩევს და
+          უთანხმოებაზე წერს, რატომ: ეს მისი წერილობითი პასუხია (გამყიდველის
+          წესები 11.2), რომლითაც ადმინი დავას წყვეტს. */}
       <ConfirmDialog
         open={receiving !== null}
         title="ნივთი დამიბრუნდა"
         description={
           receiving
-            ? `#${orderNumber(receiving.orderId)}. დაადასტურეთ მხოლოდ მაშინ, როცა ნივთი ხელში გაქვთ. ამის შემდეგ ადმინისტრატორი მყიდველს თანხას დაუბრუნებს და ბალანსს ${gel(receiving.vendorEarnings)} დააკლდება. მარაგს ნივთი თავისით არ დაემატება: თუ ის ისევ გასაყიდია, მარაგი თავად შეცვალეთ.`
+            ? `#${orderNumber(receiving.orderId)}. დაადასტურეთ მხოლოდ მაშინ, როცა ნივთი ხელში გაქვთ. თუ ნაკლი, რაზეც მყიდველი წერს, ნივთს მართლა აქვს, თანხა მას კანონით ბრუნდება. მარაგს ნივთი თავისით არ დაემატება: თუ ის ისევ გასაყიდია, მარაგი თავად შეცვალეთ.`
             : undefined
         }
         confirmLabel="დადასტურება"
@@ -793,10 +821,10 @@ export default function VendorOrdersPage() {
             : undefined
         }
         confirmDisabled={
-          condition === null || (condition === "damaged" && !conditionNote.trim())
+          verdict === null || (verdict === "dispute" && !verdictNote.trim())
         }
         onConfirm={() =>
-          receiving && condition && confirmReceived(receiving, condition, conditionNote.trim())
+          receiving && verdict && confirmReceived(receiving, verdict, verdictNote.trim())
         }
         onCancel={() => {
           setReceiving(null);
@@ -805,40 +833,44 @@ export default function VendorOrdersPage() {
       >
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-medium text-gray-800">
-            რა მდგომარეობაში მიიღეთ ნივთი?
+            ეთანხმებით თანხის დაბრუნებას?
           </legend>
           <Checkbox
             type="radio"
-            name="return-condition"
-            checked={condition === "ok"}
-            onChange={() => setCondition("ok")}
+            name="return-verdict"
+            checked={verdict === "agree"}
+            onChange={() => setVerdict("agree")}
           >
-            წესრიგშია, სრულად
+            ვეთანხმები: ნივთი წესრიგშია, ან ნაკლი, რაზეც მყიდველი წერს, მართლა აქვს
           </Checkbox>
           <Checkbox
             type="radio"
-            name="return-condition"
-            checked={condition === "damaged"}
-            onChange={() => setCondition("damaged")}
+            name="return-verdict"
+            checked={verdict === "dispute"}
+            onChange={() => setVerdict("dispute")}
           >
-            დაზიანებულია ან რამე აკლია
+            არ ვეთანხმები: ნივთი მყიდველთან დაზიანდა ან რამე აკლია
           </Checkbox>
         </fieldset>
         <Field
-          label="შენიშვნა"
+          label={verdict === "dispute" ? "რატომ არ ეთანხმებით" : "შენიშვნა"}
           hint={
-            condition === "damaged"
-              ? "აღწერეთ, რა არის დაზიანებული ან რა აკლია. ამას ადმინისტრატორი დაინახავს."
+            verdict === "dispute"
+              ? "აღწერეთ, რა დაზიანდა ან რა აკლია. ეს თქვენი წერილობითი პასუხია: ადმინისტრაცია მას მყიდველის მიზეზთან ერთად განიხილავს."
               : "არჩევითია. ამას ადმინისტრატორი დაინახავს."
           }
-          required={condition === "damaged"}
+          required={verdict === "dispute"}
         >
           <Textarea
             rows={3}
             maxLength={500}
-            value={conditionNote}
-            onChange={(event) => setConditionNote(event.target.value)}
-            placeholder="მაგალითად: ყუთი გახსნილია, ნივთი ხელუხლებელია"
+            value={verdictNote}
+            onChange={(event) => setVerdictNote(event.target.value)}
+            placeholder={
+              verdict === "dispute"
+                ? "მაგალითად: ეკრანი გატეხილია, გაგზავნისას მთელი იყო"
+                : "მაგალითად: ყუთი გახსნილია, ნივთი ხელუხლებელია"
+            }
           />
         </Field>
       </ConfirmDialog>

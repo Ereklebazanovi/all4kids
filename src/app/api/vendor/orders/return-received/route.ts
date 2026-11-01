@@ -16,10 +16,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "ავტორიზაცია საჭიროა" }, { status: 401 });
   }
 
-  const { orderId, vendorId, condition, note } = (await request.json().catch(() => ({}))) as {
+  const { orderId, vendorId, verdict, note } = (await request.json().catch(() => ({}))) as {
     orderId?: string;
     vendorId?: string;
-    condition?: string;
+    verdict?: string;
     note?: string;
   };
 
@@ -30,12 +30,15 @@ export async function POST(request: Request) {
   if (uid !== vendorId) {
     return NextResponse.json({ error: "წვდომა აკრძალულია" }, { status: 403 });
   }
-  if (condition !== "ok" && condition !== "damaged") {
-    return NextResponse.json({ error: "მიუთითეთ ნივთის მდგომარეობა" }, { status: 400 });
+  if (verdict !== "agree" && verdict !== "dispute") {
+    return NextResponse.json(
+      { error: "აირჩიეთ, ეთანხმებით თუ არა თანხის დაბრუნებას" },
+      { status: 400 }
+    );
   }
 
   try {
-    await confirmReturnBySeller(orderId, vendorId, { condition, note: note ?? "" });
+    await confirmReturnBySeller(orderId, vendorId, { verdict, note: note ?? "" });
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (error instanceof CancelError) {

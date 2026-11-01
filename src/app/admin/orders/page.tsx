@@ -677,7 +677,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
             vendorId: row.vendorId,
             reason: row.reason,
             manualRefund,
-            ...(row.kind === "return" && !row.returnConfirmation && overrideOn
+            ...(row.kind === "return" && row.returnConfirmation?.verdict !== "agree" && overrideOn
               ? { overrideReason: overrideReason.trim() }
               : {}),
           }),
@@ -858,16 +858,23 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                 </p>
               )}
 
-              {/* მაღაზიის დასტური: თანხა მის გარეშე ჩვეულებრივ არ ბრუნდება */}
+              {/* მაღაზიის პასუხი: მწვანე მხოლოდ თანხმობაა. უთანხმოება და
+                  პასუხის არქონა ყვითელია, რადგან ორივე ადმინის გადაწყვეტილებას
+                  ელოდება (ცოცხალ ტესტზე „დაზიანებული" მწვანედ ჩანდა). */}
               {isReturn && (
-                <p className={cn("text-sm", row.returnConfirmation ? "text-mint-800" : "text-accent-800")}>
-                  {row.returnConfirmation
-                    ? `მაღაზიამ ნივთის მიღება დაადასტურა ${formatDateTime(row.returnConfirmation.at)}: ${
-                        row.returnConfirmation.condition === "ok"
-                          ? "ნივთი წესრიგშია"
-                          : "ნივთი დაზიანებული ან არასრულია"
-                      }${row.returnConfirmation.note ? `. შენიშვნა: ${row.returnConfirmation.note}` : ""}`
-                    : "მაღაზიას ნივთის მიღება ჯერ არ დაუდასტურებია."}
+                <p
+                  className={cn(
+                    "text-sm",
+                    row.returnConfirmation?.verdict === "agree" ? "text-mint-800" : "text-accent-800"
+                  )}
+                >
+                  {!row.returnConfirmation
+                    ? "მაღაზიას ნივთის მიღება ჯერ არ დაუდასტურებია."
+                    : row.returnConfirmation.verdict === "agree"
+                      ? `მაღაზიამ ნივთი მიიღო ${formatDateTime(row.returnConfirmation.at)} და თანხის დაბრუნებას ეთანხმება${
+                          row.returnConfirmation.note ? `. შენიშვნა: ${row.returnConfirmation.note}` : ""
+                        }`
+                      : `მაღაზიამ ნივთი მიიღო ${formatDateTime(row.returnConfirmation.at)}, მაგრამ დაბრუნებას არ ეთანხმება: ${row.returnConfirmation.note}`}
                 </p>
               )}
 
@@ -881,6 +888,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
               </ul>
 
               <p className="rounded-md bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-700">
+                {isReturn || row.requestedBy === "buyer" ? "მყიდველის მიზეზი: " : "მაღაზიის მიზეზი: "}
                 {row.reason}
               </p>
 
@@ -932,7 +940,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                     {!row.bankPaid &&
                       " ეს გადახდა ბანკთან კავშირის გარეშე მოხდა, ამიტომ თანხა ავტომატურად ვერ დაბრუნდება."}
                     {isReturn &&
-                      " თანხა მხოლოდ მაშინ ბრუნდება, როცა მაღაზია ნივთის მიღებას დაადასტურებს."}
+                      " თანხა ბრუნდება, როცა მაღაზია ნივთს მიიღებს და დაბრუნებას დაეთანხმება, ან თქვენი წერილობითი მიზეზით."}
                   </>
                 ) : (
                   isReturn
@@ -1019,7 +1027,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
         busyLabel={auto ? "ბანკს ვუგზავნით" : "ინახება"}
         confirmDisabled={
           pending?.kind === "return" &&
-          !pending.returnConfirmation &&
+          pending.returnConfirmation?.verdict !== "agree" &&
           !(overrideOn && overrideReason.trim())
         }
         error={pending && error ? error : undefined}
@@ -1032,35 +1040,41 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
         {pending && (
           <div className="flex flex-col gap-3">
             {pending.kind === "return" &&
-              (pending.returnConfirmation ? (
+              (pending.returnConfirmation?.verdict === "agree" ? (
                 <Notice tone="success">
-                  მაღაზიამ ნივთის მიღება დაადასტურა{" "}
-                  {formatDateTime(pending.returnConfirmation.at)}:{" "}
-                  {pending.returnConfirmation.condition === "ok"
-                    ? "ნივთი წესრიგშია"
-                    : "ნივთი დაზიანებული ან არასრულია"}
+                  მაღაზიამ ნივთი მიიღო{" "}
+                  {formatDateTime(pending.returnConfirmation.at)} და თანხის
+                  დაბრუნებას ეთანხმება
                   {pending.returnConfirmation.note
                     ? `. შენიშვნა: ${pending.returnConfirmation.note}`
                     : ""}
                 </Notice>
               ) : (
                 <div className="flex flex-col gap-2">
+                  {/* თანხმობის გარეშე თანხა მხოლოდ ადმინის წერილობითი
+                      მიზეზით ბრუნდება: ორივე შემთხვევაში ეს მისი
+                      გადაწყვეტილებაა და ჩანაწერზე მისი სახელით რჩება. */}
                   <Notice tone="pending">
-                    მაღაზიას ჯერ არ დაუდასტურებია, რომ ნივთი მიიღო. ჩვეულებრივ
-                    თანხა მხოლოდ მისი დასტურის შემდეგ ბრუნდება.
+                    {pending.returnConfirmation
+                      ? `მაღაზიამ ნივთი მიიღო, მაგრამ დაბრუნებას არ ეთანხმება: ${pending.returnConfirmation.note}. მიმოწერაში მოისმინეთ მყიდველიც. თუ ნაკლი ნივთს თავიდანვე ჰქონდა ან გზაში დაზიანდა, თანხა ბრუნდება (წესები 10.9); თუ მყიდველთან დაზიანდა, თქვით უარი.`
+                      : "მაღაზიას ჯერ არ დაუდასტურებია, რომ ნივთი მიიღო. ჩვეულებრივ თანხა მხოლოდ მისი დასტურის შემდეგ ბრუნდება."}
                   </Notice>
                   <Checkbox
                     checked={overrideOn}
                     onChange={(event) => setOverrideOn(event.target.checked)}
                   >
-                    მაღაზიის დასტურის გარეშე ვაბრუნებ
+                    მაღაზიის თანხმობის გარეშე ვაბრუნებ
                   </Checkbox>
                   {overrideOn && (
                     <Input
-                      aria-label="რატომ ბრუნდება თანხა მაღაზიის დასტურის გარეშე"
+                      aria-label="რატომ ბრუნდება თანხა მაღაზიის თანხმობის გარეშე"
                       value={overrideReason}
                       onChange={(event) => setOverrideReason(event.target.value)}
-                      placeholder="მიზეზი, მაგალითად: მყიდველს ფოსტის ქვითარი აქვს, მაღაზია არ პასუხობს"
+                      placeholder={
+                        pending.returnConfirmation
+                          ? "მიზეზი, მაგალითად: ფოტოზე ჩანს, რომ ნაკლი თავიდანვე ჰქონდა"
+                          : "მიზეზი, მაგალითად: მყიდველს ფოსტის ქვითარი აქვს, მაღაზია არ პასუხობს"
+                      }
                       maxLength={500}
                     />
                   )}
@@ -1106,7 +1120,9 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
           rejecting
             ? [
                 `#${orderNumber(rejecting.orderId)}, ${rejecting.vendorName}.`,
-                "ფული არ მოძრაობს და შეკვეთა ჩვეულებრივ გრძელდება.",
+                rejecting.kind === "return" && rejecting.returnConfirmation
+                  ? "ფული არ მოძრაობს. ნივთი უკვე მაღაზიაშია: უარამდე მიმოწერაში შეუთანხმდით, როგორ დაუბრუნდება მყიდველს, რადგან უარის შემდეგ მიმოწერა იკეტება."
+                  : "ფული არ მოძრაობს და შეკვეთა ჩვეულებრივ გრძელდება.",
                 rejecting.kind === "return" || rejecting.requestedBy === "buyer"
                   ? `მყიდველს SMS მიუვა შეკვეთის ბმულით, მიზეზს იქ ნახავს (ელფოსტა თუ მიუთითა, წერილითაც). საჭიროების შემთხვევაში დაურეკეთ: ${rejecting.customerPhone}.`
                   : "მიზეზს ვენდორი ნახავს, და შეკვეთა მან უნდა შეასრულოს.",

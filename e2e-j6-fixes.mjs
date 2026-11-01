@@ -117,7 +117,7 @@ async function panels(label) {
 async function liveFixes({admin,vendor,buyer,product,productBody,service,serviceBody,orderRefs,longOrder}) {
   const sub = index=>orderRefs[index].collection("subOrders").doc(vendor.uid);
   const returnText="გსურთ ნივთის დაბრუნება? ჩაბარებიდან 14 დღის განმავლობაში შეგიძლიათ მოითხოვოთ.";
-  const sentText="დაბრუნების მოთხოვნა გაგზავნილია. დაგიკავშირდებით და შევთანხმდებით, როგორ დაბრუნდება ნივთი.";
+  const sentText="დაბრუნების მოთხოვნა გაგზავნილია. როგორ დაბრუნდება ნივთი, ქვემოთ, მიმოწერაში შევთანხმდებით.";
   const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
   const code=Array.from({length:8},()=>alphabet[randomInt(alphabet.length)]).join("");
   await own("orderLinks",code,{orderId:orderRefs[3].id,createdAt:stamp});
@@ -126,7 +126,7 @@ async function liveFixes({admin,vendor,buyer,product,productBody,service,service
   await until(async()=> (await text()).includes(returnText));
   await liveSweep("buyer-return",async()=> (await text()).includes(returnText));
   await goto(`/o/${code}`); await until(()=>clickText("ნივთის დაბრუნება"));
-  await liveSweep("return-dialog",()=>evaluate("const d=document.querySelector('dialog[open]');return !!d && d.textContent.includes('თავად მისვლა არ დაგჭირდებათ') && d.textContent.includes('კანონით დადგენილი გამონაკლისები') && !d.textContent.includes('30 ლარ') && d.querySelector('textarea')?.placeholder==='მაგალითად: ნივთი დაზიანებული მივიღე';"));
+  await liveSweep("return-dialog",()=>evaluate("const d=document.querySelector('dialog[open]');return !!d && d.textContent.includes('ნივთს მაღაზიას თავად უგზავნით') && d.textContent.includes('უკან წაღებას და ხარჯს მაღაზია უზრუნველყოფს') && d.textContent.includes('კანონით დადგენილი გამონაკლისები') && !d.textContent.includes('30 ლარ') && d.querySelector('textarea')?.placeholder==='მაგალითად: ნივთი დაზიანებული მივიღე';"));
   await fill('dialog[open] textarea',`${tag} ნივთი დაზიანებული მივიღე`); await clickText("მოთხოვნის გაგზავნა","dialog[open]");
   check("live: მოთხოვნის გაგზავნის ტექსტი",await until(async()=> (await text()).includes(sentText)) && (await sub(3).get()).data().returnRequested===true);
   await goto(`/o/${code}`); await until(async()=> (await text()).includes(sentText));
@@ -172,7 +172,7 @@ async function liveFixes({admin,vendor,buyer,product,productBody,service,service
   await login(admin,"/admin/orders"); await until(async()=> (await text()).includes("მოთხოვნიდან 10 დღე"));
   await liveSweep("admin-return-age",()=>evaluate("const t=document.querySelector('main').innerText;const overdue=[...document.querySelectorAll('main p')].find(p=>p.textContent.startsWith('მოთხოვნიდან 10 დღე'));const young=[...document.querySelectorAll('main p')].find(p=>p.textContent.startsWith('მოთხოვნიდან 9 დღე'));return t.includes('მოთხოვნიდან 14 დღე') && overdue?.classList.contains('text-accent-800') && overdue.textContent.includes('თანხა მოთხოვნიდან 14 დღეში უნდა დაბრუნდეს') && young?.classList.contains('text-gray-600') && !young.textContent.includes('14 დღეში');"));
   await panels("admin-queue"); await clickInCard(`${tag} 10 დღე`,"დაბრუნების დადასტურება");
-  check("live: ადმინი მაღაზიის დასტურს ელოდება",await until(()=>evaluate("const d=document.querySelector('dialog[open]');return d?.textContent.includes('მაღაზიის დასტურის გარეშე ვაბრუნებ') && [...d.querySelectorAll('button')].some(b=>b.disabled&&b.textContent.includes('თანხის დაბრუნება მყიდველისთვის'));"))); await clickText("დახურვა","dialog[open]");
+  check("live: ადმინი მაღაზიის დასტურს ელოდება",await until(()=>evaluate("const d=document.querySelector('dialog[open]');return d?.textContent.includes('მაღაზიის თანხმობის გარეშე ვაბრუნებ') && [...d.querySelectorAll('button')].some(b=>b.disabled&&b.textContent.includes('თანხის დაბრუნება მყიდველისთვის'));"))); await clickText("დახურვა","dialog[open]");
   for (const path of ["categories","vendors","payouts","reviews","community","blog"]) {
     await goto(`/admin/${path}`); await until(()=>evaluate("return document.querySelectorAll('main ul.panel-list>li').length>0;"));
     await panels(`admin-${path}`);

@@ -1446,34 +1446,34 @@ async function scenarioReturn({ customerToken, adminToken, vendorId, customerUid
     api("/api/vendor/orders/return-received", { token, method: "POST", body });
   check(
     "ადმინი მაღაზიის სახელით ვერ ადასტურებს",
-    (await receive(adminToken, { orderId: data.orderId, vendorId, condition: "ok" })).status,
+    (await receive(adminToken, { orderId: data.orderId, vendorId, verdict: "agree" })).status,
     403
   );
   check(
-    "მდგომარეობის გარეშე არ გადის",
+    "პასუხის გარეშე არ გადის",
     (await receive(vendorToken, { orderId: data.orderId, vendorId })).status,
     400
   );
   check(
-    "დაზიანებული შენიშვნის გარეშე არ გადის",
-    (await receive(vendorToken, { orderId: data.orderId, vendorId, condition: "damaged", note: "  " })).status,
+    "უთანხმოება შენიშვნის გარეშე არ გადის",
+    (await receive(vendorToken, { orderId: data.orderId, vendorId, verdict: "dispute", note: "  " })).status,
     409
   );
   const received = await receive(vendorToken, {
     orderId: data.orderId,
     vendorId,
-    condition: "damaged",
-    note: `${TAG} ყუთი დაზიანებულია`,
+    verdict: "agree",
+    note: `${TAG} ყუთი გახსნილია, ნივთი ხელუხლებელია`,
   });
   check("მაღაზიამ ნივთის მიღება დაადასტურა", received.status, 200);
   const confirmed = (await subRef.get()).data();
-  check("დასტურის მდგომარეობა ჩაიწერა", confirmed.returnConfirmation?.condition, "damaged");
-  check("დასტურის შენიშვნა ჩაიწერა", confirmed.returnConfirmation?.note, `${TAG} ყუთი დაზიანებულია`);
+  check("მაღაზიის თანხმობა ჩაიწერა", confirmed.returnConfirmation?.verdict, "agree");
+  check("დასტურის შენიშვნა ჩაიწერა", confirmed.returnConfirmation?.note, `${TAG} ყუთი გახსნილია, ნივთი ხელუხლებელია`);
   check("დასტურის დრო ჩაიწერა", typeof confirmed.returnConfirmation?.at, "number");
   check("დასტური ფულს არ ამოძრავებს", confirmed.status, "delivered");
   check(
     "მეორედ დადასტურება არ გადის",
-    (await receive(vendorToken, { orderId: data.orderId, vendorId, condition: "ok" })).status,
+    (await receive(vendorToken, { orderId: data.orderId, vendorId, verdict: "agree" })).status,
     409
   );
   const adminConfirmNotes = (
@@ -1487,14 +1487,19 @@ async function scenarioReturn({ customerToken, adminToken, vendorId, customerUid
   );
   check(
     "შეტყობინებაში მაღაზიის შენიშვნა ჩანს",
-    adminConfirmNotes[0]?.body.includes("ყუთი დაზიანებულია"),
+    adminConfirmNotes[0]?.body.includes("ყუთი გახსნილია"),
+    true
+  );
+  check(
+    "შეტყობინება თანხმობას ასახელებს",
+    adminConfirmNotes[0]?.title.startsWith("მაღაზიამ ნივთი მიიღო, დაბრუნებას ეთანხმება"),
     true
   );
   const queueAfter = await api("/api/admin/orders/cancellations", { token: adminToken });
   const rowAfter = (queueAfter.data.rows ?? []).find(
     (item) => item.orderId === data.orderId && item.vendorId === vendorId
   );
-  check("რიგში მაღაზიის დასტური ჩანს", rowAfter?.returnConfirmation?.condition, "damaged");
+  check("რიგში მაღაზიის თანხმობა ჩანს", rowAfter?.returnConfirmation?.verdict, "agree");
 
   const done = await api("/api/admin/orders/cancellations", {
     token: adminToken,
@@ -1506,7 +1511,7 @@ async function scenarioReturn({ customerToken, adminToken, vendorId, customerUid
   const settled = (await subRef.get()).data();
   check("ნივთის მიღება ჩაიწერა", typeof settled.returnReceivedAt, "number");
   check("დასტურით გატარებულზე გამონაკლისი არ ჩაიწერა", settled.returnOverride ?? null, null);
-  check("მაღაზიის დასტური ისტორიაში რჩება", settled.returnConfirmation?.condition, "damaged");
+  check("მაღაზიის თანხმობა ისტორიაში რჩება", settled.returnConfirmation?.verdict, "agree");
   check("დაბრუნების ჩანაწერი სატესტოა", settled.refund?.method, "test");
   check("დაბრუნებული თანხა მიტანის ჩათვლითაა", settled.refund?.amount, 105);
   check("გატარებული რიგიდან ქრება", settled.returnRequested, false);
@@ -1530,7 +1535,7 @@ async function scenarioReturn({ customerToken, adminToken, vendorId, customerUid
   check("ვენდორს „მარაგი დაბრუნდა“ არ ეწერება", vendorNote?.body.includes("მარაგი დაბრუნდა"), false);
   check(
     "დახურულზე მაღაზიის დასტური აღარ გადის",
-    (await receive(vendorToken, { orderId: data.orderId, vendorId, condition: "ok" })).status,
+    (await receive(vendorToken, { orderId: data.orderId, vendorId, verdict: "agree" })).status,
     409
   );
 
@@ -1548,7 +1553,7 @@ async function scenarioReturn({ customerToken, adminToken, vendorId, customerUid
   }
   check(
     "მოთხოვნის გარეშე მაღაზიის დასტური არ გადის",
-    (await receive(vendorToken, { orderId: silent.data.orderId, vendorId, condition: "ok" })).status,
+    (await receive(vendorToken, { orderId: silent.data.orderId, vendorId, verdict: "agree" })).status,
     409
   );
   await api(`/api/orders/${silent.data.orderId}/return`, {
@@ -1574,6 +1579,102 @@ async function scenarioReturn({ customerToken, adminToken, vendorId, customerUid
   check("გამონაკლისის დრო ჩაიწერა", typeof silentSettled.returnOverride?.at, "number");
   check("გამონაკლისით სტატუსი გაუქმებულია", silentSettled.status, "cancelled");
   check("გამონაკლისით თანხა დაბრუნდა", silentSettled.refund?.amount, 45);
+
+  /* უთანხმოება: მაღაზიამ ნივთი მიიღო, მაგრამ ამბობს, რომ მყიდველთან
+     დაზიანდა. ცოცხალ ტესტზე (01.11.2026) „დაზიანებული" მწვანედ ჩანდა და
+     თანხა ჩვეულებრივ ბრუნდებოდა: ახლა ეს დავაა, და თანხა მხოლოდ ადმინის
+     წერილობითი მიზეზით ბრუნდება. ცალკე მაღაზია, რომ მისი ბალანსი
+     მომდევნო სცენარებს არ შეეხოს. */
+  const disputeVendor = await makeVendor();
+  const disputeToken = await idTokenFor(disputeVendor);
+  const disputedOrder = async (price) => {
+    const product = await makeProduct(disputeVendor, { stock: 2, price });
+    const { data: placed } = await checkout(customerToken, [{ productId: product, quantity: 1 }]);
+    await pay(customerToken, placed.orderId, true);
+    for (const step of ["confirmed", "shipped", "delivered"]) {
+      await api("/api/vendor/orders/status", {
+        token: disputeToken,
+        method: "POST",
+        body: { orderId: placed.orderId, vendorId: disputeVendor, status: step },
+      });
+    }
+    await api(`/api/orders/${placed.orderId}/return`, {
+      token: customerToken,
+      method: "POST",
+      body: { vendorId: disputeVendor, reason: `${TAG} დაზიანებული მოვიდა` },
+    });
+    const said = await receive(disputeToken, {
+      orderId: placed.orderId,
+      vendorId: disputeVendor,
+      verdict: "dispute",
+      note: `${TAG} ეკრანი მყიდველთან გატყდა`,
+    });
+    return {
+      orderId: placed.orderId,
+      said,
+      ref: db.collection("orders").doc(placed.orderId).collection("subOrders").doc(disputeVendor),
+    };
+  };
+  const noteFor = async (uid, type, orderId) =>
+    (await db.collection("users").doc(uid).collection("notifications").where("type", "==", type).get())
+      .docs.map((doc) => doc.data())
+      .find((note) => note.title?.includes(orderId.slice(0, 8)));
+  const settle = (orderId, extra = {}) =>
+    api("/api/admin/orders/cancellations", {
+      token: adminToken,
+      method: "POST",
+      body: { orderId, vendorId: disputeVendor, ...extra },
+    });
+
+  const disputed = await disputedOrder(30);
+  check("მაღაზიამ უთანხმოება დააფიქსირა", disputed.said.status, 200);
+  check("უთანხმოება ჩაიწერა", (await disputed.ref.get()).data().returnConfirmation?.verdict, "dispute");
+  check(
+    "ადმინს უთანხმოების შეტყობინება მიუვიდა",
+    (await noteFor(adminUid, "order.returnConfirmed", disputed.orderId))?.title.startsWith(
+      "მაღაზია დაბრუნებას არ ეთანხმება"
+    ),
+    true
+  );
+  check("უთანხმოებაზე მიზეზის გარეშე არ გადის", (await settle(disputed.orderId)).status, 409);
+  check(
+    "უთანხმოებაზე ცარიელი მიზეზით არ გადის",
+    (await settle(disputed.orderId, { overrideReason: "  " })).status,
+    409
+  );
+  check("უარის შემდეგ ფული არ დაძრულა", (await disputed.ref.get()).data().status, "delivered");
+  const decided = await settle(disputed.orderId, { overrideReason: `${TAG} ფოტოზე ჩანს, რომ ნაკლი თავიდანვე ჰქონდა` });
+  check("ადმინმა უთანხმოებაზე მიზეზით გაატარა", decided.status, 200);
+  const decidedSub = (await disputed.ref.get()).data();
+  check("ადმინის მიზეზი ჩაიწერა", decidedSub.returnOverride?.reason, `${TAG} ფოტოზე ჩანს, რომ ნაკლი თავიდანვე ჰქონდა`);
+  check("ადმინის uid ჩაიწერა", decidedSub.returnOverride?.by, adminUid);
+  check("მაღაზიის უთანხმოება ისტორიაში რჩება", decidedSub.returnConfirmation?.verdict, "dispute");
+  check("უთანხმოებაზე თანხა მიტანით დაბრუნდა", decidedSub.refund?.amount, 35);
+
+  /* უარი უთანხმოებაზე: ნივთი უკვე მაღაზიაშია, ანუ ტექსტმა „მყიდველთან
+     რჩება" აღარ უნდა თქვას, მაღაზიამ და მყიდველმა კი უნდა იცოდნენ, რომ ის
+     უკან ბრუნდება. */
+  const refused = await disputedOrder(25);
+  const refusal = await settle(refused.orderId, {
+    action: "reject",
+    reason: `${TAG} ნივთი მყიდველთან დაზიანდა`,
+  });
+  check("ადმინმა უთანხმოებაზე უარი თქვა", refusal.status, 200);
+  check(
+    "მაღაზიას ეწერება, რომ ნივთი მყიდველს უკან გაუგზავნოს",
+    (await noteFor(disputeVendor, "order.requestRejected", refused.orderId))?.body.includes(
+      "მყიდველს უკან უნდა გაუგზავნოთ"
+    ),
+    true
+  );
+  check(
+    "მყიდველს ეწერება, რომ ნივთი დაუბრუნდება",
+    (await noteFor(customerUid, "order.requestRejected", refused.orderId))?.body.includes(
+      "ნივთი მაღაზიიდან დაგიბრუნდებათ"
+    ),
+    true
+  );
+  check("უარზე ფული არ დაძრულა", (await refused.ref.get()).data().status, "delivered");
 
   /* ვადაგასული: ჩაბარების თარიღი 15 დღით უკან. ეს ერთადერთი ადგილია, სადაც
      თარიღს ხელით ვწერთ, რადგან 14 დღის ლოდინი ტესტში შეუძლებელია. */
@@ -1700,14 +1801,20 @@ async function scenarioNotifications({
   check("სტატუსის ტექსტი მაღაზიას ასახელებს", customerNotes[0]?.body.includes(`${TAG} მაღაზია`), true);
 
   // ვენდორის გაუქმების მოთხოვნა ადმინს უნდა მისცეს ჩანაწერი
-  const adminBefore = (await inbox(adminUid)).length;
+  const adminBefore = Date.now();
   await api("/api/vendor/orders/cancel-request", {
     token: vendorToken,
     method: "POST",
     body: { orderId: data.orderId, vendorId, reason: `${TAG} მარაგი გათავდა` },
   });
   const adminNotes = await inbox(adminUid);
-  check("ადმინს გაუქმების მოთხოვნა მისვლია", adminNotes.length > adminBefore, true);
+  /* რაოდენობა არ გამოდგება: `inbox` ბოლო 20-ს კითხულობს, და სავსე ყუთში
+     ახალი შეტყობინება რიცხვს აღარ ზრდის. ვამოწმებთ, რომ უახლესი სწორედ ესაა. */
+  check(
+    "ადმინს გაუქმების მოთხოვნა მისვლია",
+    adminNotes[0]?.title?.includes(data.orderId.slice(0, 8)) && adminNotes[0]?.createdAt > adminBefore,
+    true
+  );
   check("ტიპი სწორია", adminNotes[0]?.type, "order.cancelRequested");
   check("ადმინის მოთხოვნის სათაურში ნომერია", adminNotes[0]?.title, `გაუქმების მოთხოვნა #${data.orderId.slice(0, 8)}`);
   check("ადმინის შეტყობინებაში მაღაზიის სატესტო ნიშანია", adminNotes[0]?.body.includes(`${TAG} მაღაზია`), true);

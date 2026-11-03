@@ -49,7 +49,7 @@ export interface LinkedOrder {
     returnRequested: boolean;
     /** რამდენი დაუბრუნდა ამ მაღაზიის ნაწილიდან. ნული, თუ არაფერი. */
     refundedAmount: number;
-    /** მყიდველის ბოლო მოთხოვნა, რომელზეც უარი ითქვა, მიზეზით */
+    /** მყიდველის ბოლო უარყოფილი მოთხოვნა, მიზეზით */
     rejected: { kind: "cancel" | "return"; reason: string } | null;
     /**
      * მოთხოვნის მიმოწერა, ან `null`, თუ მოთხოვნა არასდროს ყოფილა და

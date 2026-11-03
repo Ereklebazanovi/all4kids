@@ -147,7 +147,7 @@ export default function VendorServicesPage() {
                     </p>
                   ) : service.changesRejection ? (
                     <p className="mt-0.5 text-xs text-primary-700">
-                      ცვლილებაზე უარი ეთქვა, საიტზე წინა ვერსიაა. მიზეზი: {service.changesRejection.reason}
+                      ცვლილება უარყოფილია, საიტზე წინა ვერსიაა. მიზეზი: {service.changesRejection.reason}
                     </p>
                   ) : null}
                   {service.status === "rejected" && service.rejectionReason && (

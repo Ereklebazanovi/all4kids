@@ -140,7 +140,7 @@ export async function moderateProduct(
           ? "პროდუქტი გამოქვეყნდა"
           : status === "suspended"
             ? "პროდუქტი დადასტურდა"
-            : "პროდუქტს უარი ეთქვა",
+            : "პროდუქტი უარყოფილია",
       body:
         status === "approved"
           ? `„${product.name}" კატალოგშია და იყიდება.`
@@ -539,7 +539,7 @@ export async function moderateProductChanges(
     {
       uid: product.vendorId,
       type: action === "approve" ? "product.approved" : "product.rejected",
-      title: action === "approve" ? "ცვლილება დადასტურდა" : "ცვლილებაზე უარი ეთქვა",
+      title: action === "approve" ? "ცვლილება დადასტურდა" : "ცვლილება უარყოფილია",
       body:
         action === "approve"
           ? `„${content.name}": ახალი სახელი, აღწერა და ფოტოები უკვე საიტზეა.`

@@ -244,7 +244,7 @@ export default function VendorProductsPage() {
                     </p>
                   ) : product.changesRejection ? (
                     <p className="mt-0.5 text-xs text-primary-700">
-                      ცვლილებაზე უარი ეთქვა, საიტზე წინა ვერსიაა. მიზეზი: {product.changesRejection.reason}
+                      ცვლილება უარყოფილია, საიტზე წინა ვერსიაა. მიზეზი: {product.changesRejection.reason}
                     </p>
                   ) : null}
                   {product.status === "rejected" && product.rejectionReason && (

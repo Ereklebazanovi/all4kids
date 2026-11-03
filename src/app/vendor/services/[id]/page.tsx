@@ -70,7 +70,7 @@ export default function EditServicePage({
         description={
           service.status === "approved"
             ? "ფასი, ქალაქები და ასაკი მაშინვე აისახება საიტზე. სახელის, აღწერის ან ფოტოს ცვლილება ადმინისტრაციის შემოწმების შემდეგ გამოჩნდება. მანამდე საიტზე წინა ვერსია ჩანს და სერვისი ჯავშნებს იღებს."
-            : service.status === "rejected" ? "გაასწორეთ ის, რის გამოც უარი ითქვა, და ხელახლა გაგზავნეთ. ადმინისტრაცია სერვისს თავიდან განიხილავს." : undefined
+            : service.status === "rejected" ? "გაასწორეთ ის, რის გამოც სერვისი უარყოფილია, და ხელახლა გაგზავნეთ. ადმინისტრაცია სერვისს თავიდან განიხილავს." : undefined
         }
       />
 
@@ -85,7 +85,7 @@ export default function EditServicePage({
       {!changes && service.changesRejection && (
         <div className="mb-5">
           <Notice>
-            ბოლო ცვლილებაზე უარი ეთქვა და საიტზე წინა ვერსია დარჩა. გაასწორეთ
+            ბოლო ცვლილება უარყოფილია და საიტზე წინა ვერსია დარჩა. გაასწორეთ
             და შეინახეთ ხელახლა. მიზეზი: {service.changesRejection.reason}
           </Notice>
         </div>

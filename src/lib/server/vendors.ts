@@ -529,7 +529,7 @@ export async function setVendorStatus(
       uid: ownerUid,
       type: "vendor.suspended",
       title:
-        status === "rejected" ? "განაცხადს უარი ეთქვა" : "მაღაზია შეჩერდა",
+        status === "rejected" ? "განაცხადი უარყოფილია" : "მაღაზია შეჩერდა",
       body: reason
         ? `${reason}${hiddenText ? ` ${hiddenText} საიტიდან დროებით მოიხსნა.` : ""}`
         : hiddenText

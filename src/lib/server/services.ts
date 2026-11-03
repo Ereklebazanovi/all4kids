@@ -86,7 +86,7 @@ export async function moderateService(
           ? "სერვისი გამოქვეყნდა"
           : status === "suspended"
             ? "სერვისი დადასტურდა"
-            : "სერვისს უარი ეთქვა",
+            : "სერვისი უარყოფილია",
       body:
         status === "approved"
           ? `„${service.name}" საიტზეა და ჯავშნის მოთხოვნებს იღებს.`
@@ -365,7 +365,7 @@ export async function moderateServiceChanges(
     {
       uid: service.vendorId,
       type: action === "approve" ? "service.approved" : "service.rejected",
-      title: action === "approve" ? "ცვლილება დადასტურდა" : "ცვლილებაზე უარი ეთქვა",
+      title: action === "approve" ? "ცვლილება დადასტურდა" : "ცვლილება უარყოფილია",
       body:
         action === "approve"
           ? `„${content.name}": ახალი სახელი, აღწერა და ფოტოები უკვე საიტზეა.`

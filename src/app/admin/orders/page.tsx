@@ -745,7 +745,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
         return;
       }
       setDone(
-        `#${orderNumber(row.orderId)}, ${row.vendorName}: მოთხოვნაზე უარი ითქვა, ფული არ მოძრაობს. ${
+        `#${orderNumber(row.orderId)}, ${row.vendorName}: მოთხოვნა უარყოფილია, ფული არ მოძრაობს. ${
           row.kind === "return" || row.requestedBy === "buyer"
             ? "მყიდველს SMS-ით ეცნობა, მიზეზი შეკვეთის გვერდზე წერია."
             : "ვენდორს ეცნობა, რომ შეკვეთა უნდა შეასრულოს."

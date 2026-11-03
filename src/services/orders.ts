@@ -176,7 +176,9 @@ export interface ThreadState {
  */
 async function threadRequest(
   side: "vendor" | "admin",
-  init: { method: "GET"; orderId: string; vendorId: string } | { method: "POST"; orderId: string; vendorId: string; text: string }
+  init:
+    | { method: "GET"; orderId: string; vendorId: string }
+    | { method: "POST"; orderId: string; vendorId: string; text: string; photos: string[] }
 ): Promise<ThreadState> {
   const token = await auth.currentUser?.getIdToken();
   const path = `/api/${side}/orders/messages`;
@@ -189,7 +191,12 @@ async function threadRequest(
       : await fetch(path, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ orderId: init.orderId, vendorId: init.vendorId, text: init.text }),
+          body: JSON.stringify({
+            orderId: init.orderId,
+            vendorId: init.vendorId,
+            text: init.text,
+            photos: init.photos,
+          }),
         });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -208,9 +215,10 @@ export function sendThreadMessage(
   side: "vendor" | "admin",
   orderId: string,
   vendorId: string,
-  text: string
+  text: string,
+  photos: string[] = []
 ) {
-  return threadRequest(side, { method: "POST", orderId, vendorId, text });
+  return threadRequest(side, { method: "POST", orderId, vendorId, text, photos });
 }
 
 /** ვენდორი საკუთარ გაუქმების მოთხოვნას ხსნის და შეკვეთას გააგზავნის */

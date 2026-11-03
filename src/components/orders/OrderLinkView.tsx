@@ -123,11 +123,11 @@ export default function OrderLinkView({
 
 
   /* წერილი ბმულიდან: ავტორიზაცია თავად კოდია, ისევე როგორც მოთხოვნაზე */
-  async function sendMessage(vendorId: string, text: string) {
+  async function sendMessage(vendorId: string, text: string, photos: string[]) {
     const response = await fetch(`/api/o/${code}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ vendorId, text }),
+      body: JSON.stringify({ vendorId, text, photos }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error ?? "წერილი ვერ გაიგზავნა. სცადეთ ხელახლა.");
@@ -246,7 +246,7 @@ export default function OrderLinkView({
                     names={{ buyer: "მყიდველი", vendor: part.vendorName }}
                     initial={part.thread}
                     defaultExpanded
-                    send={(text) => sendMessage(part.vendorId, text)}
+                    send={(text, photos) => sendMessage(part.vendorId, text, photos)}
                   />
                 )}
 

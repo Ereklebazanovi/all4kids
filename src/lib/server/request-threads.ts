@@ -41,6 +41,19 @@ export const MAX_MESSAGE = 1000;
  */
 export const MAX_MESSAGES = 100;
 
+/**
+ * ფოტოების ჭერი ერთ წერილზე. დაზიანების ჩვენებას სამი სრულიად ჰყოფნის,
+ * ბმულით მოსული სტუმრისთვის კი ეს ბოროტად გამოყენების ზღვარიცაა.
+ */
+export const MAX_PHOTOS = 3;
+
+/**
+ * Cloudinary-ის id: ასოები, ციფრები, `_`, `-` და საქაღალდის `/`.
+ * ბმული, სქემა, `..` ან ჰარი აქ ვერ გაივლის, ანუ ფოტოს მისამართი
+ * ყოველთვის ჩვენს ანგარიშზე აეწყობა და უცხო საიტზე ვერ მიუთითებს.
+ */
+const PHOTO_ID = /^[A-Za-z0-9][A-Za-z0-9_\-/]{0,199}$/;
+
 /** იგივე ტექსტი იმავე ავტორისგან ამ დროში ორჯერ დაჭერად ითვლება */
 const REPEAT_WINDOW_MS = 5 * 60 * 1000;
 
@@ -98,6 +111,26 @@ export function cleanMessage(raw: unknown): string {
     .slice(0, MAX_MESSAGE);
 }
 
+/**
+ * ფოტოების სია შენახვამდე: მხოლოდ ჩვენი ფორმატის id, განმეორების გარეშე,
+ * ჭერამდე. არასწორი ჩანაწერი უარდება და არა ჩუმად იშლება: მყიდველმა
+ * უნდა იცოდეს, რომ ფოტო არ გაიგზავნა.
+ */
+export function cleanPhotos(raw: unknown): string[] {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) throw new ThreadError("ფოტოები ვერ წავიკითხეთ. სცადეთ ხელახლა.", 400);
+  const photos = [...new Set(raw)];
+  if (photos.length > MAX_PHOTOS) {
+    throw new ThreadError(`ერთ წერილზე მაქსიმუმ ${MAX_PHOTOS} ფოტო შეიძლება.`, 400);
+  }
+  for (const photo of photos) {
+    if (typeof photo !== "string" || !PHOTO_ID.test(photo) || photo.includes("..")) {
+      throw new ThreadError("ფოტო ვერ მიემაგრა. ატვირთეთ ის ხელახლა.", 400);
+    }
+  }
+  return photos as string[];
+}
+
 /** მიმოწერის წაკითხვა, ან `null`, თუ შეკვეთა ან ნაწილი არ არსებობს */
 export async function readThread(orderId: string, vendorId: string): Promise<ThreadView | null> {
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
@@ -133,10 +166,14 @@ export async function postMessage(
   vendorId: string,
   from: ThreadAuthor,
   by: string | null,
-  raw: unknown
+  raw: unknown,
+  rawPhotos?: unknown
 ): Promise<ThreadView> {
   const text = cleanMessage(raw);
-  if (!text) throw new ThreadError("დაწერეთ წერილის ტექსტი.", 400);
+  const photos = cleanPhotos(rawPhotos);
+  if (!text && photos.length === 0) {
+    throw new ThreadError("დაწერეთ წერილის ტექსტი ან დაურთეთ ფოტო.", 400);
+  }
 
   const orderRef = adminDb.collection(COLLECTIONS.orders).doc(orderId);
   const subRef = orderRef.collection(COLLECTIONS.subOrders).doc(vendorId);
@@ -187,7 +224,13 @@ export async function postMessage(
     /* ორჯერ დაჭერა ან ნელი ქსელის შემდეგ ხელახლა გაგზავნა: იგივე ტექსტი
        იმავე მხრიდან მეორედ არ იწერება და მეორე შეტყობინებასაც არ აგზავნის. */
     const last = previous.at(-1);
-    if (last && last.from === from && last.text === text && now - last.at < REPEAT_WINDOW_MS) {
+    if (
+      last &&
+      last.from === from &&
+      last.text === text &&
+      (last.photos ?? []).join() === photos.join() &&
+      now - last.at < REPEAT_WINDOW_MS
+    ) {
       repeated = true;
       messages = previous;
       return;
@@ -203,6 +246,7 @@ export async function postMessage(
       at: now,
       from,
       text,
+      ...(photos.length > 0 ? { photos } : {}),
     };
     messages = [...previous, message];
     tx.set(ref, {
@@ -228,7 +272,14 @@ export async function postMessage(
   const { kind, customerUid, buyerName, email, linkCode } = done;
 
   const latest = messages.at(-1)?.text ?? "";
-  const excerpt = latest.length > EXCERPT ? `${latest.slice(0, EXCERPT)}…` : latest;
+  const attached = messages.at(-1)?.photos?.length ?? 0;
+  /* ფოტო შეტყობინებაში არ ჩანს, მაგრამ უნდა ეწეროს, რომ ერთვის: სწორედ
+     მის გამო გახსნის ადამიანი მიმოწერას */
+  const excerpt = latest
+    ? `${latest.length > EXCERPT ? `${latest.slice(0, EXCERPT)}…` : latest}${
+        attached ? ` (ერთვის ${attached} ფოტო)` : ""
+      }`
+    : `გამოგზავნა ${attached} ფოტო`;
   const shop = (await shopNameForNotice(vendorId)) || "მაღაზია";
   const buyer = buyerName || "მყიდველი";
   const title = orderNoticeTitle(

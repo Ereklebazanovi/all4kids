@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { MessageSquare } from "lucide-react";
+import { CldImage, getCldImageUrl } from "next-cloudinary";
+import { ImagePlus, MessageSquare, X } from "lucide-react";
+import UploadWidget from "@/components/UploadWidget";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Field";
 import { Notice, Skeleton } from "@/components/ui/Surface";
@@ -13,6 +15,8 @@ import type { ThreadAuthor } from "@/types";
 
 /** ერთი წერილის სიგრძე, იგივე, რაც სერვერზე (`MAX_MESSAGE`) */
 const MAX_MESSAGE = 1000;
+/** ფოტოები ერთ წერილზე, იგივე, რაც სერვერზე (`MAX_PHOTOS`) */
+const MAX_PHOTOS = 3;
 
 /** ვის ეგზავნება წერილი, მკითხველის მიხედვით */
 const AUDIENCE: Record<ThreadAuthor, string> = {
@@ -55,7 +59,7 @@ export default function RequestThread({
   /** რამდენი წერილია, დახურულ მდგომარეობაში ღილაკზე საჩვენებლად */
   count?: number;
   load?: () => Promise<ThreadState>;
-  send: (text: string) => Promise<ThreadState>;
+  send: (text: string, photos: string[]) => Promise<ThreadState>;
   defaultExpanded?: boolean;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -63,6 +67,9 @@ export default function RequestThread({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [text, setText] = useState("");
+  /* ატვირთული, მაგრამ ჯერ გაუგზავნელი ფოტოები. გაგზავნამდე მოხსნა შეიძლება,
+     გაგზავნის შემდეგ კი ისიც ტექსტივით უცვლელია. */
+  const [photos, setPhotos] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -82,13 +89,14 @@ export default function RequestThread({
 
   async function submit() {
     const value = text.trim();
-    if (!value || busy) return;
+    if ((!value && photos.length === 0) || busy) return;
     setBusy(true);
     setError("");
     try {
-      const next = await withTimeout(send(value));
+      const next = await withTimeout(send(value, photos));
       setState((previous) => ({ ...previous, ...next }));
       setText("");
+      setPhotos([]);
     } catch (caught) {
       setError(actionError(caught));
     } finally {
@@ -155,9 +163,35 @@ export default function RequestThread({
                 <span className="font-semibold text-gray-900">{label(message.from)}</span>
                 <span className="tnum text-gray-500">{formatDateTime(message.at)}</span>
               </p>
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-800">
-                {message.text}
-              </p>
+              {message.text && (
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-800">
+                  {message.text}
+                </p>
+              )}
+              {/* დაჭერით სრული ზომა ახალ ჩანართში: დაზიანების დეტალი
+                  პატარა სურათზე არ ჩანს */}
+              {message.photos && message.photos.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {message.photos.map((photo, index) => (
+                    <a
+                      key={photo}
+                      href={getCldImageUrl({ src: photo, width: 1600, crop: "limit" })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`ფოტო ${index + 1}, სრული ზომით`}
+                    >
+                      <CldImage
+                        src={photo}
+                        width={160}
+                        height={160}
+                        crop="fill"
+                        alt=""
+                        className="h-20 w-20 rounded-md border border-gray-200 object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ol>
@@ -187,15 +221,66 @@ export default function RequestThread({
             onChange={(event) => setText(event.target.value)}
             placeholder={PLACEHOLDER[viewer]}
           />
+          {photos.length > 0 && (
+            <div className="flex flex-wrap gap-3">
+              {photos.map((photo) => (
+                <div key={photo} className="relative">
+                  <CldImage
+                    src={photo}
+                    width={160}
+                    height={160}
+                    crop="fill"
+                    alt=""
+                    className="h-16 w-16 rounded-md border border-gray-200 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPhotos((current) => current.filter((item) => item !== photo))}
+                    className="absolute -right-2 -top-2 rounded-full bg-gray-900 p-1 text-white transition-colors hover:bg-primary-600"
+                    aria-label="ფოტოს მოხსნა"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* მისამართი ფოტოზე: ბმული ძნელად მისაგნებია, მაგრამ ტექნიკურად
+              საჯარო, ხოლო ამანათის ეტიკეტზე მისამართი და ტელეფონი წერია */}
+          <p className="text-xs leading-relaxed text-gray-500">
+            ფოტო მტკიცებულებაა, მაგალითად დაზიანებისა. ფოტოზე მისამართი და
+            ტელეფონი არ უნდა ჩანდეს.
+          </p>
           {error && <Notice tone="danger">{error}</Notice>}
-          <Button
-            size="sm"
-            className="w-fit"
-            disabled={busy || !text.trim()}
-            onClick={submit}
-          >
-            {busy ? "იგზავნება" : "გაგზავნა"}
-          </Button>
+          <div className="flex flex-wrap items-start gap-2">
+            <Button
+              size="sm"
+              className="w-fit"
+              disabled={busy || (!text.trim() && photos.length === 0)}
+              onClick={submit}
+            >
+              {busy ? "იგზავნება" : "გაგზავნა"}
+            </Button>
+            {photos.length < MAX_PHOTOS && (
+              <UploadWidget
+                maxFiles={MAX_PHOTOS - photos.length}
+                onUploaded={(asset) =>
+                  setPhotos((current) =>
+                    current.length < MAX_PHOTOS && !current.includes(asset.publicId)
+                      ? [...current, asset.publicId]
+                      : current
+                  )
+                }
+              >
+                {(open) => (
+                  <Button type="button" variant="outline" size="sm" className="w-fit" disabled={busy} onClick={open}>
+                    <ImagePlus size={16} />
+                    ფოტოს დართვა
+                  </Button>
+                )}
+              </UploadWidget>
+            )}
+          </div>
         </div>
       )}
     </section>

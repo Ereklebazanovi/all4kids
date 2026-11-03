@@ -16,6 +16,10 @@ initializeApp({ credential: cert({ projectId: process.env.FIREBASE_ADMIN_PROJECT
 const db = getFirestore(), auth = getAuth(), refs = [], accounts = [], tokens = new Map();
 let passed = 0, failed = 0, chrome, profile, ws, nextId = 0, mock = null, mockStatus = 503, guestOrder = null, holdResponse = false, releaseResponse = null, postFailure = null;
 const pending = new Map();
+/* ბოლო ჩანაცვლებული POST-ის სხეული: რა გაგზავნა ეკრანმა, მაგალითად ფოტოების სია */
+let lastPost = null;
+/* 1x1 PNG ფოტოს ატვირთვის ველისთვის; Cloudinary-მდე არ მიდის, ის ჩანაცვლებულია */
+const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 function check(label, ok) { console.log(`${ok ? "✓" : "✗"} ${label}`); if (ok) passed++; else failed++; }
 async function own(collection, id, data) { const ref = db.collection(collection).doc(id); refs.push(ref); await ref.set(data); return ref; }
 async function account(role) {
@@ -75,7 +79,10 @@ async function paused(params) {
     await guestOrder.update({customerUid:payload.user_id});
   }
   const failure=params.request.method==="POST"?postFailure:null;
-  await send("Fetch.fulfillRequest",{requestId:params.requestId,responseCode:failure?502:mockStatus,responseHeaders:[{name:"Content-Type",value:"application/json"}],body:Buffer.from(JSON.stringify(failure??mock)).toString("base64")});
+  if(params.request.method==="POST")lastPost=params.request.postData??null;
+  /* Cloudinary სხვა დომენია: პასუხს CORS ჰედერი სჭირდება, თორემ ბრაუზერი მას ვერ წაიკითხავს */
+  const cors=params.request.url.includes("api.cloudinary.com")?[{name:"Access-Control-Allow-Origin",value:"*"}]:[];
+  await send("Fetch.fulfillRequest",{requestId:params.requestId,responseCode:failure?502:mockStatus,responseHeaders:[{name:"Content-Type",value:"application/json"},...cors],body:Buffer.from(JSON.stringify(failure??mock)).toString("base64")});
 }
 
 try {
@@ -94,7 +101,9 @@ try {
   }
   /* მიმოწერა დაბრუნების ნაწილზე (1): მყიდველი და ადმინი. პირდაპირ ბაზაში,
      რომ ნამდვილმა წერილმა ნამდვილ ადმინებს შეტყობინება არ გაუგზავნოს. */
-  await own("requestThreads",`${orderRefs[1].id}__${vendor.uid}`,{orderId:orderRefs[1].id,vendorId:vendor.uid,messages:[{id:"m1",at:stamp,from:"buyer",text:`${tag} სად გამოვაგზავნო?`},{id:"m2",at:stamp+1,from:"admin",text:`${tag} კურიერი ხვალ მოვა`}],authors:[null,admin.uid],updatedAt:stamp});
+  /* ფოტოს საჩვენებლად ნამდვილი, უკვე ატვირთული სურათი: კატალოგის პირველივე ფოტო */
+  const realPhoto=(await db.collection("products").where("status","==","approved").limit(5).get()).docs.map(d=>d.data().images?.[0]).find(Boolean)??null;
+  await own("requestThreads",`${orderRefs[1].id}__${vendor.uid}`,{orderId:orderRefs[1].id,vendorId:vendor.uid,messages:[{id:"m1",at:stamp,from:"buyer",text:`${tag} სად გამოვაგზავნო?`},{id:"m2",at:stamp+1,from:"admin",text:`${tag} კურიერი ხვალ მოვა`,...(realPhoto?{photos:[realPhoto]}:{})}],authors:[null,admin.uid],updatedAt:stamp});
   await subs[1].update({messageCount:2});
   let initialRows=[];
   for(let i=0;i<3;i++) {
@@ -161,11 +170,27 @@ try {
   await goto(`/o/${codes[1]}`);check("L5-03: გაგზავნილი მოთხოვნის ტექსტი ერთხელაა",(await text()).split("დაბრუნების მოთხოვნა გაგზავნილია").length===2);await sweep("buyer-link");
   check("მყიდველის გვერდზე მიმოწერა გახსნილია",await until(()=>evaluate("const s=document.querySelector('section[aria-label=მიმოწერა]');return !!s && [...document.querySelectorAll('section[aria-label=მიმოწერა] ol[role=log] > li')].length===2 && s.textContent.includes('თქვენ') && s.textContent.includes('all4kids') && !!s.querySelector('textarea');")));
   check("მყიდველს ფოსტის მინიშნება არ ეწერება",!(await text()).includes("მყიდველს ელფოსტა არ მიუთითებია"));
-  mock={messages:[{id:"m1",at:stamp,from:"buyer",text:`${tag} სად გამოვაგზავნო?`},{id:"m2",at:stamp+1,from:"admin",text:`${tag} კურიერი ხვალ მოვა`},{id:"m4",at:stamp+3,from:"buyer",text:`${tag} კარგი`}],open:true};mockStatus=200;
+  if(realPhoto){
+    check("წერილის ფოტო მინიატურად ჩანს და სრულ ზომაზე მიდის",await until(()=>evaluate(`const log=document.querySelector('section[aria-label=მიმოწერა] ol[role=log]');return !!log && log.querySelectorAll('img').length>=1 && [...log.querySelectorAll('a')].some(a=>a.href.includes(${JSON.stringify(realPhoto)}) && a.target==='_blank');`)));
+    /* ატვირთვა: ფაილი ნამდვილი ველით, Cloudinary ჩანაცვლებულია */
+    check("ფოტოს დართვის ღილაკი ჩანს და მისამართზე აფრთხილებს",await evaluate("const s=document.querySelector('section[aria-label=მიმოწერა]');return [...s.querySelectorAll('button')].some(b=>b.textContent.trim()==='ფოტოს დართვა') && s.textContent.includes('ფოტოზე მისამართი და ტელეფონი არ უნდა ჩანდეს');"));
+    const png=join(profile,"e2e-photo.png");await writeFile(png,Buffer.from(TINY_PNG,"base64"));
+    mock={public_id:realPhoto,secure_url:"https://res.cloudinary.com/e2e/image/upload/e2e.png"};mockStatus=200;
+    await send("Fetch.enable",{patterns:[{urlPattern:"*api.cloudinary.com*",requestStage:"Request"}]});
+    const {root}=await send("DOM.getDocument",{depth:-1});
+    const {nodeId}=await send("DOM.querySelector",{nodeId:root.nodeId,selector:"section[aria-label=მიმოწერა] input[type=file]"});
+    await send("DOM.setFileInputFiles",{files:[png],nodeId});
+    check("ატვირთული ფოტო გაგზავნამდე ჩანს და მოხსნა შეიძლება",await until(()=>evaluate("return !!document.querySelector('section[aria-label=მიმოწერა] button[aria-label=\"ფოტოს მოხსნა\"]');")));
+  }
+  mock={messages:[{id:"m1",at:stamp,from:"buyer",text:`${tag} სად გამოვაგზავნო?`},{id:"m2",at:stamp+1,from:"admin",text:`${tag} კურიერი ხვალ მოვა`},{id:"m4",at:stamp+3,from:"buyer",text:`${tag} კარგი`,...(realPhoto?{photos:[realPhoto]}:{})}],open:true};mockStatus=200;lastPost=null;
   await send("Fetch.enable",{patterns:[{urlPattern:`*/api/o/${codes[1]}/messages`,requestStage:"Request"}]});
   await fill('section[aria-label=მიმოწერა] textarea',`${tag} კარგი`);
   await clickText("გაგზავნა","section[aria-label=მიმოწერა]");
   check("მყიდველის წერილი სიაში ჩნდება",await until(()=>evaluate("return [...document.querySelectorAll('section[aria-label=მიმოწერა] ol[role=log] > li')].length===3;")));
+  if(realPhoto){
+    check("ეკრანმა ფოტო წერილთან ერთად გაგზავნა",JSON.parse(lastPost??"{}").photos?.[0]===realPhoto);
+    check("გაგზავნის შემდეგ მომლოდინე ფოტო გასუფთავდა",await until(()=>evaluate("return !document.querySelector('section[aria-label=მიმოწერა] button[aria-label=\"ფოტოს მოხსნა\"]');")));
+  }
   await send("Fetch.disable");await sweep("buyer-thread");
   mock={ok:true};mockStatus=200;await send("Fetch.enable",{patterns:[{urlPattern:`*/api/o/${codes[2]}`,requestStage:"Request"}]});
   await goto(`/o/${codes[2]}`);await until(()=>clickText("ნივთის დაბრუნება"));await until(()=>evaluate("return !!document.querySelector('dialog[open] textarea');"));await fill('dialog[open] textarea',tag);await clickText("მოთხოვნის გაგზავნა","dialog[open]");

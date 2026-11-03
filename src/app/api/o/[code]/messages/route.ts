@@ -23,16 +23,17 @@ export async function POST(
     );
   }
 
-  const { vendorId, text } = (await request.json().catch(() => ({}))) as {
+  const { vendorId, text, photos } = (await request.json().catch(() => ({}))) as {
     vendorId?: string;
     text?: string;
+    photos?: unknown;
   };
   if (!vendorId) {
     return NextResponse.json({ error: "რომელ ნაწილს ეხება წერილი, მითითებული არ არის" }, { status: 400 });
   }
 
   try {
-    const view = await postMessage(orderId, vendorId, "buyer", null, text);
+    const view = await postMessage(orderId, vendorId, "buyer", null, text, photos);
     // ფოსტის ნიშანი მყიდველს არ სჭირდება: ის მაღაზიისა და ადმინისთვისაა
     return NextResponse.json({ messages: view.messages, open: view.open });
   } catch (error) {

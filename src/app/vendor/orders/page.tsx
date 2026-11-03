@@ -758,7 +758,7 @@ export default function VendorOrdersPage() {
                       names={{ buyer: order.customerName || "მყიდველი", vendor: "მაღაზია" }}
                       count={order.messageCount ?? 0}
                       load={() => loadThread("vendor", order.orderId, order.vendorId)}
-                      send={(text) => sendThreadMessage("vendor", order.orderId, order.vendorId, text)}
+                      send={(text, photos) => sendThreadMessage("vendor", order.orderId, order.vendorId, text, photos)}
                     />
                   </div>
                 )}
@@ -856,7 +856,7 @@ export default function VendorOrdersPage() {
           label={verdict === "dispute" ? "რატომ არ ეთანხმებით" : "შენიშვნა"}
           hint={
             verdict === "dispute"
-              ? "აღწერეთ, რა დაზიანდა ან რა აკლია. ეს თქვენი წერილობითი პასუხია: ადმინისტრაცია მას მყიდველის მიზეზთან ერთად განიხილავს."
+              ? "აღწერეთ, რა დაზიანდა ან რა აკლია. ეს თქვენი წერილობითი პასუხია: ადმინისტრაცია მას მყიდველის მიზეზთან ერთად განიხილავს. ფოტო მიმოწერაში დაურთეთ: დავისას ის მთავარი მტკიცებულებაა."
               : "არჩევითია. ამას ადმინისტრატორი დაინახავს."
           }
           required={verdict === "dispute"}

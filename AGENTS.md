@@ -472,6 +472,14 @@ inside the catalog once a parent is selected.
   composer says so. A forwarded link can write too, which is bounded by 100
   messages per thread, and an identical message from the same side within
   five minutes is a double click and is not written twice.
+  Photos joined on 3 Nov 2026 at the founder's request, because in a
+  dispute a picture of the damage is the strongest evidence: up to three per
+  message, stored as Cloudinary public ids and never as URLs, so a message
+  can never point outside our account (`cleanPhotos` refuses links, `..`
+  and anything else), and append-only like the text. A delivery URL is
+  unguessable but not private, and a parcel label carries an address and a
+  phone, so the composer says those must not show; signed private delivery
+  is the next step if that is ever not enough.
 - **"Has a uid" and "has an account" are different questions, and `hasAccount`
   is where the difference lives.** Anonymous sign-in is deliberately on
   (`startGuestSession`), so a guest token is as real as any other and

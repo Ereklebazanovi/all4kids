@@ -584,7 +584,7 @@ function OrderDetailPanel({
                 names={{ buyer: order.customerName || "მყიდველი", vendor: vendorName }}
                 count={sub.messageCount ?? 0}
                 load={() => loadThread("admin", sub.orderId, sub.vendorId)}
-                send={(text) => sendThreadMessage("admin", sub.orderId, sub.vendorId, text)}
+                send={(text, photos) => sendThreadMessage("admin", sub.orderId, sub.vendorId, text, photos)}
               />
             )}
           </Card>
@@ -899,7 +899,7 @@ function CancellationQueue({ onChanged }: { onChanged: () => void }) {
                 names={{ buyer: row.customerName || "მყიდველი", vendor: row.vendorName }}
                 count={row.messageCount}
                 load={() => loadThread("admin", row.orderId, row.vendorId)}
-                send={(text) => sendThreadMessage("admin", row.orderId, row.vendorId, text)}
+                send={(text, photos) => sendThreadMessage("admin", row.orderId, row.vendorId, text, photos)}
               />
 
               {/* ადმინს წინასწარ უნდა ეწეროს, რა მოხდება დაჭერის შემდეგ,

@@ -2548,6 +2548,7 @@ async function main() {
   await scenarioThread(context);
   await scenarioPayoutAccount(context);
   await scenarioStaleOrders(context);
+  await scenarioThreadPhotos(context);
 }
 
 /**
@@ -2873,6 +2874,70 @@ async function scenarioStaleOrders({ customerToken, adminUid }) {
   check("ხშირმა განრიგმა მიტოვებული შეკვეთა გაათავისუფლა", released.status === 200 && released.data.released >= 1, true);
   check("ბოლო ცალი მარაგში დაბრუნდა", (await readProduct(lastOne)).stock, 1);
   check("მიტოვებული შეკვეთა ვადაგასულია", (await db.collection("orders").doc(abandoned.data.orderId).get()).data().paymentStatus, "expired");
+}
+
+/**
+ * ფოტოები მიმოწერაში (დამკვეთის შენიშვნა, 03.11.2026): დავაში ფოტო
+ * ყველაზე ძლიერი მტკიცებულებაა. აქ მოწმდება, რომ წერილში მხოლოდ ჩვენი
+ * ანგარიშის ფოტოს id ხვდება, არასდროს უცხო ბმული, რომ ჭერი მუშაობს და რომ
+ * ფოტოიანი წერილი ისევე უცვლელია და ისევე ეცნობება სხვებს, როგორც ტექსტი.
+ */
+async function scenarioThreadPhotos({ customerToken, adminToken, vendorId }) {
+  console.log("\n22. ფოტოები მიმოწერაში");
+  const productId = await makeProduct(vendorId, { stock: 2, price: 15 });
+  const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+  await pay(customerToken, data.orderId, true);
+  const code = (await db.collection("orders").doc(data.orderId).get()).data().linkCode;
+  await api(`/api/o/${code}`, { method: "POST", body: { action: "cancel", vendorId, reason: `${TAG} გადავიფიქრე` } });
+
+  const buyerSay = (body) => api(`/api/o/${code}/messages`, { method: "POST", body: { vendorId, ...body } });
+  const photo = (n) => `all4kids/e2e-photo-${n}`;
+
+  check("ტექსტისა და ფოტოს გარეშე არ გადის", (await buyerSay({ text: "  ", photos: [] })).status, 400);
+  check("უცხო ბმული ფოტოდ არ გადის", (await buyerSay({ photos: ["https://evil.example/x.png"] })).status, 400);
+  check("საქაღალდიდან გასვლა არ გადის", (await buyerSay({ photos: ["all4kids/../x"] })).status, 400);
+  check("ჰარიანი id არ გადის", (await buyerSay({ photos: ["all4kids/a b"] })).status, 400);
+  check("სიის ნაცვლად სტრიქონი არ გადის", (await buyerSay({ photos: photo(1) })).status, 400);
+  check(
+    "ოთხი ფოტო ერთ წერილზე არ გადის",
+    (await buyerSay({ photos: [photo(1), photo(2), photo(3), photo(4)] })).status,
+    400
+  );
+
+  const only = await buyerSay({ photos: [photo(1)] });
+  check("მხოლოდ ფოტოიანი წერილი გავიდა", only.status, 200);
+  check("ფოტო წერილში ჩაიწერა", JSON.stringify(only.data.messages?.[0]?.photos), JSON.stringify([photo(1)]));
+  check("ტექსტი ცარიელია", only.data.messages?.[0]?.text, "");
+  const again = await buyerSay({ photos: [photo(1)] });
+  check("იგივე ფოტოს ორჯერ დაჭერა მეორედ არ იწერება", again.data.messages?.length, 1);
+
+  const both = await buyerSay({ text: `${TAG} ყუთი დაზიანდა`, photos: [photo(2), photo(2), photo(3)] });
+  check("ტექსტი და ფოტოები ერთად გავიდა", both.status, 200);
+  check("გამეორებული ფოტო ერთხელ ინახება", both.data.messages?.[1]?.photos?.length, 2);
+
+  const vendorToken = await idTokenFor(vendorId);
+  const shop = await api("/api/vendor/orders/messages", {
+    token: vendorToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, text: "", photos: [photo(5)] },
+  });
+  check("მაღაზიაც აგზავნის ფოტოს", shop.status, 200);
+  const admin = await api("/api/admin/orders/messages", {
+    token: adminToken,
+    method: "POST",
+    body: { orderId: data.orderId, vendorId, text: `${TAG} ვნახე`, photos: [photo(6)] },
+  });
+  check("ადმინიც აგზავნის ფოტოს", admin.status, 200);
+
+  const notes = (await db.collection("users").doc(vendorId).collection("notifications").where("type", "==", "order.message").get())
+    .docs.map((doc) => doc.data())
+    .filter((note) => note.title?.includes(data.orderId.slice(0, 8)));
+  check("მაღაზიას ეწერება, რომ მხოლოდ ფოტო მოვიდა", notes.some((note) => note.body.endsWith("გამოგზავნა 1 ფოტო")), true);
+  check("მაღაზიას ეწერება, რომ ტექსტს ფოტო ერთვის", notes.some((note) => note.body.includes("(ერთვის 2 ფოტო)")), true);
+
+  const stored = (await db.collection("requestThreads").doc(`${data.orderId}__${vendorId}`).get()).data();
+  check("ბაზაში ოთხი წერილია", stored?.messages?.length, 4);
+  check("ბაზაში ფოტოები მხოლოდ id-ებია", stored?.messages?.every((m) => (m.photos ?? []).every((p) => p.startsWith("all4kids/e2e-photo-"))), true);
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

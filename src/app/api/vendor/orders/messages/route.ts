@@ -39,10 +39,11 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const { orderId, vendorId, text } = (await request.json().catch(() => ({}))) as {
+  const { orderId, vendorId, text, photos } = (await request.json().catch(() => ({}))) as {
     orderId?: string;
     vendorId?: string;
     text?: string;
+    photos?: unknown;
   };
   const auth = await vendorFrom(request, vendorId);
   if (auth.error) return auth.error;
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    return NextResponse.json(await postMessage(orderId, vendorId, "vendor", auth.uid, text));
+    return NextResponse.json(await postMessage(orderId, vendorId, "vendor", auth.uid, text, photos));
   } catch (error) {
     return threadFailure(error, "vendor message");
   }

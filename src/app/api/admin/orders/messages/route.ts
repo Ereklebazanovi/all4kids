@@ -40,17 +40,18 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await adminFrom(request);
   if (auth.error) return auth.error;
-  const { orderId, vendorId, text } = (await request.json().catch(() => ({}))) as {
+  const { orderId, vendorId, text, photos } = (await request.json().catch(() => ({}))) as {
     orderId?: string;
     vendorId?: string;
     text?: string;
+    photos?: unknown;
   };
   if (!orderId || !vendorId) {
     return NextResponse.json({ error: "შეკვეთა მითითებული არ არის" }, { status: 400 });
   }
 
   try {
-    return NextResponse.json(await postMessage(orderId, vendorId, "admin", auth.uid, text));
+    return NextResponse.json(await postMessage(orderId, vendorId, "admin", auth.uid, text, photos));
   } catch (error) {
     return threadFailure(error, "admin message");
   }

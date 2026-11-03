@@ -12,7 +12,7 @@ import {
 import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
-import type { ProductInput, ProductUpdateResult } from "@/lib/listing-input";
+import type { ListingContent, ProductInput, ProductUpdateResult } from "@/lib/listing-input";
 import type { Product } from "@/types";
 
 export type { ProductInput };
@@ -61,15 +61,37 @@ export async function createProduct(input: ProductInput): Promise<string> {
 /**
  * პროდუქტის შენახვა.
  *
- * აბრუნებს ჩაწერილ მარაგს და მოდერაციაზე დაბრუნების გადაწყვეტილებას.
- * გადაწყვეტილებას სერვერი იღებს: მას ხელთ აქვს ის, რაც ბაზაში ეწერა.
+ * აბრუნებს ჩაწერილ მარაგს და იმას, რა ბედი ეწია შიგთავსს: ელოდება თუ არა
+ * შემოწმებას. გადაწყვეტილებას სერვერი იღებს: მას ხელთ აქვს ის, რაც ბაზაში ეწერა.
  */
 export async function updateProduct(
   productId: string,
   input: ProductInput
 ): Promise<ProductUpdateResult> {
   const data = await save(`/api/vendor/products/${productId}`, input);
-  return { backToModeration: data.backToModeration === true, stock: data.stock };
+  return {
+    backToModeration: data.backToModeration === true,
+    changesPending: data.changesPending === true,
+    stock: data.stock,
+  };
+}
+
+/**
+ * შემოწმების მომლოდინე ცვლილება, ან `null`.
+ *
+ * რედაქტირების ფორმა ამით იხსნება და არა საიტის ვერსიით, თორემ ფასის
+ * შესწორება მომლოდინე ცვლილებას ჩუმად წაშლიდა. ცვლილებების კოლექცია
+ * ბრაუზერისთვის დახურულია, ამიტომ წაკითხვა სერვერის გავლითაა.
+ */
+export async function getProductChanges(id: string): Promise<ListingContent | null> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch(`/api/vendor/products/${id}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? "ცვლილება ვერ ჩაიტვირთა. განაახლეთ გვერდი.");
+  return (data.changes as ListingContent | null) ?? null;
 }
 
 export async function deleteProduct(productId: string): Promise<void> {

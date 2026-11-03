@@ -4,6 +4,7 @@ import { sweepCommunityPosts } from "@/lib/server/community";
 import { sweepSearchMisses } from "@/lib/server/search-misses";
 import { checkSmsBalance } from "@/lib/server/sms";
 import { nudgeStaleOrders } from "@/lib/server/order-nudges";
+import { nudgeModeration } from "@/lib/server/listing-revisions";
 
 /**
  * ვადაგასულის გასუფთავება განრიგით.
@@ -47,7 +48,10 @@ export async function GET(request: Request) {
     const scoped = new URL(request.url).searchParams.get("vendors");
     if (scoped) {
       const vendorIds = scoped.split(",").map((id) => id.trim()).filter(Boolean).slice(0, 10);
-      return NextResponse.json({ nudges: await nudgeStaleOrders({ vendorIds }) });
+      return NextResponse.json({
+        nudges: await nudgeStaleOrders({ vendorIds }),
+        moderation: await nudgeModeration({ vendorIds }),
+      });
     }
 
     /* თანმიმდევრობით და არა პარალელურად: ორივე ერთსა და იმავე ბაზას წერს
@@ -59,10 +63,13 @@ export async function GET(request: Request) {
        სანამ მყიდველებს ბმული აღარ მიუვათ. ბაზას არ ეხება. */
     const smsBalance = await checkSmsBalance();
     const nudges = await nudgeStaleOrders();
+    /* მოდერაციის რიგი, რომელიც ერთ დღეზე მეტხანს ელოდება: ადმინის
+       უმოქმედობაც ჩუმად არ უნდა გაიჭედოს */
+    const moderation = await nudgeModeration();
 
     /* რიცხვები პასუხში ჩანს განზრახ: ჩუმად მომუშავე განრიგი, რომელიც ერთ
        დღეს შეწყვეტს მუშაობას, არავის შეუმჩნევია. */
-    return NextResponse.json({ released, community, searchMisses, smsBalance, nudges });
+    return NextResponse.json({ released, community, searchMisses, smsBalance, nudges, moderation });
   } catch (error) {
     console.error("release-expired failed", error);
     return NextResponse.json({ error: "ოპერაცია ვერ შესრულდა" }, { status: 500 });

@@ -1,14 +1,34 @@
 import { NextResponse } from "next/server";
 import { getUidFromRequest } from "@/lib/server/auth";
 import { ListingError } from "@/lib/server/listings";
+import { readOwnRevision } from "@/lib/server/listing-revisions";
 import { updateVendorProduct } from "@/lib/server/products";
+
+/**
+ * შემოწმების მომლოდინე ცვლილება, ფორმის შესავსებად.
+ *
+ * ფორმა ამით იხსნება და არა საიტის ვერსიით: სხვაგვარად ვენდორი მარტო ფასს
+ * შეცვლიდა, შეინახავდა, და ძველი შიგთავსი მის ახალ ცვლილებას ჩუმად
+ * წაშლიდა. კოლექცია ბრაუზერისთვის დახურულია, ამიტომ წაკითხვა აქაა.
+ */
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const uid = await getUidFromRequest(request);
+  if (!uid) {
+    return NextResponse.json({ error: "ავტორიზაცია საჭიროა" }, { status: 401 });
+  }
+  const { id } = await params;
+  return NextResponse.json({ changes: await readOwnRevision("products", id, uid) });
+}
 
 /**
  * არსებული პროდუქტის შენახვა.
  *
- * პასუხში `backToModeration` ვენდორს ეუბნება, რომ ცვლილებამ ნივთი
- * კატალოგიდან დროებით მოხსნა. ეს ერთადერთი გზაა, რომ მან ეს შენახვის
- * წამსვე გაიგოს და არა მაშინ, როცა პროდუქტს საიტზე ვეღარ იპოვის.
+ * პასუხი ვენდორს შენახვის წამსვე ეუბნება, რა მოხდა: `changesPending`,
+ * როცა ცვლილება შემოწმებას ელოდება და საიტზე ძველი ვერსია ჩანს,
+ * `backToModeration`, როცა უარყოფილი ნივთი ხელახლა რიგში დადგა.
  */
 export async function POST(
   request: Request,

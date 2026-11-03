@@ -2,8 +2,9 @@ import {
   collection, doc, getCountFromServer, getDocFromServer, getDocsFromServer, limit, orderBy,
   query, startAfter, where, type QueryDocumentSnapshot,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase/clientApp";
+import { auth, db } from "@/lib/firebase/clientApp";
 import { getVendor } from "@/services/admin";
+import type { RevisionRow } from "@/lib/listing-input";
 import type { Product, Service } from "@/types";
 
 export type ListingKind = "products" | "services";
@@ -58,4 +59,35 @@ export async function getAdminShopOptions(cursor?: QueryDocumentSnapshot | null)
     cursor: snap.docs.at(-1) ?? null,
     hasMore: snap.size === LISTING_PAGE_SIZE,
   };
+}
+
+async function revisionsCall(init?: RequestInit & { search?: string }) {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch(`/api/admin/revisions${init?.search ?? ""}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? "ოპერაცია ვერ შესრულდა. სცადეთ ხელახლა.");
+  return data;
+}
+
+/**
+ * დამტკიცებული ნივთების ცვლილებები, რომლებიც შემოწმებას ელოდება.
+ *
+ * ცალკე მოდის და არა სტატუსის ფილტრით: ასეთი ნივთი `approved`-ია და
+ * საიტზე იყიდება, ელოდება მხოლოდ მისი ახალი შიგთავსი.
+ */
+export async function getListingChanges(kind: ListingKind, vendorId = ""): Promise<RevisionRow[]> {
+  const search = new URLSearchParams({ kind, ...(vendorId ? { vendorId } : {}) });
+  const data = await revisionsCall({ search: `?${search}` });
+  return data.rows as RevisionRow[];
+}
+
+/** ცვლილების დადასტურება ან უარყოფა (მიზეზით) */
+export async function moderateListingChanges(
+  kind: ListingKind, listingId: string, action: "approve" | "reject", reason?: string,
+): Promise<void> {
+  await revisionsCall({ method: "POST", body: JSON.stringify({ kind, listingId, action, reason }) });
 }

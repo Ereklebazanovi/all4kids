@@ -25,6 +25,14 @@ import {
   sellingVendor,
 } from "@/lib/server/listings";
 import { refreshCatalog } from "@/lib/server/cache";
+import {
+  RevisionError,
+  contentOf,
+  readRevision,
+  revisionRef,
+  stageRevision,
+  type ListingRevision,
+} from "@/lib/server/listing-revisions";
 import { notify } from "@/lib/server/notify";
 import { vendorIsLive } from "@/lib/server/vendors";
 import type { Category, Gender, Product } from "@/types";
@@ -322,37 +330,19 @@ export async function createVendorProduct(
 }
 
 /**
- * ის ველები, რომელთა შეცვლაც დამტკიცებულ პროდუქტს მოდერაციაზე აბრუნებს.
- *
- * სახელი, აღწერა და ფოტოები არის ზუსტად ის, რასაც ადმინი ამოწმებს
- * დამტკიცებისას. მათი შეცვლა ნიშნავს, რომ დამტკიცებული აღარაა ის, რაც
- * ეკრანზე დგას: ვენდორს შეეძლო სუფთა ნივთი გაეტანა მოდერაციაში და შემდეგ
- * სულ სხვა რამედ ექცია.
- *
- * ფასი და მარაგი განზრახ არ ითვლება. ისინი ყოველდღიურად იცვლება და ყოველი
- * ფასდაკლება რომ მოდერაციაზე აბრუნებდეს, ვენდორი ფასს ვეღარ მართავდა.
- */
-function contentChanged(before: Product, after: ProductInput): boolean {
-  return (
-    before.name !== after.name ||
-    before.description !== after.description ||
-    /* უსაფრთხოების გაფრთხილება სწორედ ის ველია, რომელსაც ეს ფუნქცია
-       იცავს. დამტკიცების შემდეგ მისი თავისუფლად შეცვლა ნიშნავდა, რომ
-       ვენდორს სუფთა ნივთი გაჰქონდა მოდერაციაში და შემდეგ ჩაწერდა
-       „სრულიად უსაფრთხოა, სერტიფიცირებულია", რასაც ადმინი ვერასდროს
-       ნახავდა. ორივე მხარე `?? ""`-ით სწორდება, თორემ ძველი პროდუქტი,
-       რომელსაც ეს ველი საერთოდ არ აქვს, პირველივე რედაქტირებაზე უმიზეზოდ
-       დადგებოდა რიგში. */
-    (before.safetyWarning ?? "") !== (after.safetyWarning ?? "") ||
-    before.images.length !== after.images.length ||
-    before.images.some((image, index) => image !== after.images[index])
-  );
-}
-
-/**
  * არსებული პროდუქტის შენახვა.
  *
- * აბრუნებს ჩაწერილ მარაგს და მოდერაციაზე დაბრუნების გადაწყვეტილებას.
+ * აბრუნებს ჩაწერილ მარაგს, უარყოფილის ხელახლა გაგზავნას და იმას, ელოდება
+ * თუ არა შიგთავსის ცვლილება შემოწმებას.
+ *
+ * დამტკიცებულ ნივთზე სახელი, აღწერა, ფოტოები და უსაფრთხოების გაფრთხილება
+ * მაშინვე არ იცვლება: ეს ზუსტად ის ოთხია, რასაც ადმინი დამტკიცებისას
+ * ამოწმებს, და მათი თავისუფალი შეცვლა ნიშნავდა, რომ სუფთა ნივთს დამტკიცების
+ * შემდეგ „სრულიად უსაფრთხოა, სერტიფიცირებულია" ეწერებოდა, რასაც ადმინი
+ * ვერასდროს ნახავდა. ცვლილება `listingRevisions`-ში ელოდება, საიტზე კი
+ * დამტკიცებული ვერსია რჩება და იყიდება (იხ. `listing-revisions.ts`). ფასი,
+ * მარაგი და დანარჩენი მაშინვე აისახება: ყოველდღიურად იცვლება, და ყოველი
+ * ფასდაკლება რომ შემოწმებას ელოდებოდეს, ვენდორი ფასს ვეღარ მართავდა.
  *
  * მზაობა აქ არ მოწმდება, მხოლოდ მაღაზიის სტატუსი და მფლობელობა.
  * რედაქტირება ახალი დაპირება არ არის: ნივთი უკვე დგას, ხოლო შევსებული
@@ -375,7 +365,7 @@ export async function updateVendorProduct(
 
   const ref = adminDb.collection(COLLECTIONS.products).doc(productId);
   const { stock: requestedStock, ...fields } = await productFields(input, category);
-  const { before, backToModeration, stock } = await adminDb.runTransaction(async (tx) => {
+  const { before, backToModeration, staged, stock } = await adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new ListingError("პროდუქტი ვერ მოიძებნა");
     const before = snap.data() as Product;
@@ -386,9 +376,28 @@ export async function updateVendorProduct(
     if (!categorySnap.exists) {
       throw new ListingError("არჩეული კატეგორია აღარ არსებობს. აირჩიეთ სხვა და შეინახეთ ხელახლა.");
     }
+    const revisionSnap = await tx.get(revisionRef("products", productId));
+    const previous = revisionSnap.exists ? (revisionSnap.data() as ListingRevision) : null;
+    const now = Date.now();
 
-    const backToModeration =
-      before.status === "rejected" || (before.status === "approved" && contentChanged(before, input));
+    /* დამტკიცებულის გარდა შეჩერებულიც დაცულია: მაღაზიის აღდგენა მას
+       შემოწმების გარეშე დააბრუნებდა საიტზე */
+    const guarded = before.status === "approved" || before.status === "suspended";
+    const backToModeration = before.status === "rejected";
+    const staged = guarded
+      ? stageRevision(tx, {
+          kind: "products",
+          listingId: productId,
+          vendorId: uid,
+          live: contentOf("products", before),
+          proposed: contentOf("products", input),
+          previous,
+          now,
+        })
+      : null;
+    // დაუცველზე (მოდერაციაზე, უარყოფილზე) ცვლილება პირდაპირ იწერება
+    if (!guarded && previous) tx.delete(revisionRef("products", productId));
+
     /* ფორმის გახსნის შემდეგ გაყიდული ან დაჯავშნილი ცალი არ უნდა დაბრუნდეს.
        წაკითხვა და სხვაობის დამატება ერთ ტრანზაქციაშია, checkout-ის პარალელურადაც. */
     const current = safeStock(before.stock);
@@ -396,15 +405,36 @@ export async function updateVendorProduct(
     const stock = Math.max(0, current + delta);
     tx.update(ref, {
       ...fields,
+      /* დაცულ ნივთზე საიტის შიგთავსი უცვლელი რჩება, საძიებო სიტყვებიც მისი
+         სახელიდან, თორემ ნივთი დაუმოწმებელი სახელით მოიძებნებოდა */
+      ...(guarded
+        ? {
+            name: before.name,
+            description: before.description,
+            images: before.images,
+            safetyWarning: before.safetyWarning ?? "",
+            searchTokens: buildSearchTokens({
+              name: before.name,
+              brand: fields.brand,
+              tags: fields.tags,
+              categoryName: category.name,
+            }),
+            changesPendingAt: staged?.submittedAt ?? null,
+            // ახალი ცვლილება ძველ უარს აღარ უნდა ატარებდეს
+            ...(staged?.fresh ? { changesRejection: FieldValue.delete() } : {}),
+          }
+        : previous
+          ? { changesPendingAt: null }
+          : {}),
       ...(delta !== 0 ? { stock } : {}),
       inStock: stock > 0,
       ...(backToModeration
         ? // ძველი უარყოფის მიზეზი ახალ განხილვას არ უნდა ერეოდეს
           { status: "pending", rejectionReason: FieldValue.delete() }
         : {}),
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
-    return { before, backToModeration, stock };
+    return { before, backToModeration, staged, stock };
   });
 
   /* დამტკიცებული პროდუქტის ბრენდი ფილტრის სიაშიც უნდა მოხვდეს.
@@ -429,13 +459,94 @@ export async function updateVendorProduct(
   if (backToModeration) {
     await notifyModerationQueue({
       type: "product.submitted",
-      title: "შეცვლილი პროდუქტი მოდერაციაზე",
-      body: `${vendor.businessName}: „${input.name}" შეიცვალა და ხელახლა ელოდება შემოწმებას.`,
+      title: "შესწორებული პროდუქტი მოდერაციაზე",
+      body: `${vendor.businessName}: „${input.name}" გასწორდა და ხელახლა ელოდება შემოწმებას.`,
+      href: "/admin/products",
+    });
+  }
+  if (staged?.pending && staged.fresh) {
+    await notifyModerationQueue({
+      type: "product.submitted",
+      title: "პროდუქტის ცვლილება შემოწმებას ელოდება",
+      body: `${vendor.businessName}: „${before.name}" შეიცვალა. საიტზე ძველი ვერსია ჩანს, სანამ ცვლილებას არ დაადასტურებთ.`,
       href: "/admin/products",
     });
   }
 
-  return { backToModeration, stock };
+  return { backToModeration, changesPending: staged?.pending ?? false, stock };
+}
+
+/**
+ * დამტკიცებული პროდუქტის ცვლილების დადასტურება ან უარყოფა.
+ *
+ * დადასტურებისას ახალი შიგთავსი საიტზე გადის და საძიებო სიტყვები ახალი
+ * სახელიდან ითვლება, აქ და არა სხვაგან, იმავე წესით, რაც შენახვისას
+ * (`productFields`). უარყოფისას საიტზე ძველი ვერსია რჩება, მიზეზი კი
+ * ნივთზე იწერება, რომ მაღაზიამ ის რედაქტირების გვერდზეც ნახოს და არა
+ * მხოლოდ შეტყობინებაში.
+ */
+export async function moderateProductChanges(
+  productId: string,
+  action: "approve" | "reject",
+  reason?: string
+): Promise<void> {
+  if (action === "reject" && !reason?.trim()) {
+    throw new RevisionError("უარის მიზეზი სავალდებულოა");
+  }
+  const ref = adminDb.collection(COLLECTIONS.products).doc(productId);
+  const now = Date.now();
+  const outcome = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const revision = await readRevision(tx, "products", productId);
+    /* წაშლილი ნივთის ცვლილება იშლება და შეცდომა ტრანზაქციის შემდეგ
+       ისვრის: შიგნით გასროლილი წაშლასაც გააუქმებდა */
+    if (!snap.exists) {
+      tx.delete(revisionRef("products", productId));
+      return null;
+    }
+    const product = snap.data() as Product;
+    const category = await tx.get(adminDb.collection(COLLECTIONS.categories).doc(product.categoryId));
+    const content = revision.content;
+    tx.update(
+      ref,
+      action === "approve"
+        ? {
+            name: content.name,
+            description: content.description,
+            images: content.images,
+            safetyWarning: content.safetyWarning ?? "",
+            searchTokens: buildSearchTokens({
+              name: content.name,
+              brand: product.brand,
+              tags: product.tags ?? [],
+              categoryName: (category.data() as Category | undefined)?.name ?? "",
+            }),
+            changesPendingAt: null,
+            changesRejection: FieldValue.delete(),
+            updatedAt: now,
+          }
+        : { changesPendingAt: null, changesRejection: { reason: reason!.trim(), at: now }, updatedAt: now }
+    );
+    tx.delete(revisionRef("products", productId));
+    return { product, content };
+  });
+  if (!outcome) throw new RevisionError("პროდუქტი წაშლილია. ცვლილება რიგიდან მოიხსნა.");
+  const { product, content } = outcome;
+
+  if (action === "approve") refreshCatalog();
+
+  await notify([
+    {
+      uid: product.vendorId,
+      type: action === "approve" ? "product.approved" : "product.rejected",
+      title: action === "approve" ? "ცვლილება დადასტურდა" : "ცვლილებაზე უარი ეთქვა",
+      body:
+        action === "approve"
+          ? `„${content.name}": ახალი სახელი, აღწერა და ფოტოები უკვე საიტზეა.`
+          : `„${product.name}" საიტზე წინა ვერსიით დარჩა. მიზეზი: ${reason!.trim()}`,
+      href: `/vendor/products/${productId}`,
+    },
+  ]);
 }
 
 /* ==========================================================================

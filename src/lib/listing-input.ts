@@ -62,8 +62,17 @@ export interface ProductInput {
 
 /** შენახვის პასუხი, მარაგი იმავე ტრანზაქციიდან, რომელმაც პროდუქტი ჩაწერა. */
 export interface ProductUpdateResult {
+  /** უარყოფილი ნივთი გასწორდა და ხელახლა რიგშია */
   backToModeration: boolean;
+  /** დამტკიცებული ნივთის შიგთავსი შემოწმებას ელოდება, საიტზე ძველი ვერსია ჩანს */
+  changesPending: boolean;
   stock: number;
+}
+
+/** სერვისის შენახვის პასუხი, იგივე აზრით */
+export interface ServiceUpdateResult {
+  backToModeration: boolean;
+  changesPending: boolean;
 }
 
 /** სერვისის ფორმის ველები */
@@ -77,4 +86,32 @@ export interface ServiceInput {
   cities: string[];
   ageGroups: AgeGroup[];
   tags?: string[];
+}
+
+/** ნივთის ტიპი ცვლილების რიგში; კოლექციის სახელს ემთხვევა */
+export type ListingKind = "products" | "services";
+
+/**
+ * შიგთავსი, რომელსაც ადმინი ამოწმებს: დამტკიცებულ ნივთზე მისი ცვლილება
+ * შემოწმებას ელოდება (`listing-revisions.ts`). ფასი, მარაგი და დანარჩენი
+ * აქ განზრახ არ არის.
+ */
+export interface ListingContent {
+  name: string;
+  description: string;
+  images: string[];
+  /** მხოლოდ პროდუქტს აქვს */
+  safetyWarning?: string;
+}
+
+/** ცვლილება ადმინის რიგისთვის: საიტზე რაც ჩანს და რაც ელოდება */
+export interface RevisionRow {
+  kind: ListingKind;
+  listingId: string;
+  vendorId: string;
+  vendorName: string;
+  slug: string;
+  live: ListingContent;
+  proposed: ListingContent;
+  submittedAt: number;
 }

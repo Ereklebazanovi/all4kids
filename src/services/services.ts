@@ -12,7 +12,7 @@ import {
 import { auth, db } from "@/lib/firebase/clientApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import { PANEL_LIMIT } from "@/lib/panel-limits";
-import type { ServiceInput } from "@/lib/listing-input";
+import type { ListingContent, ServiceInput, ServiceUpdateResult } from "@/lib/listing-input";
 import type { Service } from "@/types";
 
 export type { ServiceInput };
@@ -44,7 +44,7 @@ async function save(path: string, input: ServiceInput) {
   if (!response.ok) {
     throw new Error(data.error ?? "სერვისის შენახვა ვერ მოხერხდა");
   }
-  return data as { id?: string; backToModeration?: boolean };
+  return data as { id?: string; backToModeration?: boolean; changesPending?: boolean };
 }
 
 /** ახალი სერვისი. მაღაზია ტოკენიდან იკითხება, ამიტომ `vendorId` არ მიდის. */
@@ -56,14 +56,33 @@ export async function createService(input: ServiceInput): Promise<string> {
 /**
  * სერვისის შენახვა.
  *
- * აბრუნებს `true`-ს, თუ ცვლილებამ სერვისი ხელახლა მოდერაციაზე გაუშვა.
+ * აბრუნებს, დადგა თუ არა უარყოფილი სერვისი ხელახლა რიგში და ელოდება თუ არა
+ * შიგთავსის ცვლილება შემოწმებას.
  */
 export async function updateService(
   serviceId: string,
   input: ServiceInput
-): Promise<boolean> {
+): Promise<ServiceUpdateResult> {
   const data = await save(`/api/vendor/services/${serviceId}`, input);
-  return data.backToModeration === true;
+  return { backToModeration: data.backToModeration === true, changesPending: data.changesPending === true };
+}
+
+/**
+ * შემოწმების მომლოდინე ცვლილება, ან `null`.
+ *
+ * რედაქტირების ფორმა ამით იხსნება და არა საიტის ვერსიით, თორემ ფასის
+ * შესწორება მომლოდინე ცვლილებას ჩუმად წაშლიდა. ცვლილებების კოლექცია
+ * ბრაუზერისთვის დახურულია, ამიტომ წაკითხვა სერვერის გავლითაა.
+ */
+export async function getServiceChanges(id: string): Promise<ListingContent | null> {
+  const token = await auth.currentUser?.getIdToken();
+  const response = await fetch(`/api/vendor/services/${id}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? "ცვლილება ვერ ჩაიტვირთა. განაახლეთ გვერდი.");
+  return (data.changes as ListingContent | null) ?? null;
 }
 
 export async function deleteService(serviceId: string): Promise<void> {

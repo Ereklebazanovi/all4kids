@@ -200,7 +200,9 @@ export default function VendorProductsPage() {
                   <div className="h-14 w-14 shrink-0 rounded-md bg-gray-100" />
                 )}
 
-                <div className="min-w-0 flex-1">
+                {/* მინიმალური სიგანე: მის გარეშე ტელეფონზე ტექსტი ღილაკებს ქვეშ
+                    იჭყლიტებოდა, ახლა ღილაკები შემდეგ ხაზზე გადადის */}
+                <div className="min-w-0 flex-1 basis-48">
                   <p className="truncate font-medium text-gray-900">
                     {product.name}
                   </p>
@@ -235,6 +237,16 @@ export default function VendorProductsPage() {
                       )
                     )}
                   </p>
+                  {/* ნივთი საიტზეა და იყიდება, ელოდება მხოლოდ ახალი შიგთავსი */}
+                  {product.changesPendingAt ? (
+                    <p className="mt-0.5 text-xs text-accent-700">
+                      ცვლილება შემოწმებას ელოდება. საიტზე წინა ვერსია ჩანს.
+                    </p>
+                  ) : product.changesRejection ? (
+                    <p className="mt-0.5 text-xs text-primary-700">
+                      ცვლილებაზე უარი ეთქვა, საიტზე წინა ვერსიაა. მიზეზი: {product.changesRejection.reason}
+                    </p>
+                  ) : null}
                   {product.status === "rejected" && product.rejectionReason && (
                     <p className="mt-0.5 text-xs text-primary-700">
                       მიზეზი: {product.rejectionReason}
@@ -298,7 +310,10 @@ export default function VendorProductsPage() {
                   )}
                 </div>
 
-                <Badge tone={badge.tone}>{badge.label}</Badge>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <Badge tone={badge.tone}>{badge.label}</Badge>
+                  {product.changesPendingAt ? <Badge tone="pending">ცვლილება შემოწმებაზე</Badge> : null}
+                </div>
 
                 <div className="flex gap-1">
                   <Link

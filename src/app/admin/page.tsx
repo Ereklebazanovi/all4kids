@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getAllVendors, getOrderStats, getPendingProducts } from "@/services/admin";
+import { getListingChanges } from "@/services/admin-listings";
 import { PanelHeading, StatTile } from "@/components/panel/PanelShell";
 import LoadError from "@/components/ui/LoadError";
 import { Badge, Card, Skeleton } from "@/components/ui/Surface";
@@ -22,6 +23,8 @@ interface Overview {
   pendingVendors: number;
   activeVendors: number;
   pendingProducts: number;
+  /** დამტკიცებული პროდუქტების ცვლილებები, რომლებიც შემოწმებას ელოდება */
+  productChanges: number;
   paidRevenue: number;
   paidOrders: number;
 }
@@ -43,11 +46,15 @@ export default function AdminHomePage() {
          ბრუნვაში ნაწილობრივ დაბრუნებული შეკვეთა სრული თანხით ითვლებოდა.
          ახლა იგივე აგრეგაციაა, რაც შეკვეთების გვერდზე. */
       getOrderStats(),
-    ]).then(([vendors, products, orders]) => {
+      /* ცვლილებების რიცხვი დამატებითია: მისი ჩავარდნა მთელ მიმოხილვას არ
+         უნდა აქრობდეს, რიგს ადმინი პროდუქტების გვერდზე მაინც ნახავს */
+      getListingChanges("products").catch(() => []),
+    ]).then(([vendors, products, orders, changes]) => {
       setOverview({
         pendingVendors: vendors.filter((item) => item.status === "pending").length,
         activeVendors: vendors.filter((item) => item.status === "approved").length,
         pendingProducts: products.length,
+        productChanges: changes.length,
         paidRevenue: orders.revenue,
         paidOrders: orders.paid,
       });
@@ -110,10 +117,12 @@ export default function AdminHomePage() {
           />
           <StatTile
             label="მოდერაციაზე"
-            value={String(overview.pendingProducts)}
-            tone={overview.pendingProducts > 0 ? "warning" : "neutral"}
+            value={String(overview.pendingProducts + overview.productChanges)}
+            tone={overview.pendingProducts + overview.productChanges > 0 ? "warning" : "neutral"}
             hint={
-              overview.pendingProducts > 0 ? "პროდუქტი ელოდება" : "რიგი ცარიელია"
+              overview.productChanges > 0
+                ? `ახალი ${overview.pendingProducts}, ცვლილება ${overview.productChanges}`
+                : overview.pendingProducts > 0 ? "პროდუქტი ელოდება" : "რიგი ცარიელია"
             }
             href="/admin/products"
           />

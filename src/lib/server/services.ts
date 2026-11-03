@@ -6,7 +6,7 @@ import { COLLECTIONS } from "@/lib/firebase/collections";
 import { makeSlug } from "@/lib/slug";
 import { buildSearchTokens } from "@/lib/search-tokens.mjs";
 import { CITIES, OTHER_CITY } from "@/lib/regions";
-import type { ServiceInput } from "@/lib/listing-input";
+import type { ServiceInput, ServiceUpdateResult } from "@/lib/listing-input";
 import {
   ListingError,
   approvedVendor,
@@ -21,6 +21,14 @@ import {
   sellingVendor,
 } from "@/lib/server/listings";
 import { refreshCatalog } from "@/lib/server/cache";
+import {
+  RevisionError,
+  contentOf,
+  readRevision,
+  revisionRef,
+  stageRevision,
+  type ListingRevision,
+} from "@/lib/server/listing-revisions";
 import { notify } from "@/lib/server/notify";
 import type { ModerationResult } from "@/lib/server/products";
 import { vendorIsLive } from "@/lib/server/vendors";
@@ -202,25 +210,14 @@ export async function createVendorService(
 }
 
 /**
- * ის ველები, რომელთა შეცვლაც დამტკიცებულ სერვისს მოდერაციაზე აბრუნებს.
- *
- * იგივე წესია, რაც პროდუქტზე: სახელი, აღწერა და ფოტოები არის ზუსტად ის, რასაც
- * ადმინი ამოწმებდა. ფასის ტექსტი განზრახ არ ითვლება, თორემ სეზონური ფასის
- * შესწორება ვენდორს ერთი კვირით საიტიდან მოხსნიდა.
- */
-function contentChanged(before: Service, after: ServiceInput): boolean {
-  return (
-    before.name !== after.name ||
-    before.description !== after.description ||
-    before.images.length !== after.images.length ||
-    before.images.some((image, index) => image !== after.images[index])
-  );
-}
-
-/**
  * არსებული სერვისის შენახვა.
  *
- * აბრუნებს `true`-ს, თუ ცვლილებამ სერვისი ხელახლა მოდერაციაზე გაუშვა.
+ * იგივე წესია, რაც პროდუქტზე (`updateVendorProduct`): დამტკიცებულ სერვისზე
+ * სახელის, აღწერისა და ფოტოების ცვლილება შემოწმებას ელოდება, საიტზე კი
+ * დამტკიცებული ვერსია რჩება და ჯავშნის მოთხოვნებს იღებს. ფასის ტექსტი,
+ * ქალაქები და დანარჩენი მაშინვე აისახება, თორემ სეზონური ფასის შესწორება
+ * შემოწმებას დაელოდებოდა.
+ *
  * მზაობა აქ არ მოწმდება, მხოლოდ მაღაზიის სტატუსი და მფლობელობა, იმავე
  * მიზეზით, რაც პროდუქტზე წერია.
  */
@@ -228,7 +225,7 @@ export async function updateVendorService(
   uid: string,
   serviceId: string,
   body: unknown
-): Promise<boolean> {
+): Promise<ServiceUpdateResult> {
   const input = serviceInput(body);
   const [vendor, category] = await Promise.all([
     approvedVendor(uid),
@@ -236,24 +233,62 @@ export async function updateVendorService(
   ]);
 
   const ref = adminDb.collection(COLLECTIONS.services).doc(serviceId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new ListingError("სერვისი ვერ მოიძებნა");
+  const fields = serviceFields(input, category);
+  const { before, backToModeration, staged } = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new ListingError("სერვისი ვერ მოიძებნა");
+    const before = snap.data() as Service;
+    if (before.vendorId !== uid) {
+      throw new ListingError("ეს სერვისი სხვა მაღაზიას ეკუთვნის");
+    }
+    const categorySnap = await tx.get(adminDb.collection(COLLECTIONS.categories).doc(input.categoryId));
+    if (!categorySnap.exists) {
+      throw new ListingError("არჩეული კატეგორია აღარ არსებობს. აირჩიეთ სხვა და შეინახეთ ხელახლა.");
+    }
+    const revisionSnap = await tx.get(revisionRef("services", serviceId));
+    const previous = revisionSnap.exists ? (revisionSnap.data() as ListingRevision) : null;
+    const now = Date.now();
 
-  const before = snap.data() as Service;
-  if (before.vendorId !== uid) {
-    throw new ListingError("ეს სერვისი სხვა მაღაზიას ეკუთვნის");
-  }
+    const guarded = before.status === "approved" || before.status === "suspended";
+    const backToModeration = before.status === "rejected";
+    const staged = guarded
+      ? stageRevision(tx, {
+          kind: "services",
+          listingId: serviceId,
+          vendorId: uid,
+          live: contentOf("services", before),
+          proposed: contentOf("services", input),
+          previous,
+          now,
+        })
+      : null;
+    if (!guarded && previous) tx.delete(revisionRef("services", serviceId));
 
-  const backToModeration =
-    before.status === "rejected" || (before.status === "approved" && contentChanged(before, input));
-
-  await writeListing(ref, input.categoryId, {
-    ...serviceFields(input, category),
-    ...(backToModeration
-      ? // ძველი უარყოფის მიზეზი ახალ განხილვას არ უნდა ერეოდეს
-        { status: "pending", rejectionReason: FieldValue.delete() }
-      : {}),
-    updatedAt: Date.now(),
+    tx.update(ref, {
+      ...fields,
+      ...(guarded
+        ? {
+            name: before.name,
+            description: before.description,
+            images: before.images,
+            searchTokens: buildSearchTokens({
+              name: before.name,
+              tags: fields.tags,
+              categoryName: category.name,
+            }),
+            changesPendingAt: staged?.submittedAt ?? null,
+            ...(staged?.fresh ? { changesRejection: FieldValue.delete() } : {}),
+          }
+        : previous
+          ? { changesPendingAt: null }
+          : {}),
+      ...(backToModeration
+        ? // ძველი უარყოფის მიზეზი ახალ განხილვას არ უნდა ერეოდეს
+          { status: "pending", rejectionReason: FieldValue.delete() }
+        : {}),
+      updatedAt: now,
+    });
+    return { before, backToModeration, staged };
   });
 
   // მხოლოდ მაშინ, თუ ცვლილება კატალოგში ჩანს (იხ. `products.ts`)
@@ -262,11 +297,80 @@ export async function updateVendorService(
   if (backToModeration) {
     await notifyModerationQueue({
       type: "service.submitted",
-      title: "შეცვლილი სერვისი მოდერაციაზე",
-      body: `${vendor.businessName}: „${input.name}" შეიცვალა და ხელახლა ელოდება შემოწმებას.`,
+      title: "შესწორებული სერვისი მოდერაციაზე",
+      body: `${vendor.businessName}: „${input.name}" გასწორდა და ხელახლა ელოდება შემოწმებას.`,
+      href: "/admin/services",
+    });
+  }
+  if (staged?.pending && staged.fresh) {
+    await notifyModerationQueue({
+      type: "service.submitted",
+      title: "სერვისის ცვლილება შემოწმებას ელოდება",
+      body: `${vendor.businessName}: „${before.name}" შეიცვალა. საიტზე ძველი ვერსია ჩანს, სანამ ცვლილებას არ დაადასტურებთ.`,
       href: "/admin/services",
     });
   }
 
-  return backToModeration;
+  return { backToModeration, changesPending: staged?.pending ?? false };
+}
+
+/** დამტკიცებული სერვისის ცვლილების განხილვა, იხ. `moderateProductChanges` */
+export async function moderateServiceChanges(
+  serviceId: string,
+  action: "approve" | "reject",
+  reason?: string
+): Promise<void> {
+  if (action === "reject" && !reason?.trim()) {
+    throw new RevisionError("უარის მიზეზი სავალდებულოა");
+  }
+  const ref = adminDb.collection(COLLECTIONS.services).doc(serviceId);
+  const now = Date.now();
+  const outcome = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const revision = await readRevision(tx, "services", serviceId);
+    if (!snap.exists) {
+      tx.delete(revisionRef("services", serviceId));
+      return null;
+    }
+    const service = snap.data() as Service;
+    const category = await tx.get(adminDb.collection(COLLECTIONS.categories).doc(service.categoryId));
+    const content = revision.content;
+    tx.update(
+      ref,
+      action === "approve"
+        ? {
+            name: content.name,
+            description: content.description,
+            images: content.images,
+            searchTokens: buildSearchTokens({
+              name: content.name,
+              tags: service.tags ?? [],
+              categoryName: (category.data() as Category | undefined)?.name ?? "",
+            }),
+            changesPendingAt: null,
+            changesRejection: FieldValue.delete(),
+            updatedAt: now,
+          }
+        : { changesPendingAt: null, changesRejection: { reason: reason!.trim(), at: now }, updatedAt: now }
+    );
+    tx.delete(revisionRef("services", serviceId));
+    return { service, content };
+  });
+  if (!outcome) throw new RevisionError("სერვისი წაშლილია. ცვლილება რიგიდან მოიხსნა.");
+  const { service, content } = outcome;
+
+  if (action === "approve") refreshCatalog();
+
+  await notify([
+    {
+      uid: service.vendorId,
+      type: action === "approve" ? "service.approved" : "service.rejected",
+      title: action === "approve" ? "ცვლილება დადასტურდა" : "ცვლილებაზე უარი ეთქვა",
+      body:
+        action === "approve"
+          ? `„${content.name}": ახალი სახელი, აღწერა და ფოტოები უკვე საიტზეა.`
+          : `„${service.name}" საიტზე წინა ვერსიით დარჩა. მიზეზი: ${reason!.trim()}`,
+      href: `/vendor/services/${serviceId}`,
+    },
+  ]);
 }

@@ -227,8 +227,8 @@ and `rememberBrand` (`src/lib/server/products.ts`) appends to it with
 `arrayUnion` at the moment a product is approved, plus on any later edit that
 leaves it approved. Approval, not save: the catalog only shows approved
 products, and offering a brand that returns nothing is the exact flaw that made
-brands parent-scoped in the first place. That is also why an edit which sends
-the product back to moderation does not register the brand. One gap is left and
+brands parent-scoped in the first place. That is also why resubmitting a
+rejected product does not register the brand. One gap is left and
 it is deliberate: a brand whose last approved product disappears stays in the
 list and returns nothing. `node seed-catalog.mjs backfill` rebuilds the list
 from scratch and fixes it.
@@ -352,6 +352,33 @@ inside the catalog once a parent is selected.
   `status`, `vendorId` and every denormalized field are now written by the
   server, so the request body cannot claim them. `src/lib/listing-input.ts`
   holds the form contract both sides read.
+- **Editing an approved listing never takes it off the site.** Until 3 Nov
+  2026 a change to the name, description, photos or safety warning sent an
+  approved product back to moderation, and it vanished from the catalog until
+  an admin pressed approve. The protection was right, the price was not: the
+  founder's team added one photo and watched a selling item disappear, over a
+  weekend that is days, and a shop learns to stop improving its listings. Now
+  those four fields of an approved (or suspended) listing are held in
+  `listingRevisions/{kind}__{id}` (`src/lib/server/listing-revisions.ts`)
+  while the approved version stays live and keeps selling; price, stock and
+  everything else still apply at once. The revision lives in its own
+  collection, closed to the client for reads too, because `products` is
+  `allow read: if true`: on the product document an unreviewed text or photo
+  would be readable by anyone before the admin saw it. The listing carries
+  only `changesPendingAt`, so the vendor list shows a badge without reading
+  the collection, and `searchTokens` keep coming from the live name, or the
+  item would be found by words nobody approved. The vendor's form opens with
+  the pending version (`GET /api/vendor/products/[id]`), otherwise a price
+  fix would quietly write the old content over it; saving the live content
+  again withdraws the change. The admin sees both versions side by side under
+  "ცვლილებები" (`/api/admin/revisions`); approving publishes and recomputes
+  the tokens, rejecting keeps the old version and stores the reason on the
+  listing (`changesRejection`) as well as notifying it. A new listing and a
+  rejected one being resubmitted still wait for approval before they show,
+  exactly as before. The morning cron (`nudgeModeration`) puts anything
+  waiting more than a day, new listings included, in the admin digest,
+  because an admin who never opens the queue is the same silence as a shop
+  that never ships.
 - **Inaction is a state the system must notice, because nobody else will.**
   The most common marketplace complaint is not a bug but silence: "I paid
   and nothing happens". A shop got one SMS for a new order and nothing

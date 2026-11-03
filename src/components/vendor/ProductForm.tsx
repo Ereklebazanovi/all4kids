@@ -155,7 +155,11 @@ export default function ProductForm({
         setStock(String(result.stock));
         setStockSeen(result.stock);
         setSaved([
-          result.backToModeration ? "ცვლილებები შენახულია და პროდუქტი მოდერაციაზეა." : "ცვლილებები შენახულია.",
+          result.backToModeration
+            ? "ცვლილებები შენახულია და პროდუქტი მოდერაციაზეა."
+            : result.changesPending
+              ? "ცვლილებები შენახულია. ახალი სახელი, აღწერა და ფოტოები შემოწმების შემდეგ გამოჩნდება, მანამდე საიტზე წინა ვერსია ჩანს."
+              : "ცვლილებები შენახულია.",
           ...(result.stock !== stockNumber
             ? [`ფორმის გახსნის შემდეგ მარაგი შეიცვალა და ახლა ${result.stock} ცალია.`]
             : []),

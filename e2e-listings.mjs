@@ -12,7 +12,9 @@
  *   2. მზაობა: მიტანის, ანგარიშისა და ნომრის გარეშე შენახვა არ გადის
  *   3. ველების შემოწმება: ფოტო, ფასი, ფასდაკლება, ასაკი, კატეგორიის ხე
  *   4. სტატუსსა და მაღაზიას სერვერი წერს, მოთხოვნის სხეული ვერ ცვლის
- *   5. რედაქტირება: ფასი არ აბრუნებს მოდერაციაზე, სახელი და უსაფრთხოების
+ *   5. რედაქტირება: ფასი მაშინვე აისახება, სახელი, აღწერა, ფოტო და უსაფრთხოების
+ *      გაფრთხილება კი შემოწმებას ელოდება და საიტზე ძველი ვერსია რჩება (ადმინის
+ *      დადასტურება, უარი მიზეზით, დაბრუნება საიტის ვერსიაზე); მანამდე:
  *      გაფრთხილება აბრუნებს, ძველი პროდუქტი კი უმიზეზოდ არ ბრუნდება
  *   6. სხვისი პროდუქტის რედაქტირება არ გადის, ტოკენის გარეშე არც ერთი
  *   7. სერვისი: შენახვა გადის ნომრით, ადმინს შეტყობინება მიდის
@@ -401,6 +403,15 @@ async function sweep(title) {
   for (const doc of requests) await doc.ref.delete();
 
   const vendors = await taggedDocs("vendors", "businessName");
+  /* შემოწმების მომლოდინე ცვლილებები ნივთს არ მისდევს: ნივთი ზემოთ წაიშალა,
+     ცვლილება კი მაღაზიით იძებნება */
+  let revisions = 0;
+  for (let index = 0; index < vendors.length; index += 30) {
+    const ids = vendors.slice(index, index + 30).map((doc) => doc.id);
+    const snap = await db.collection("listingRevisions").where("vendorId", "in", ids).get();
+    for (const doc of snap.docs) await doc.ref.delete();
+    revisions += snap.size;
+  }
   for (const doc of vendors) {
     await deleteSubcollection(doc.ref, "payouts");
     await doc.ref.delete();
@@ -435,6 +446,7 @@ async function sweep(title) {
     services.length +
     categories.length +
     requests.length +
+    revisions +
     vendors.length +
     users.length +
     staleAccounts.length +
@@ -634,38 +646,87 @@ async function updateScenario(ctx, productId) {
     true
   );
 
+  /* --- შიგთავსის ცვლილება დამტკიცებულ ნივთზე (03.11.2026) ---
+
+     ადრე სახელის შეცვლა ნივთს მოდერაციაზე აბრუნებდა და საიტიდან აქრობდა.
+     ახლა საიტზე დამტკიცებული ვერსია რჩება და იყიდება, ახალი კი ცალკე,
+     დახურულ კოლექციაში ელოდება. აქ მოწმდება ორივე ნახევარი: დაუმოწმებელი
+     არაფერი ჩანს (არც სახელი, არც ძებნაში), და ნივთი არ ქრება. */
+  const oldName = `${TAG} სატესტო პროდუქტი`;
+  const newName = `${TAG} სხვა სახელი`;
+  const revisionDoc = () => db.collection("listingRevisions").doc(`products__${productId}`).get();
   const renamed = await api(`/api/vendor/products/${productId}`, {
     token: ctx.vendorToken,
     method: "POST",
-    body: productBody(ctx, { price: 80, name: `${TAG} სხვა სახელი` }),
+    body: productBody(ctx, { price: 80, name: newName }),
   });
   check("სახელის შეცვლა გადის", renamed.status, 200);
-  check("მოდერაციაზე დაბრუნდა", renamed.data.backToModeration, true);
-  check("სტატუსი pending", (await readProduct(productId)).status, "pending");
+  check("ნივთი მოდერაციაზე აღარ ბრუნდება", renamed.data.backToModeration, false);
+  check("ცვლილება შემოწმებას ელოდება", renamed.data.changesPending, true);
+  const afterRename = await readProduct(productId);
+  check("ნივთი საიტზე რჩება", afterRename.status, "approved");
+  check("საიტზე ძველი სახელია", afterRename.name, oldName);
+  check("ძებნა დაუმოწმებელ სახელს არ პოულობს", afterRename.searchTokens.includes("სხვა"), false);
+  check("ნივთზე მხოლოდ ნიშანი წერია", typeof afterRename.changesPendingAt, "number");
+  check("ცვლილება ცალკე ინახება", (await revisionDoc()).data()?.content?.name, newName);
   check("ადმინს შეატყობინეს", await unreadCount(ctx.adminUid), beforePrice + 1);
+  check(
+    "ადმინის შეტყობინება მაღაზიას ასახელებს და ამბობს, რომ ძველი ვერსია ჩანს",
+    /\[e2e\] მაღაზია .*საიტზე ძველი ვერსია ჩანს/.test((await lastNotification(ctx.adminUid))?.body ?? ""),
+    true
+  );
+
+  const sameAgain = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken, method: "POST", body: productBody(ctx, { price: 80, name: newName }),
+  });
+  check("იგივე ცვლილების ხელახლა შენახვა ელოდება", sameAgain.data.changesPending, true);
+  check("და ადმინს ხელახლა არ აწუხებს", await unreadCount(ctx.adminUid), beforePrice + 1);
+
+  /* ფორმა ცვლილებით იხსნება, ანუ ფასის შესწორება ცვლილებას თან ატარებს
+     და ფასი მაშინვე აისახება */
+  const repriced = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken, method: "POST", body: productBody(ctx, { price: 90, name: newName }),
+  });
+  check("ფასი მომლოდინე ცვლილებასთან ერთად მაშინვე აისახება", (await readProduct(productId)).effectivePrice, 90);
+  check("ცვლილება ისევ ელოდება", [repriced.data.changesPending, (await revisionDoc()).data()?.content?.name], [true, newName]);
+
+  const own = await api(`/api/vendor/products/${productId}`, { token: ctx.vendorToken });
+  check("მაღაზია თავის ცვლილებას ფორმისთვის იღებს", own.data.changes?.name, newName);
+  const foreign = await api(`/api/vendor/products/${productId}`, { token: ctx.otherVendorToken });
+  check("სხვა მაღაზია ცვლილებას ვერ ხედავს", foreign.data.changes, null);
+  check("შესვლის გარეშე ცვლილება არ იკითხება", (await api(`/api/vendor/products/${productId}`)).status, 401);
+
+  const queue = await api(`/api/admin/revisions?kind=products&vendorId=${ctx.vendorId}`, { token: ctx.adminToken });
+  const row = queue.data.rows?.find((item) => item.listingId === productId);
+  check("ადმინის რიგში ორივე ვერსიაა", [row?.live?.name, row?.proposed?.name], [oldName, newName]);
+  check("რიგს მაღაზიის სახელი ახლავს", row?.vendorName?.startsWith(`${TAG} მაღაზია`), true);
+  check(
+    "ვენდორს ადმინის რიგი არ ეხსნება",
+    (await api("/api/admin/revisions?kind=products", { token: ctx.vendorToken })).status,
+    403
+  );
+
+  const decide = (action, reason) => api("/api/admin/revisions", {
+    token: ctx.adminToken, method: "POST", body: { kind: "products", listingId: productId, action, reason },
+  });
+  check("ცვლილების დადასტურება გადის", (await decide("approve")).status, 200);
+  const approvedNow = await readProduct(productId);
+  check("საიტზე ახალი სახელია", approvedNow.name, newName);
+  check("ძებნა ახალ სახელს პოულობს", approvedNow.searchTokens.includes("სხვა"), true);
+  check("ნიშანი მოიხსნა", approvedNow.changesPendingAt, null);
+  check("ცვლილება რიგიდან მოიხსნა", (await revisionDoc()).exists, false);
+  check("მაღაზიას შეატყობინეს", (await lastNotification(ctx.vendorId))?.title, "ცვლილება დადასტურდა");
+  check("უკვე განხილულის ხელახლა დადასტურება უარდება", (await decide("approve")).status, 409);
 
   /* --- უსაფრთხოების გაფრთხილება ---
 
-     სამი ცალკე კითხვაა და სამივე ცალკე ვარდება.
-
-     პირველი: ეს ველი შიგთავსია და არა ფასი, ანუ დამტკიცებულ ნივთზე მისი
-     შეცვლა მოდერაციაზე უნდა აბრუნებდეს. მის გარეშე ვენდორს სუფთა ნივთის
-     დამტკიცების შემდეგ ნებისმიერი დაპირების ჩაწერა შეეძლებოდა.
-
-     მეორე: ზღვარს სერვერი იცავს და არა ფორმა. 200 სიმბოლო შენახვას არ
-     აჩერებს (ველი ხომ არჩევითია), უბრალოდ იჭრება.
-
-     მესამე და ყველაზე მზაკვრული: ძველ პროდუქტს ეს ველი საერთოდ არ აქვს.
-     `undefined` და `""` თუ პირდაპირ შევადარეთ, ყოველი ძველი ნივთი
-     პირველივე რედაქტირებაზე უმიზეზოდ დადგებოდა მოდერაციის რიგში.
-
-     სახელი ყველგან მიმდინარეა (ზემოთ უკვე გადარქმეულია), თორემ
-     ცვლილებას ორი მიზეზი ექნებოდა და შემოწმება ვერაფერს დაამტკიცებდა. */
-  const currentName = `${TAG} სხვა სახელი`;
-  const withWarning = (extra = {}) =>
-    productBody(ctx, { price: 80, name: currentName, ...extra });
-
-  await db.collection("products").doc(productId).update({ status: "approved" });
+     იგივე წესის ქვეშაა, რაც სახელი: დამტკიცების შემდეგ მისი თავისუფლად
+     შეცვლა ნიშნავდა, რომ სუფთა ნივთს „სრულიად უსაფრთხოა, სერტიფიცირებულია"
+     ეწერებოდა, რასაც ადმინი ვერასდროს ნახავდა. ზღვარს სერვერი იცავს და არა
+     ფორმა. და ყველაზე მზაკვრული: ძველ პროდუქტს ეს ველი საერთოდ არ აქვს,
+     `undefined` და `""` თუ პირდაპირ შევადარეთ, ყოველი ძველი ნივთი პირველივე
+     შენახვაზე უმიზეზოდ დადგებოდა რიგში. */
+  const withWarning = (extra = {}) => productBody(ctx, { price: 80, name: newName, ...extra });
   const beforeSafety = await unreadCount(ctx.adminUid);
   const warned = await api(`/api/vendor/products/${productId}`, {
     token: ctx.vendorToken,
@@ -673,54 +734,40 @@ async function updateScenario(ctx, productId) {
     body: withWarning({ safetyWarning: "შეიცავს წვრილ დეტალებს" }),
   });
   check("გაფრთხილების დამატება გადის", warned.status, 200);
-  check("გაფრთხილებამ მოდერაციაზე დააბრუნა", warned.data.backToModeration, true);
-  check(
-    "ტექსტი ჩაიწერა",
-    (await readProduct(productId)).safetyWarning,
-    "შეიცავს წვრილ დეტალებს"
-  );
+  check("გაფრთხილება შემოწმებას ელოდება", warned.data.changesPending, true);
+  check("საიტზე გაფრთხილება ჯერ არ ჩანს", (await readProduct(productId)).safetyWarning, "");
+  check("გაფრთხილება ცვლილებაშია", (await revisionDoc()).data()?.content?.safetyWarning, "შეიცავს წვრილ დეტალებს");
   check("ადმინს შეატყობინეს", await unreadCount(ctx.adminUid), beforeSafety + 1);
 
-  await db.collection("products").doc(productId).update({ status: "approved" });
-  const long = await api(`/api/vendor/products/${productId}`, {
-    token: ctx.vendorToken,
-    method: "POST",
-    body: withWarning({ safetyWarning: "ა".repeat(200) }),
+  await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken, method: "POST", body: withWarning({ safetyWarning: "ა".repeat(200) }),
   });
-  check("გრძელი გაფრთხილება შენახვას არ აჩერებს", long.status, 200);
-  check(
-    "გაფრთხილება 120 სიმბოლოზე იჭრება",
-    (await readProduct(productId)).safetyWarning.length,
-    120
-  );
+  check("გაფრთხილება 120 სიმბოლოზე იჭრება", (await revisionDoc()).data()?.content?.safetyWarning?.length, 120);
 
-  await db.collection("products").doc(productId).update({ status: "approved" });
-  const unchanged = await api(`/api/vendor/products/${productId}`, {
-    token: ctx.vendorToken,
-    method: "POST",
-    body: withWarning({ safetyWarning: "ა".repeat(200) }),
+  check("უარი მიზეზის გარეშე არ გადის", (await decide("reject", "  ")).status, 400);
+  check("უარი მიზეზით გადის", (await decide("reject", `${TAG} გაფრთხილება ზედმეტად გრძელია`)).status, 200);
+  const rejectedNow = await readProduct(productId);
+  check("უარის შემდეგ საიტზე ძველი ვერსიაა", [rejectedNow.name, rejectedNow.safetyWarning, rejectedNow.status], [newName, "", "approved"]);
+  check("უარის მიზეზი ნივთზე წერია", rejectedNow.changesRejection?.reason, `${TAG} გაფრთხილება ზედმეტად გრძელია`);
+  check("მაღაზიამ მიზეზი შეტყობინებაში მიიღო", (await lastNotification(ctx.vendorId))?.body?.includes("ზედმეტად გრძელია"), true);
+
+  const retried = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken, method: "POST", body: withWarning({ safetyWarning: "შეიცავს წვრილ დეტალებს" }),
   });
-  check(
-    "იმავე ტექსტით მოდერაციაზე არ ბრუნდება",
-    unchanged.data.backToModeration,
-    false
-  );
+  check("ახალი ცვლილება ძველ უარს აქრობს", [retried.data.changesPending, "changesRejection" in (await readProduct(productId))], [true, false]);
+  const reverted = await api(`/api/vendor/products/${productId}`, {
+    token: ctx.vendorToken, method: "POST", body: withWarning(),
+  });
+  check("საიტის ვერსიაზე დაბრუნება ცვლილებას აუქმებს", [reverted.data.changesPending, (await revisionDoc()).exists, (await readProduct(productId)).changesPendingAt], [false, false, null]);
 
   /* ველის გარეშე დარჩენილი ძველი პროდუქტი */
-  await db
-    .collection("products")
-    .doc(productId)
-    .update({ status: "approved", safetyWarning: FieldValue.delete() });
+  await db.collection("products").doc(productId).update({ safetyWarning: FieldValue.delete() });
   const legacy = await api(`/api/vendor/products/${productId}`, {
     token: ctx.vendorToken,
     method: "POST",
     body: withWarning(),
   });
-  check(
-    "ძველი პროდუქტი უმიზეზოდ არ ბრუნდება მოდერაციაზე",
-    legacy.data.backToModeration,
-    false
-  );
+  check("ძველი პროდუქტი უმიზეზოდ არ დგება შემოწმებაზე", legacy.data.changesPending, false);
 
   const stranger = await api(`/api/vendor/products/${productId}`, {
     token: ctx.otherVendorToken,
@@ -777,7 +824,11 @@ async function formStockScenario(ctx) {
   check("აღწერის შენახვამ დაკავებული ცალი არ დააბრუნა", (await readProduct(productId)).stock, 4);
   check("პასუხი მიმდინარე მარაგს აბრუნებს", unchanged.data.stock, 4);
   check("inStock მიმდინარე მარაგიდანაა", (await readProduct(productId)).inStock, true);
-  check("აღწერა მოდერაციაზე აბრუნებს", unchanged.data.backToModeration, true);
+  check(
+    "აღწერა შემოწმებას ელოდება და ნივთი საიტზე რჩება",
+    [unchanged.data.changesPending, unchanged.data.backToModeration, (await readProduct(productId)).status],
+    [true, false, "approved"]
+  );
   check("stockSeen დოკუმენტში არ ჩაიწერა", "stockSeen" in await readProduct(productId), false);
 
   const increased = await save({ stock: 8, stockSeen });
@@ -849,6 +900,61 @@ async function serviceScenario(ctx) {
     body: serviceBody(ctx, { cities: ["ატლანტიდა"] }),
   });
   check("უცნობი ქალაქით არ ინახება", madeUpCity.status, 400);
+
+  /* დამტკიცებული სერვისის ცვლილება: იგივე წესი, რაც პროდუქტზე */
+  const serviceId = created.data.id;
+  await db.collection("services").doc(serviceId).update({ status: "approved" });
+  const renamedService = await api(`/api/vendor/services/${serviceId}`, {
+    token: ctx.vendorToken,
+    method: "POST",
+    body: serviceBody(ctx, { name: `${TAG} სხვა სერვისი`, priceInfo: "60₾ საათი" }),
+  });
+  check("სერვისის ცვლილება შემოწმებას ელოდება", [renamedService.status, renamedService.data.changesPending, renamedService.data.backToModeration], [200, true, false]);
+  const liveService = (await db.collection("services").doc(serviceId).get()).data();
+  check("სერვისი საიტზე ძველი სახელით რჩება", [liveService?.status, liveService?.name], ["approved", `${TAG} სატესტო სერვისი`]);
+  check("ფასის ტექსტი მაშინვე აისახება", liveService?.priceInfo, "60₾ საათი");
+  const serviceQueue = await api(`/api/admin/revisions?kind=services&vendorId=${ctx.vendorId}`, { token: ctx.adminToken });
+  check("სერვისის ცვლილება ადმინის რიგშია", serviceQueue.data.rows?.some((row) => row.listingId === serviceId), true);
+  const approvedService = await api("/api/admin/revisions", {
+    token: ctx.adminToken, method: "POST", body: { kind: "services", listingId: serviceId, action: "approve" },
+  });
+  check("სერვისის ცვლილების დადასტურება გადის", approvedService.status, 200);
+  check("საიტზე სერვისის ახალი სახელია", (await db.collection("services").doc(serviceId).get()).data()?.name, `${TAG} სხვა სერვისი`);
+}
+
+/**
+ * დილის სია მოდერაციაზე: ერთ დღეზე მეტხანს მომლოდინე ახალი ნივთი და
+ * ცვლილება ადმინს ახსენდება. ტესტი `?vendors=` რეჟიმით ეშვება, რომელიც
+ * მხოლოდ ითვლის და ნამდვილ ადმინს არაფერს უგზავნის.
+ */
+async function moderationNudgeScenario(ctx) {
+  console.log("\nდილის სია მოდერაციაზე");
+  const secret = process.env.E2E_CRON_SECRET;
+  if (!secret) {
+    console.log("  (გამოტოვდა: E2E_CRON_SECRET არ არის მითითებული)");
+    return;
+  }
+  const twoDaysAgo = Date.now() - 2 * 24 * 60 * 60 * 1000;
+  const base = { vendorId: ctx.vendorId, categoryId: ctx.productCategoryId, description: "სატესტო", images: [], price: 1, stock: 1 };
+  const waiting = await db.collection("products").add({ ...base, name: `${TAG} დიდხანს რიგში`, status: "pending", createdAt: twoDaysAgo, updatedAt: twoDaysAgo });
+  const fresh = await db.collection("products").add({ ...base, name: `${TAG} ახლახან რიგში`, status: "pending", createdAt: Date.now(), updatedAt: Date.now() });
+  const live = await db.collection("products").add({ ...base, name: `${TAG} საიტზე`, status: "approved", createdAt: twoDaysAgo, updatedAt: twoDaysAgo });
+  const ghost = await db.collection("products").add({ ...base, name: `${TAG} წაიშლება`, status: "approved", createdAt: twoDaysAgo, updatedAt: twoDaysAgo });
+  const revision = (id) => ({ kind: "products", listingId: id, vendorId: ctx.vendorId, content: { name: `${TAG} ახალი`, description: "", images: [], safetyWarning: "" }, submittedAt: twoDaysAgo, updatedAt: twoDaysAgo });
+  await db.collection("listingRevisions").doc(`products__${live.id}`).set(revision(live.id));
+  await db.collection("listingRevisions").doc(`products__${ghost.id}`).set(revision(ghost.id));
+  await ghost.delete();
+
+  const response = await fetch(`${BASE_URL}/api/cron/release-expired?vendors=${ctx.vendorId}`, {
+    headers: { Authorization: `Bearer ${secret}` },
+  });
+  const data = await response.json().catch(() => ({}));
+  check("დილის შემოწმება გადის", response.status, 200);
+  check("ერთ დღეზე მეტი ახალი ნივთი ითვლება, ახლახანი არა", data.moderation?.listings, 1);
+  check("ცვლილება ითვლება, წაშლილი ნივთის ცვლილება არა", data.moderation?.changes, 1);
+  check("წაშლილი ნივთის ცვლილება იშლება", (await db.collection("listingRevisions").doc(`products__${ghost.id}`).get()).exists, false);
+  for (const ref of [waiting, fresh, live]) await ref.delete();
+  await db.collection("listingRevisions").doc(`products__${live.id}`).delete();
 }
 
 async function categoryRequestScenario(ctx) {
@@ -960,20 +1066,24 @@ async function rulesScenario(ctx, productId) {
     }),
     403
   );
+  /* 1 ნოემბრიდან ანგარიში ბრაუზერიდან საერთოდ არ იწერება, სწორიც: მისი
+     ჩუმი შეცვლა მოპარული ანგარიშიდან ფულის მოპარვის ერთადერთი გზაა. ერთადერთი
+     შესასვლელი `/api/vendor/payout`-ია, რომელიც ადმინსაც და მფლობელსაც
+     ატყობინებს (`setPayoutAccount`, e2e-orders სცენარი 20). */
   check(
-    "ანგარიშის შეცვლა გადის",
+    "ანგარიშის შეცვლა ბრაუზერიდან დახურულია",
     await restPatch(ctx.vendorToken, vendorPath, {
       payout: { mapValue: { fields: {
         iban: { stringValue: "GE29TB7777777777777777" },
         accountHolder: { stringValue: `${TAG} მფლობელი` },
       } } },
     }),
-    200
+    403
   );
   check(
-    "ანგარიში შენახულია",
+    "ანგარიში არ შეცვლილა",
     (await db.collection("vendors").doc(ctx.vendorId).get()).data().payout?.iban,
-    "GE29TB7777777777777777"
+    "GE00TB0000000000000000"
   );
   check(
     "ანგარიშის ცვლილების გარეშე პროფილი ინახება",
@@ -1194,6 +1304,7 @@ async function main() {
   await updateScenario(ctx, productId);
   await formStockScenario(ctx);
   await serviceScenario(ctx);
+  await moderationNudgeScenario(ctx);
   await categoryRequestScenario(ctx);
   await rulesScenario(ctx, productId);
   await stockScenario(ctx, productId);

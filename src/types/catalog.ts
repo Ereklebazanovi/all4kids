@@ -177,6 +177,14 @@ export interface Product {
   status: ModerationStatus;
   /** უარყოფის მიზეზი მოდერაციისას */
   rejectionReason?: string;
+  /**
+   * როდიდან ელოდება შემოწმებას დამტკიცებული ნივთის ცვლილება (სახელი,
+   * აღწერა, ფოტოები). თვით ცვლილება დახურულ `listingRevisions`-შია, საიტზე
+   * მანამდე დამტკიცებული ვერსია ჩანს. `null` ან არარსებული: არაფერი ელოდება.
+   */
+  changesPendingAt?: number | null;
+  /** ბოლო ცვლილებაზე უარის მიზეზი; საიტზე წინა ვერსია დარჩა */
+  changesRejection?: { reason: string; at: number } | null;
   /** აგრეგირებული შეფასება */
   ratingAvg: number;
   ratingCount: number;
@@ -235,6 +243,14 @@ export interface Service {
   searchTokens: string[];
   status: ModerationStatus;
   rejectionReason?: string;
+  /**
+   * როდიდან ელოდება შემოწმებას დამტკიცებული ნივთის ცვლილება (სახელი,
+   * აღწერა, ფოტოები). თვით ცვლილება დახურულ `listingRevisions`-შია, საიტზე
+   * მანამდე დამტკიცებული ვერსია ჩანს. `null` ან არარსებული: არაფერი ელოდება.
+   */
+  changesPendingAt?: number | null;
+  /** ბოლო ცვლილებაზე უარის მიზეზი; საიტზე წინა ვერსია დარჩა */
+  changesRejection?: { reason: string; at: number } | null;
   ratingAvg: number;
   ratingCount: number;
   /** ვარსკვლავების ჯამი, იგივე მიზეზით რაც პროდუქტზე */

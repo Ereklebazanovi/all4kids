@@ -19,6 +19,7 @@ export const COLLECTIONS = {
   contactViews: "contactViews", // ვინ რამდენი ნომერი ნახა დღეს
   passwordResets: "passwordResets", // პაროლის აღდგენის ჭერი, იხ. server/password-reset.ts
   uploadQuota: "uploadQuota", // ფოტოს ატვირთვის დღიური ჭერი, იხ. server/uploads.ts
+  listingRevisions: "listingRevisions", // დამტკიცებული ნივთის შემოწმების მომლოდინე ცვლილება, იხ. server/listing-revisions.ts
   searchMisses: "searchMisses", // რა ეძებეს კატალოგში და ვერ იპოვეს
   blogPosts: "blogPosts",
   settings: "settings",

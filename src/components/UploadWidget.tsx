@@ -12,6 +12,9 @@ export interface UploadedAsset {
 /** შეცდომა, რომლის ტექსტი მომხმარებელს პირდაპირ ეჩვენება */
 class ShownError extends Error {}
 
+/** ერთი ფაილის პრობლემა (ზომა, ფორმატი): ის გამოიტოვება, დანარჩენი კი იტვირთება */
+class FileProblem extends ShownError {}
+
 /** სერვერის ხელმოწერა ერთ ფაილზე, იხ. `signUpload` */
 interface UploadTicket {
   cloudName: string;
@@ -51,7 +54,7 @@ function canvasBlob(canvas: HTMLCanvasElement, type: string, quality: number): P
  * ან უცნაური ფორმატი კი გადაიხატება. `<img>` ტელეფონის მობრუნებას (EXIF)
  * თავად ითვალისწინებს, ამიტომ გადახატული ფოტო გვერდზე არ წვება.
  */
-async function prepare(file: File): Promise<Blob> {
+async function prepare(file: File, minSide: number): Promise<Blob> {
   const direct = DIRECT_TYPE.test(file.type) || !file.type;
   const url = URL.createObjectURL(file);
   try {
@@ -61,10 +64,15 @@ async function prepare(file: File): Promise<Blob> {
     if (!decoded) {
       /* მაგალითად HEIC Chrome-ში: ბრაუზერი ვერ კითხულობს, Cloudinary კი კითხულობს */
       if (direct) return file;
-      throw new ShownError(`„${file.name}“ ამ ფორმატში ვერ მივიღეთ. აირჩიეთ JPG ან PNG ფოტო.`);
+      throw new FileProblem(`„${file.name}“ ამ ფორმატში ვერ მივიღეთ. აირჩიეთ JPG ან PNG ფოტო.`);
     }
     const width = image.naturalWidth;
     const height = image.naturalHeight;
+    if (Math.min(width, height) < minSide) {
+      throw new FileProblem(
+        `„${file.name}“ ძალიან პატარაა (${width}×${height} პიქსელი) და საიტზე ბუნდოვნად გამოჩნდება. ატვირთეთ ფოტო, რომლის მოკლე მხარე მინიმუმ ${minSide} პიქსელია.`
+      );
+    }
     const scale = Math.min(1, MAX_SIDE / Math.max(width, height), Math.sqrt(MAX_PIXELS / (width * height)));
     if (direct && scale === 1 && file.size <= MAX_BYTES) return file;
 
@@ -152,12 +160,15 @@ async function deliver(ticket: UploadTicket, photo: Blob, name: string): Promise
  *
  * @param purpose `thread` მიმოწერის ფოტოა და `evidence/`-ში ჯდება
  * @param orderLink შეკვეთის ბმულის კოდი: მყიდველი ანგარიშის გარეშე ამით ტვირთავს
+ * @param minSide ფოტოს მოკლე მხარის მინიმუმი; ბრაუზერისთვის წაუკითხავი
+ *   ფორმატი (HEIC Chrome-ში) ვერ გაიზომება და გადის
  */
-export default function UploadWidget({ onUploaded, maxFiles = 1, purpose = "general", orderLink, children }: {
+export default function UploadWidget({ onUploaded, maxFiles = 1, purpose = "general", orderLink, minSide = 0, children }: {
   onUploaded: (asset: UploadedAsset) => void;
   maxFiles?: number;
   purpose?: "general" | "thread";
   orderLink?: string;
+  minSide?: number;
   children: (open: () => void) => ReactNode;
 }) {
   const inputId = useId();
@@ -177,16 +188,29 @@ export default function UploadWidget({ onUploaded, maxFiles = 1, purpose = "gene
       return;
     }
     inFlight.current = true;
+    /* ერთი ცუდი ფაილი დანარჩენს არ აჩერებს: ხუთიდან ერთი პატარა ფოტო
+       ოთხ კარგს არ უნდა დაუკარგავდეს */
+    const skipped: string[] = [];
     try {
       for (const [index, file] of files.entries()) {
         setProgress(`იტვირთება ფოტო ${index + 1} / ${files.length}`);
         /* ჯერ მომზადება და მერე ხელმოწერა: მიუღებელმა ფაილმა დღიური ლიმიტი არ უნდა დახარჯოს */
-        const photo = await prepare(file);
+        let photo: Blob;
+        try {
+          photo = await prepare(file, minSide);
+        } catch (caught) {
+          if (!(caught instanceof FileProblem)) throw caught;
+          skipped.push(caught.message);
+          continue;
+        }
         const ticket = await requestTicket(purpose, orderLink);
         onUploaded(await deliver(ticket, photo, file.name));
       }
+      if (skipped.length) setError(skipped.join(" "));
     } catch (caught) {
-      setError(caught instanceof ShownError ? caught.message : "ფოტო ვერ აიტვირთა. შეამოწმეთ კავშირი და სცადეთ ხელახლა.");
+      setError(
+        [...skipped, caught instanceof ShownError ? caught.message : "ფოტო ვერ აიტვირთა. შეამოწმეთ კავშირი და სცადეთ ხელახლა."].join(" ")
+      );
     } finally {
       inFlight.current = false;
       setProgress("");

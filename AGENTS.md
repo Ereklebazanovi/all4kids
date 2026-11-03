@@ -180,6 +180,11 @@ Compose from `src/components/ui/` instead of writing new markup:
 - `Container` (`wide | narrow | form`), `Card`, `Badge`, `Notice`, `EmptyState`,
   `Skeleton`, `SectionHeading`
 - `PanelShell`, `PanelHeading`, `StatTile` for the vendor and admin panels
+- `PhotoGallery` (`src/components/catalog/`) wherever a listing's photos are
+  shown: one `scroll-snap` strip that thumbnails, swipe, arrows, keys and the
+  full-screen view all drive, so the browser does the touch handling. The old
+  pages showed extra photos as 80px images that did nothing, which the
+  founder's team found on the first product with two photos.
 
 Panels are information design, not documents: summary tiles first, state encoded
 as a `Badge` as well as text, one clear next action per row.

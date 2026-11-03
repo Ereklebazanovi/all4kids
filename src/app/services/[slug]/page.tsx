@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronRight, ImageOff, MapPin, Store, Users } from "lucide-react";
-import CloudImage from "@/components/CloudImage";
+import PhotoGallery from "@/components/catalog/PhotoGallery";
 import JsonLd from "@/components/JsonLd";
 import BookingForm from "@/components/services/BookingForm";
 import ServiceContacts from "@/components/services/ServiceContacts";
@@ -92,45 +92,17 @@ export default async function ServicePage({ params }: Props) {
       </nav>
 
       <div className="grid gap-10 lg:grid-cols-2">
-        <div className="flex flex-col gap-3">
-          <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-            {service.images[0] ? (
-              <CloudImage
-                src={service.images[0]}
-                width={900}
-                height={900}
-                crop="fill"
-                alt={service.name}
-                priority
-                className="aspect-square w-full object-cover"
-              />
-            ) : (
-              <div
-                className={`flex aspect-square w-full items-center justify-center ${photoTintFor(
-                  service.id
-                )}`}
-              >
-                <ImageOff size={56} strokeWidth={1.25} />
-              </div>
-            )}
+        {service.images.length > 0 ? (
+          <PhotoGallery images={service.images} alt={service.name} />
+        ) : (
+          <div
+            className={`flex aspect-square w-full items-center justify-center rounded-lg border border-gray-200 ${photoTintFor(
+              service.id
+            )}`}
+          >
+            <ImageOff size={56} strokeWidth={1.25} />
           </div>
-
-          {service.images.length > 1 && (
-            <div className="flex flex-wrap gap-2">
-              {service.images.slice(1).map((image) => (
-                <CloudImage
-                  key={image}
-                  src={image}
-                  width={160}
-                  height={160}
-                  crop="fill"
-                  alt=""
-                  className="h-20 w-20 rounded-md border border-gray-200 object-cover"
-                />
-              ))}
-            </div>
-          )}
-        </div>
+        )}
 
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-3">

@@ -5,6 +5,7 @@ import { type ServiceInput } from "@/services/services";
 import { getCategories } from "@/services/categories";
 import { AGE_GROUPS } from "@/lib/taxonomy";
 import { CITIES, OTHER_CITY } from "@/lib/regions";
+import { MIN_PHOTO_SIDE } from "@/lib/listing-input";
 import ImageUploader from "@/components/ImageUploader";
 import CategoryPicker from "@/components/vendor/CategoryPicker";
 import { Button } from "@/components/ui/Button";
@@ -277,11 +278,13 @@ export default function ServiceForm({
             ფოტოები <span className="text-primary-500">*</span>
           </p>
           <p className="text-xs text-gray-500">
-            მაქსიმუმ 5 ფოტო. პირველი გამოჩნდება სიაში.
+            მაქსიმუმ 5 ფოტო, თითოეულის მოკლე მხარე მინიმუმ {MIN_PHOTO_SIDE} პიქსელი.
+            პირველი გამოჩნდება სიაში.
           </p>
         </div>
         <ImageUploader
           images={images}
+          minSide={MIN_PHOTO_SIDE}
           onAdd={(id) =>
             setImages((previous) =>
               previous.includes(id) ? previous : [...previous, id]

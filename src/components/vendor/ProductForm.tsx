@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { type ProductInput } from "@/services/products";
 import { getCategories } from "@/services/categories";
 import { getKnownBrands } from "@/services/catalog-facets";
-import { SAFETY_LIMIT, type ProductUpdateResult } from "@/lib/listing-input";
+import { MIN_PHOTO_SIDE, SAFETY_LIMIT, type ProductUpdateResult } from "@/lib/listing-input";
 import { safeStock } from "@/lib/stock";
 import { AGE_GROUPS, GENDERS } from "@/lib/taxonomy";
 import ImageUploader from "@/components/ImageUploader";
@@ -406,11 +406,13 @@ export default function ProductForm({
             ფოტოები <span className="text-primary-500">*</span>
           </p>
           <p className="text-xs text-gray-500">
-            მაქსიმუმ 5 ფოტო. პირველი გამოჩნდება კატალოგში.
+            მაქსიმუმ 5 ფოტო, თითოეულის მოკლე მხარე მინიმუმ {MIN_PHOTO_SIDE} პიქსელი.
+            პირველი გამოჩნდება კატალოგში.
           </p>
         </div>
         <ImageUploader
           images={images}
+          minSide={MIN_PHOTO_SIDE}
           onAdd={(id) =>
             setImages((previous) =>
               previous.includes(id) ? previous : [...previous, id]

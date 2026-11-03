@@ -4,6 +4,7 @@ import { randomInt } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { cert, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
@@ -16,6 +17,16 @@ initializeApp({ credential: cert({ projectId: process.env.FIREBASE_ADMIN_PROJECT
 const db = getFirestore(), auth = getAuth(), refs = [], accounts = [], tokens = new Map();
 let passed = 0, failed = 0, skipped = 0, chrome, profile, ws, nextId = 0, mock = null, mockStatus = 503;
 const pending = new Map();
+/* PNG ხელით, ნებისმიერ ზომაზე: ატვირთვის ველს ნამდვილი ფაილი სჭირდება */
+function pngOf(width, height) {
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = table[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const body = Buffer.concat([Buffer.from(type), data]); const sum = Buffer.alloc(4); sum.writeUInt32BE(crc(body)); return Buffer.concat([len, body, sum]); };
+  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2;
+  const row = width * 3 + 1, raw = Buffer.alloc(row * height);
+  for (let y = 0; y < height; y++) raw.fill(Math.round(255 * y / height), y * row + 1, (y + 1) * row);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
 function check(label, ok) { console.log(`${ok ? "✓" : "✗"} ${label}`); if (ok) passed++; else failed++; }
 async function own(collection, id, data) { const ref = db.collection(collection).doc(id); refs.push(ref); await ref.set(data); return ref; }
 async function account(role) {
@@ -312,8 +323,16 @@ try {
   check("V13: 21-ე გადარიცხვა ჩანს", await until(()=>evaluate(`return [...document.querySelectorAll('main li')].filter(el=>el.textContent.includes(${JSON.stringify(tag+" გადარიცხვა")})).length===21;`)));
   await product.update({ status: "approved" }); await goto(`/vendor/products/${product.id}`);
   check("V7: გაფრთხილება ფორმაში შენარჩუნებულია", await until(()=>evaluate(`return [...document.querySelectorAll('textarea,input')].some(el=>el.value===${JSON.stringify(productBody.safetyWarning)});`)));
+  /* 64 პიქსელიანი ხატულა პროდუქტის გვერდზე ბუნდოვან ლაქად ჩანს: ფორმა მას
+     ატვირთვამდე აჩერებს, ხელმოწერამდეც, ანუ დღიურ ლიმიტს არ ხარჯავს */
+  const tinyFile = join(profile, "j6-tiny.png");
+  await writeFile(tinyFile, pngOf(64, 64));
+  {const dom = await send("DOM.getDocument"); const input = await send("DOM.querySelector", { nodeId:dom.root.nodeId, selector:'main input[type=file]' }); await send("DOM.setFileInputFiles", {nodeId:input.nodeId,files:[tinyFile]});}
+  check("V12: პატარა ფოტო უარდება და ზომას ასახელებს", await until(async()=> (await text()).includes("ძალიან პატარაა (64×64 პიქსელი)")));
+  check("V12: პატარა ფოტოზე ხელმოწერა არ მოთხოვნილა", !(await db.collection("uploadQuota").doc(`uid:${vendor.uid}`).get()).exists);
+  check("V12: ფორმა ზღვარს წინასწარ ასახელებს", (await text()).includes("მინიმუმ 500 პიქსელი"));
   const uploadFile = join(profile, "j6-upload.png");
-  await writeFile(uploadFile, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64"));
+  await writeFile(uploadFile, pngOf(600, 600));
   await mockRequest("*api.cloudinary.com*");
   const dom = await send("DOM.getDocument"); const fileInput = await send("DOM.querySelector", { nodeId:dom.root.nodeId, selector:'main input[type=file]' });
   await send("DOM.setFileInputFiles", {nodeId:fileInput.nodeId,files:[uploadFile]});
@@ -323,6 +342,33 @@ try {
   check("V12: ფოტოს განმეორებით არჩევა მუშაობს", await until(()=>evaluate("return document.querySelectorAll('main img').length===5;"))); await send("Fetch.disable");
   const uploadQuota = db.collection("uploadQuota").doc(`uid:${vendor.uid}`); refs.push(uploadQuota);
   check("V12: ორივე ატვირთვას სერვერმა მოაწერა ხელი", (await uploadQuota.get()).data()?.count===2);
+  /* პროდუქტის გალერეა (03.11.2026): ადრე მეორე ფოტო 80 პიქსელიან სურათად
+     იდგა და მასზე ვერაფერს დააჭერდი. ახლა მინიატურა, თითის გასმა, ისარი,
+     კლავიატურა და სრული ეკრანი ერთ ზოლს ახვევს. */
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await goto(`/products/e2e-j6-product-${stamp}`);
+  const strip = "document.querySelector('main [aria-roledescription=\"ფოტოების გალერეა\"]')";
+  const counter = `return ${strip}?.parentElement.querySelector('[aria-live]')?.textContent.replace(/\\s+/g,' ').trim();`;
+  const thumbs = "[...document.querySelectorAll('main button')].filter(b=>/^ფოტო \\d+$/.test(b.getAttribute('aria-label')??''))";
+  check("G: ოთხი ფოტო და ოთხი მინიატურა", await until(()=>evaluate(`return ${strip}?.children.length===4 && ${thumbs}.length===4;`)));
+  check("G: მრიცხველი 1 / 4", await evaluate(counter)==="1 / 4");
+  await evaluate(`${thumbs}[2].click();return true;`);
+  check("G: მინიატურა მთავარ ფოტოს ცვლის", await until(async()=> await evaluate(counter)==="3 / 4" && await evaluate(`return ${thumbs}[2].getAttribute('aria-current')==='true' && Math.abs(${strip}.scrollLeft-2*${strip}.clientWidth)<2;`)));
+  await evaluate(`const s=${strip};s.scrollTo({left:s.clientWidth,behavior:'instant'});return true;`);
+  check("G: თითის გასმა (ზოლის გადახვევა) მრიცხველს აახლებს", await until(async()=> await evaluate(counter)==="2 / 4"));
+  await evaluate(`${strip}.focus();return true;`);
+  await send("Input.dispatchKeyEvent", { type:"keyDown", key:"ArrowRight", code:"ArrowRight", windowsVirtualKeyCode:39 }); await send("Input.dispatchKeyEvent", { type:"keyUp", key:"ArrowRight", code:"ArrowRight", windowsVirtualKeyCode:39 });
+  check("G: კლავიატურის ისარი შემდეგზე გადადის", await until(async()=> await evaluate(counter)==="3 / 4"));
+  await evaluate("document.querySelector('main button[aria-label=\"შემდეგი ფოტო\"]').click();return true;");
+  check("G: ისარი ბოლო ფოტოზე მიდის და იქ ქრება", await until(async()=> await evaluate(counter)==="4 / 4") && await until(()=>evaluate("return !document.querySelector('main button[aria-label=\"შემდეგი ფოტო\"]') && !!document.querySelector('main button[aria-label=\"წინა ფოტო\"]');")));
+  await evaluate(`${strip}.children[3].click();return true;`);
+  check("G: მთავარ ფოტოზე დაჭერა სრულ ეკრანს ხსნის, იმავე ფოტოზე", await until(()=>evaluate("const d=document.querySelector('dialog[open]');return !!d && d.querySelectorAll('img').length===4 && d.textContent.replace(/\\s+/g,' ').includes('4 / 4');")));
+  check("G: სრული ეკრანი გვერდის გადახვევას აჩერებს", await evaluate("return document.documentElement.style.overflow==='hidden';"));
+  await send("Input.dispatchKeyEvent", { type:"keyDown", key:"Escape", code:"Escape", windowsVirtualKeyCode:27 }); await send("Input.dispatchKeyEvent", { type:"keyUp", key:"Escape", code:"Escape", windowsVirtualKeyCode:27 });
+  check("G: Escape ხურავს და გვერდი ისევ ტრიალებს", await until(()=>evaluate("return !document.querySelector('dialog[open]') && document.documentElement.style.overflow!=='hidden';")));
+  check("G: დახურვის შემდეგ მთავარი ფოტო იმავეზე დგას", await evaluate(counter)==="4 / 4");
+  await layoutSweep("G: პროდუქტის გალერეა");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const result = await api(vendor, `/api/vendor/products/${product.id}`, "POST", { ...editBody, price: 11 });
   check("V7: ფასის ცვლილება გაფრთხილებას არ შლის", result.status===200 && result.data.backToModeration===false && (await product.get()).data().safetyWarning===productBody.safetyWarning);
   const large = 123456789.99, earnings = Math.round((large * 0.9 + 5) * 100) / 100;

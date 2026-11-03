@@ -13,7 +13,7 @@ import {
   TriangleAlert,
   Truck,
 } from "lucide-react";
-import CloudImage from "@/components/CloudImage";
+import PhotoGallery from "@/components/catalog/PhotoGallery";
 import JsonLd from "@/components/JsonLd";
 import AddToCartButton from "@/components/AddToCartButton";
 import ReturnNote from "@/components/ReturnNote";
@@ -191,48 +191,20 @@ export default async function ProductPage({ params }: Props) {
       </nav>
 
       <div className="grid gap-10 lg:grid-cols-2">
-        <div className="flex flex-col gap-3">
-          {/* ფოტოს გარეშე აქ ცარიელი ჩარჩო რჩებოდა: სიმაღლე ნულამდე ეშვებოდა
-              და გვერდის ნახევარი უბრალოდ ქრებოდა. ახლა ბარათის იმავე ღია
-              ტონში ჩნდება, ანუ სლოტი ჩანს და გვერდი გატეხილი არ არის. */}
-          <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-            {product.images[0] ? (
-              <CloudImage
-                src={product.images[0]}
-                width={900}
-                height={900}
-                crop="fill"
-                alt={product.name}
-                priority
-                className="aspect-square w-full object-cover"
-              />
-            ) : (
-              <div
-                className={`flex aspect-square w-full items-center justify-center ${photoTintFor(
-                  product.id
-                )}`}
-              >
-                <ImageOff size={56} strokeWidth={1.25} />
-              </div>
-            )}
+        {/* ფოტოს გარეშე აქ ცარიელი ჩარჩო რჩებოდა: სიმაღლე ნულამდე ეშვებოდა
+            და გვერდის ნახევარი უბრალოდ ქრებოდა. ახლა ბარათის იმავე ღია
+            ტონში ჩნდება, ანუ სლოტი ჩანს და გვერდი გატეხილი არ არის. */}
+        {product.images.length > 0 ? (
+          <PhotoGallery images={product.images} alt={product.name} />
+        ) : (
+          <div
+            className={`flex aspect-square w-full items-center justify-center rounded-lg border border-gray-200 ${photoTintFor(
+              product.id
+            )}`}
+          >
+            <ImageOff size={56} strokeWidth={1.25} />
           </div>
-
-          {product.images.length > 1 && (
-            <div className="flex flex-wrap gap-2">
-              {product.images.slice(1).map((image) => (
-                <CloudImage
-                  key={image}
-                  src={image}
-                  width={160}
-                  height={160}
-                  crop="fill"
-                  alt=""
-                  className="h-20 w-20 rounded-md border border-gray-200 object-cover"
-                />
-              ))}
-            </div>
-          )}
-        </div>
+        )}
 
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-3">

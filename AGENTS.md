@@ -475,11 +475,34 @@ inside the catalog once a parent is selected.
   Photos joined on 3 Nov 2026 at the founder's request, because in a
   dispute a picture of the damage is the strongest evidence: up to three per
   message, stored as Cloudinary public ids and never as URLs, so a message
-  can never point outside our account (`cleanPhotos` refuses links, `..`
-  and anything else), and append-only like the text. A delivery URL is
-  unguessable but not private, and a parcel label carries an address and a
-  phone, so the composer says those must not show; signed private delivery
-  is the next step if that is ever not enough.
+  can never point outside our account, and append-only like the text.
+  `cleanPhotos` accepts exactly the shape `signUpload` signs for a thread,
+  `evidence/` plus 20 hex characters, so a catalog image or a file somebody
+  uploaded for another purpose cannot be passed off as evidence. A delivery
+  URL is unguessable but not private, and a parcel label carries an address
+  and a phone, so the composer says those must not show; signed private
+  delivery is the next step if that is ever not enough.
+- **Every upload is signed by the server, one file per signature.** The
+  browser still sends the file straight to Cloudinary, but until 3 Nov 2026
+  it did so through an unsigned preset whose name ships in the page source,
+  with no format, size or count limit on it. Anyone could fill the account,
+  and the free plan running out takes down every image on the site, product
+  photos included. Now `UploadWidget` asks `/api/uploads/sign`
+  (`src/lib/server/uploads.ts`) for a ticket per file, and the server
+  decides who may upload: an account (`hasAccount`, for the same reason the
+  board needs one: a guest session is free, so a ceiling counted on it
+  resets for free), or a buyer holding an order link whose request is still
+  open, which is the one place a person without an account needs a camera.
+  It signs one random `public_id` with `overwrite: false`, so a ticket
+  cannot replace someone else's file and cannot be reused for a second one,
+  and it counts per day in `uploadQuota` (150 per account, 15 per link,
+  link codes hashed), charged before signing, inside a transaction, and
+  closed in `firestore.rules` like every other ceiling. The preset itself
+  must be set to **Signed** in the Cloudinary console, with an allowed
+  format list and an incoming size limit: until that switch the old open
+  door still works, and the code alone closes nothing. Scenario 23 of
+  `e2e-orders.mjs` makes one real signed upload and deletes it, because
+  only Cloudinary can say whether a signature is valid.
 - **"Has a uid" and "has an account" are different questions, and `hasAccount`
   is where the difference lives.** Anonymous sign-in is deliberately on
   (`startGuestSession`), so a guest token is as real as any other and

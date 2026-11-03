@@ -47,12 +47,17 @@ export const MAX_MESSAGES = 100;
  */
 export const MAX_PHOTOS = 3;
 
+/** საქაღალდე, სადაც მიმოწერის ფოტოს ხელმოწერა სვამს (`signUpload`) */
+export const EVIDENCE_FOLDER = "evidence";
+
 /**
- * Cloudinary-ის id: ასოები, ციფრები, `_`, `-` და საქაღალდის `/`.
- * ბმული, სქემა, `..` ან ჰარი აქ ვერ გაივლის, ანუ ფოტოს მისამართი
- * ყოველთვის ჩვენს ანგარიშზე აეწყობა და უცხო საიტზე ვერ მიუთითებს.
+ * მიმოწერის ფოტოს id ზუსტად ის ფორმაა, რასაც `signUpload` აწერს ხელს:
+ * `evidence/` და 20 თექვსმეტობითი სიმბოლო. ბმული, სქემა, `..` ან ჰარი
+ * ვერ გაივლის, ანუ მისამართი ყოველთვის ჩვენს ანგარიშზე აეწყობა. და
+ * კატალოგის სურათი ან სხვისი ატვირთული ფაილიც ვერ ჩაჯდება მტკიცებულებად:
+ * იქ მხოლოდ მიმოწერისთვის ხელმოწერილი ფაილი ხვდება.
  */
-const PHOTO_ID = /^[A-Za-z0-9][A-Za-z0-9_\-/]{0,199}$/;
+const PHOTO_ID = new RegExp(`^${EVIDENCE_FOLDER}/[a-f0-9]{20}$`);
 
 /** იგივე ტექსტი იმავე ავტორისგან ამ დროში ორჯერ დაჭერად ითვლება */
 const REPEAT_WINDOW_MS = 5 * 60 * 1000;
@@ -124,7 +129,7 @@ export function cleanPhotos(raw: unknown): string[] {
     throw new ThreadError(`ერთ წერილზე მაქსიმუმ ${MAX_PHOTOS} ფოტო შეიძლება.`, 400);
   }
   for (const photo of photos) {
-    if (typeof photo !== "string" || !PHOTO_ID.test(photo) || photo.includes("..")) {
+    if (typeof photo !== "string" || !PHOTO_ID.test(photo)) {
       throw new ThreadError("ფოტო ვერ მიემაგრა. ატვირთეთ ის ხელახლა.", 400);
     }
   }

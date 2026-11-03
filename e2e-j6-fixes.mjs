@@ -321,6 +321,8 @@ try {
   await mockRequest("*api.cloudinary.com*", {public_id:"j6-preview",secure_url:"https://res.cloudinary.com/demo/image/upload/sample.jpg"}, 200);
   await send("DOM.setFileInputFiles", {nodeId:fileInput.nodeId,files:[uploadFile]});
   check("V12: ფოტოს განმეორებით არჩევა მუშაობს", await until(()=>evaluate("return document.querySelectorAll('main img').length===5;"))); await send("Fetch.disable");
+  const uploadQuota = db.collection("uploadQuota").doc(`uid:${vendor.uid}`); refs.push(uploadQuota);
+  check("V12: ორივე ატვირთვას სერვერმა მოაწერა ხელი", (await uploadQuota.get()).data()?.count===2);
   const result = await api(vendor, `/api/vendor/products/${product.id}`, "POST", { ...editBody, price: 11 });
   check("V7: ფასის ცვლილება გაფრთხილებას არ შლის", result.status===200 && result.data.backToModeration===false && (await product.get()).data().safetyWarning===productBody.safetyWarning);
   const large = 123456789.99, earnings = Math.round((large * 0.9 + 5) * 100) / 100;

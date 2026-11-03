@@ -50,6 +50,7 @@ export default function RequestThread({
   count = 0,
   load,
   send,
+  orderLink,
   defaultExpanded = false,
 }: {
   viewer: ThreadAuthor;
@@ -60,6 +61,8 @@ export default function RequestThread({
   count?: number;
   load?: () => Promise<ThreadState>;
   send: (text: string, photos: string[]) => Promise<ThreadState>;
+  /** შეკვეთის ბმულის კოდი: მყიდველი ანგარიშის გარეშე ფოტოს ამით ტვირთავს */
+  orderLink?: string;
   defaultExpanded?: boolean;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -263,6 +266,8 @@ export default function RequestThread({
             </Button>
             {photos.length < MAX_PHOTOS && (
               <UploadWidget
+                purpose="thread"
+                orderLink={orderLink}
                 maxFiles={MAX_PHOTOS - photos.length}
                 onUploaded={(asset) =>
                   setPhotos((current) =>

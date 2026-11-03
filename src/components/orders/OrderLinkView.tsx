@@ -247,6 +247,7 @@ export default function OrderLinkView({
                     initial={part.thread}
                     defaultExpanded
                     send={(text, photos) => sendMessage(part.vendorId, text, photos)}
+                    orderLink={code}
                   />
                 )}
 

@@ -30,6 +30,8 @@
  * დასაწყისში, შემდეგ ბოლოს.
  */
 
+import { createHash } from "node:crypto";
+import { v2 as cloudinary } from "cloudinary";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
@@ -67,6 +69,11 @@ if (getApps().length === 0) {
 
 const db = getFirestore();
 const auth = getAuth();
+
+/* 1x1 PNG: ერთადერთი ნამდვილი ატვირთვა Cloudinary-ზე, რომელსაც ტესტი
+   მაშინვე შლის (სცენარი 23) */
+const TINY_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 /* ---------- პატარა სატესტო ჩარჩო ---------- */
 
@@ -2549,6 +2556,7 @@ async function main() {
   await scenarioPayoutAccount(context);
   await scenarioStaleOrders(context);
   await scenarioThreadPhotos(context);
+  await scenarioUploadSigning(context);
 }
 
 /**
@@ -2891,12 +2899,19 @@ async function scenarioThreadPhotos({ customerToken, adminToken, vendorId }) {
   await api(`/api/o/${code}`, { method: "POST", body: { action: "cancel", vendorId, reason: `${TAG} გადავიფიქრე` } });
 
   const buyerSay = (body) => api(`/api/o/${code}/messages`, { method: "POST", body: { vendorId, ...body } });
-  const photo = (n) => `all4kids/e2e-photo-${n}`;
+  /* იმავე ფორმის id, რასაც `signUpload` აწერს ხელს */
+  const photo = (n) => `evidence/${String(n).padStart(20, "0")}`;
 
   check("ტექსტისა და ფოტოს გარეშე არ გადის", (await buyerSay({ text: "  ", photos: [] })).status, 400);
   check("უცხო ბმული ფოტოდ არ გადის", (await buyerSay({ photos: ["https://evil.example/x.png"] })).status, 400);
   check("საქაღალდიდან გასვლა არ გადის", (await buyerSay({ photos: ["all4kids/../x"] })).status, 400);
   check("ჰარიანი id არ გადის", (await buyerSay({ photos: ["all4kids/a b"] })).status, 400);
+  check(
+    "კატალოგის ფოტო მტკიცებულებად არ გადის",
+    (await buyerSay({ photos: ["zv8ugfbenivjehqhzs1f"] })).status,
+    400
+  );
+  check("evidence-ის გარეთა საქაღალდე არ გადის", (await buyerSay({ photos: [`uploads/${"0".repeat(20)}`] })).status, 400);
   check("სიის ნაცვლად სტრიქონი არ გადის", (await buyerSay({ photos: photo(1) })).status, 400);
   check(
     "ოთხი ფოტო ერთ წერილზე არ გადის",
@@ -2937,7 +2952,119 @@ async function scenarioThreadPhotos({ customerToken, adminToken, vendorId }) {
 
   const stored = (await db.collection("requestThreads").doc(`${data.orderId}__${vendorId}`).get()).data();
   check("ბაზაში ოთხი წერილია", stored?.messages?.length, 4);
-  check("ბაზაში ფოტოები მხოლოდ id-ებია", stored?.messages?.every((m) => (m.photos ?? []).every((p) => p.startsWith("all4kids/e2e-photo-"))), true);
+  check("ბაზაში ფოტოები მხოლოდ id-ებია", stored?.messages?.every((m) => (m.photos ?? []).every((p) => p.startsWith("evidence/"))), true);
+}
+
+/**
+ * ფოტოს ატვირთვის ხელმოწერა (03.11.2026). ღია Cloudinary-ის პარამეტრით
+ * ნებისმიერს შეეძლო ჩვენს ანგარიშზე ატვირთვა; ახლა ყოველ ფაილს სერვერი
+ * აწერს ხელს. აქ მოწმდება კარი (ვის ეძლევა), ჭერი, და ერთი ნამდვილი
+ * ატვირთვა, რადგან ხელმოწერის ფორმატს მხოლოდ თავად Cloudinary ამოწმებს:
+ * build ვერ დაინახავს, რომ პარამეტრი ცუდად დალაგდა.
+ */
+async function scenarioUploadSigning({ customerToken, customerUid, vendorId }) {
+  console.log("\n23. ფოტოს ატვირთვის ხელმოწერა");
+  const sign = (body, token) => api("/api/uploads/sign", { method: "POST", token, body });
+  const quotas = [db.collection("uploadQuota").doc(`uid:${customerUid}`)];
+  const uploaded = [];
+  cloudinary.config({
+    cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+  });
+  const upload = async (ticket) => {
+    const form = new FormData();
+    form.append("file", new Blob([Buffer.from(TINY_PNG, "base64")], { type: "image/png" }), "e2e.png");
+    form.append("api_key", ticket.apiKey);
+    form.append("timestamp", String(ticket.timestamp));
+    form.append("signature", ticket.signature);
+    form.append("public_id", ticket.publicId);
+    form.append("upload_preset", ticket.uploadPreset);
+    form.append("overwrite", "false");
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${ticket.cloudName}/image/upload`, {
+      method: "POST",
+      body: form,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.public_id) uploaded.push(data.public_id);
+    return { status: response.status, data };
+  };
+  /* სტუმრის სესია: იგივე, რასაც საიტი ანონიმური შესვლით იღებს */
+  const anon = await (
+    await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${API_KEY}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ returnSecureToken: true }),
+    })
+  ).json();
+
+  try {
+    check("შესვლის გარეშე ხელმოწერა არ ეძლევა", (await sign({ purpose: "general" })).status, 401);
+    check("სტუმრის სესიას ხელმოწერა არ ეძლევა", (await sign({ purpose: "general" }, anon.idToken)).status, 401);
+    check(
+      "სტუმრის სესიაზე მრიცხველი არ იწერება",
+      (await db.collection("uploadQuota").doc(`uid:${anon.localId}`).get()).exists,
+      false
+    );
+
+    const general = await sign({ purpose: "general" }, customerToken);
+    check("ანგარიშს ხელმოწერა ეძლევა", general.status, 200);
+    check("ზოგადი ფოტო uploads-ში ჯდება", /^uploads\/[a-f0-9]{20}$/.test(general.data.publicId ?? ""), true);
+    check(
+      "საიდუმლო გასაღები პასუხში არ ჩანს",
+      JSON.stringify(general.data).includes(process.env.CLOUDINARY_API_SECRET),
+      false
+    );
+    const thread = await sign({ purpose: "thread" }, customerToken);
+    check("მიმოწერის ფოტო evidence-ში ჯდება", /^evidence\/[a-f0-9]{20}$/.test(thread.data.publicId ?? ""), true);
+    check("ორ ხელმოწერას სხვადასხვა id აქვს", general.data.publicId !== thread.data.publicId, true);
+    check("ანგარიშის მრიცხველი ორს ითვლის", (await quotas[0].get()).data()?.count, 2);
+
+    /* მყიდველი ბმულით: ანგარიში არ სჭირდება, ღია მოთხოვნა კი სჭირდება */
+    const productId = await makeProduct(vendorId, { stock: 2, price: 15 });
+    const { data } = await checkout(customerToken, [{ productId, quantity: 1 }]);
+    await pay(customerToken, data.orderId, true);
+    const code = (await db.collection("orders").doc(data.orderId).get()).data().linkCode;
+    quotas.push(db.collection("uploadQuota").doc(`link:${createHash("sha256").update(code).digest("hex")}`));
+    check("მოთხოვნის გარეშე ბმულით ფოტო არ ეძლევა", (await sign({ purpose: "thread", code })).status, 409);
+    await api(`/api/o/${code}`, { method: "POST", body: { action: "cancel", vendorId, reason: `${TAG} ფოტო` } });
+    check("ბმულით მხოლოდ მიმოწერის ფოტო იტვირთება", (await sign({ purpose: "general", code })).status, 400);
+    check("მოგონილი ბმული არ გადის", (await sign({ purpose: "thread", code: `${code}x` })).status, 404);
+    const viaLink = await sign({ purpose: "thread", code });
+    check("ღია მოთხოვნაზე ბმულით ხელმოწერა ეძლევა", viaLink.status, 200);
+    check("ბმულის ფოტოც evidence-ში ჯდება", /^evidence\/[a-f0-9]{20}$/.test(viaLink.data.publicId ?? ""), true);
+    check("ბმულის მრიცხველი ერთს ითვლის", (await quotas[1].get()).data()?.count, 1);
+    check("ბმულის კოდი მრიცხველში ღიად არ ინახება", quotas[1].id.includes(code), false);
+
+    /* ჭერი თბილისის დღით ითვლება, ისევე როგორც სერვერზე */
+    const today = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    await quotas[1].set({ day: today, count: 15, updatedAt: Date.now() });
+    const capped = await sign({ purpose: "thread", code });
+    check("ბმულის დღიური ჭერი მუშაობს", capped.status, 429);
+    check("ჭერზე მიზეზი ქართულად წერია", capped.data.error?.includes("ლიმიტი შუაღამისას განახლდება"), true);
+    await quotas[1].set({ day: "2000-01-01", count: 15, updatedAt: 0 });
+    const fresh = await sign({ purpose: "thread", code });
+    check("გუშინდელი მრიცხველი დღეს არ ზღუდავს", fresh.status, 200);
+
+    /* ნამდვილი ატვირთვა: ხელმოწერას მხოლოდ Cloudinary ამოწმებს */
+    const real = await upload(fresh.data);
+    check("Cloudinary ხელმოწერილ ატვირთვას იღებს", real.status, 200);
+    check("ფაილი ზუსტად ხელმოწერილ id-ზე ჯდება", real.data.public_id, fresh.data.publicId);
+    const again = await upload(fresh.data);
+    check(
+      "იგივე ხელმოწერა ფაილს ვეღარ ცვლის",
+      again.status >= 400 || (again.data.existing === true && again.data.version === real.data.version),
+      true
+    );
+    const tampered = await upload({ ...thread.data, publicId: `${thread.data.publicId}0` });
+    check("ხელმოწერა სხვა id-ზე არ გადის", tampered.status >= 400, true);
+  } finally {
+    for (const publicId of new Set(uploaded)) {
+      await cloudinary.uploader.destroy(publicId, { invalidate: true }).catch(() => {});
+    }
+    for (const ref of quotas) await ref.delete().catch(() => {});
+    if (anon.localId) await auth.deleteUser(anon.localId).catch(() => {});
+  }
 }
 
 /* `clean` რეჟიმი dev სერვერს არ ითხოვს: ის მხოლოდ ბაზას ალაგებს.

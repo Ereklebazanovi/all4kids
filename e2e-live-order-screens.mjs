@@ -1,6 +1,6 @@
 /** შეკვეთის ეკრანები ნამდვილ Chrome-ში. ქმნის და შლის მხოლოდ საკუთარ მონაცემებს. */
 import { spawn } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -181,6 +181,9 @@ try {
     const {nodeId}=await send("DOM.querySelector",{nodeId:root.nodeId,selector:"section[aria-label=მიმოწერა] input[type=file]"});
     await send("DOM.setFileInputFiles",{files:[png],nodeId});
     check("ატვირთული ფოტო გაგზავნამდე ჩანს და მოხსნა შეიძლება",await until(()=>evaluate("return !!document.querySelector('section[aria-label=მიმოწერა] button[aria-label=\"ფოტოს მოხსნა\"]');")));
+    /* ხელმოწერა ნამდვილ სერვერზე მოხდა, ბმულის კოდით და არა ანგარიშით */
+    const quota=db.collection("uploadQuota").doc(`link:${createHash("sha256").update(codes[1]).digest("hex")}`);refs.push(quota);
+    check("ატვირთვას სერვერმა ბმულის კოდით მოაწერა ხელი",(await quota.get()).data()?.count===1);
   }
   mock={messages:[{id:"m1",at:stamp,from:"buyer",text:`${tag} სად გამოვაგზავნო?`},{id:"m2",at:stamp+1,from:"admin",text:`${tag} კურიერი ხვალ მოვა`},{id:"m4",at:stamp+3,from:"buyer",text:`${tag} კარგი`,...(realPhoto?{photos:[realPhoto]}:{})}],open:true};mockStatus=200;lastPost=null;
   await send("Fetch.enable",{patterns:[{urlPattern:`*/api/o/${codes[1]}/messages`,requestStage:"Request"}]});

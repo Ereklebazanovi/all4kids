@@ -4,6 +4,8 @@ import { createHash, randomInt } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
+import { v2 as cloudinary } from "cloudinary";
 import { cert, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -20,6 +22,20 @@ const pending = new Map();
 let lastPost = null;
 /* 1x1 PNG ფოტოს ატვირთვის ველისთვის; Cloudinary-მდე არ მიდის, ის ჩანაცვლებულია */
 const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+/* ნამდვილ Cloudinary-ზე ატვირთული ფაილები: ბოლოს იშლება */
+const cloudIds = [];
+cloudinary.config({ cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, api_key: process.env.CLOUDINARY_API_KEY, api_secret: process.env.CLOUDINARY_API_SECRET });
+/* დიდი PNG ხელით: ტელეფონის ფოტოს ზომა (30 მეგაპიქსელი), რომელსაც უფასო
+   გეგმა ორიგინალად უარყოფს. ზოლებიანია, ამიტომ დისკზე პატარაა. */
+function bigPng(width, height) {
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = table[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const body = Buffer.concat([Buffer.from(type), data]); const sum = Buffer.alloc(4); sum.writeUInt32BE(crc(body)); return Buffer.concat([len, body, sum]); };
+  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2;
+  const row = width * 3 + 1, raw = Buffer.alloc(row * height);
+  for (let y = 0; y < height; y++) raw.fill(Math.round(255 * y / height), y * row + 1, (y + 1) * row);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
 function check(label, ok) { console.log(`${ok ? "✓" : "✗"} ${label}`); if (ok) passed++; else failed++; }
 async function own(collection, id, data) { const ref = db.collection(collection).doc(id); refs.push(ref); await ref.set(data); return ref; }
 async function account(role) {
@@ -174,6 +190,31 @@ try {
     check("წერილის ფოტო მინიატურად ჩანს და სრულ ზომაზე მიდის",await until(()=>evaluate(`const log=document.querySelector('section[aria-label=მიმოწერა] ol[role=log]');return !!log && log.querySelectorAll('img').length>=1 && [...log.querySelectorAll('a')].some(a=>a.href.includes(${JSON.stringify(realPhoto)}) && a.target==='_blank');`)));
     /* ატვირთვა: ფაილი ნამდვილი ველით, Cloudinary ჩანაცვლებულია */
     check("ფოტოს დართვის ღილაკი ჩანს და მისამართზე აფრთხილებს",await evaluate("const s=document.querySelector('section[aria-label=მიმოწერა]');return [...s.querySelectorAll('button')].some(b=>b.textContent.trim()==='ფოტოს დართვა') && s.textContent.includes('ფოტოზე მისამართი და ტელეფონი არ უნდა ჩანდეს');"));
+    /* ნამდვილი ატვირთვა ნამდვილ Cloudinary-ზე, ნამდვილი ხელმოწერით: 30
+       მეგაპიქსელი, რასაც უფასო გეგმა ორიგინალად უარყოფს. გადის მხოლოდ
+       იმიტომ, რომ ბრაუზერი ჯერ აპატარავებს, და სწორედ ასეთ ფოტოს იღებს
+       ბევრი ტელეფონი. */
+    /* JPEG ტელეფონის ჩვეულებრივი ფოტოა და კოდში სხვა გზით მიდის, ვიდრე PNG
+       (PNG WebP-ად ინახავს გამჭვირვალობას), ამიტომ ორივე მოწმდება. JPEG-ს
+       თავად ბრაუზერი ხატავს, რადგან Node-ს JPEG-ის ჩამწერი არ აქვს. */
+    const jpegData=await evaluate("const c=document.createElement('canvas');c.width=6000;c.height=5000;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,6000,5000);g.addColorStop(0,'#3366cc');g.addColorStop(1,'#cc6633');x.fillStyle=g;x.fillRect(0,0,6000,5000);return c.toDataURL('image/jpeg',0.92).split(',')[1];");
+    const bigFiles=[{path:join(profile,"e2e-big.png"),data:bigPng(6000,5000),format:"webp"},{path:join(profile,"e2e-big.jpg"),data:Buffer.from(jpegData,"base64"),format:"jpg"}];
+    for(const file of bigFiles){
+      const kind=file.format==="jpg"?"JPEG":"PNG";
+      await writeFile(file.path,file.data);
+      {const {root}=await send("DOM.getDocument",{depth:-1});const {nodeId}=await send("DOM.querySelector",{nodeId:root.nodeId,selector:"section[aria-label=მიმოწერა] input[type=file]"});await send("DOM.setFileInputFiles",{files:[file.path],nodeId});}
+      let bigId=null;
+      check(`30 მეგაპიქსელიანი ${kind} აიტვირთა`,await until(async()=>{bigId=await evaluate("const img=document.querySelector('section[aria-label=მიმოწერა] button[aria-label=\"ფოტოს მოხსნა\"]')?.parentElement?.querySelector('img');return img?.src.match(/evidence\\/[a-f0-9]{20}/)?.[0]??null;");return !!bigId;},90_000));
+      if(bigId){
+        cloudIds.push(bigId);
+        const stored=await cloudinary.api.resource(bigId);
+        check(`${kind}: Cloudinary-ში 2560 პიქსელამდე დაპატარავებული ჩავიდა, პროპორციით`,Math.max(stored.width,stored.height)===2560&&Math.abs(stored.width/stored.height-1.2)<0.01);
+        check(`${kind}: ფორმატი ${file.format}, 2 MB-ზე ნაკლები`,stored.format===file.format&&stored.bytes<2*1024*1024);
+      }
+      check(`${kind}: ეკრანზე ჩავარდნის შეტყობინება არ ჩანს`,!(await evaluate("return document.querySelector('section[aria-label=მიმოწერა] [role=alert]')?.textContent??'';")).includes("ვერ"));
+      await evaluate("document.querySelector('section[aria-label=მიმოწერა] button[aria-label=\"ფოტოს მოხსნა\"]')?.click();return true;");
+      check(`${kind}: მოხსნილი ფოტო გაგზავნამდე ქრება`,await until(()=>evaluate("return !document.querySelector('section[aria-label=მიმოწერა] button[aria-label=\"ფოტოს მოხსნა\"]');")));
+    }
     const png=join(profile,"e2e-photo.png");await writeFile(png,Buffer.from(TINY_PNG,"base64"));
     mock={public_id:realPhoto,secure_url:"https://res.cloudinary.com/e2e/image/upload/e2e.png"};mockStatus=200;
     await send("Fetch.enable",{patterns:[{urlPattern:"*api.cloudinary.com*",requestStage:"Request"}]});
@@ -183,7 +224,7 @@ try {
     check("ატვირთული ფოტო გაგზავნამდე ჩანს და მოხსნა შეიძლება",await until(()=>evaluate("return !!document.querySelector('section[aria-label=მიმოწერა] button[aria-label=\"ფოტოს მოხსნა\"]');")));
     /* ხელმოწერა ნამდვილ სერვერზე მოხდა, ბმულის კოდით და არა ანგარიშით */
     const quota=db.collection("uploadQuota").doc(`link:${createHash("sha256").update(codes[1]).digest("hex")}`);refs.push(quota);
-    check("ატვირთვას სერვერმა ბმულის კოდით მოაწერა ხელი",(await quota.get()).data()?.count===1);
+    check("ატვირთვას სერვერმა ბმულის კოდით მოაწერა ხელი",(await quota.get()).data()?.count===3);
   }
   mock={messages:[{id:"m1",at:stamp,from:"buyer",text:`${tag} სად გამოვაგზავნო?`},{id:"m2",at:stamp+1,from:"admin",text:`${tag} კურიერი ხვალ მოვა`},{id:"m4",at:stamp+3,from:"buyer",text:`${tag} კარგი`,...(realPhoto?{photos:[realPhoto]}:{})}],open:true};mockStatus=200;lastPost=null;
   await send("Fetch.enable",{patterns:[{urlPattern:`*/api/o/${codes[1]}/messages`,requestStage:"Request"}]});
@@ -257,6 +298,7 @@ finally {
   if(profile?.startsWith(join(tmpdir(),"all4kids-screens-")))await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:300});
   for(const user of accounts){await db.recursiveDelete(db.collection("users").doc(user.uid));await auth.deleteUser(user.uid).catch(()=>{});}
   for(const ref of refs.reverse())await db.recursiveDelete(ref);
+  for(const id of cloudIds)await cloudinary.uploader.destroy(id,{invalidate:true}).catch(()=>{});
   check("საკუთარი მონაცემები გასუფთავებულია",refs.length===0||(await db.getAll(...refs)).every(s=>!s.exists));
   console.log(`Screens: ${passed} passed, ${failed} failed. Own fixtures cleaned.`);process.exitCode=failed?1:0;
 }

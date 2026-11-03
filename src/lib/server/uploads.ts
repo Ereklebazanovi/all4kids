@@ -4,7 +4,6 @@ import { createHash, randomBytes } from "node:crypto";
 import cloudinary from "@/lib/cloudinary";
 import { adminDb } from "@/lib/firebase/adminApp";
 import { COLLECTIONS } from "@/lib/firebase/collections";
-import { hasAccount } from "@/lib/server/auth";
 import { resolveOrderLink } from "@/lib/server/order-links";
 import { EVIDENCE_FOLDER, isThreadOpen } from "@/lib/server/request-threads";
 import type { SubOrder } from "@/types";
@@ -30,10 +29,20 @@ import type { SubOrder } from "@/types";
    ფოტო ხვდება და არა, მაგალითად, კატალოგის სურათი.
    ========================================================================== */
 
-/** ანგარიშის მქონე დღეში: მაღაზია ბევრ პროდუქტს ერთ დღეს დებს */
+/* ჭერი ბოტს ზღუდავს და არა ნამდვილ ადამიანს, ამიტომ ყოველი რიცხვი იმ
+   დღით არის გაზომილი, როცა ადამიანს ყველაზე მეტი სჭირდება. ჩავარდნილი ცდაც
+   ითვლება, რადგან ხელმოწერა ატვირთვამდე იხარჯება. */
+
+/** ჩვეულებრივ ანგარიშს დღეში: დაფის სამ განცხადებას და განაცხადს ბევრჯერ ჰყოფნის */
 export const UPLOADS_PER_DAY_ACCOUNT = 150;
-/** შეკვეთის ბმულით დღეში: დაბრუნებაზე რამდენიმე ფოტო სრულიად ჰყოფნის */
-export const UPLOADS_PER_DAY_LINK = 15;
+/**
+ * დამტკიცებულ მაღაზიასა და ადმინს დღეში. მაღაზია პირველ დღეს მთელ კატალოგს
+ * დებს, პროდუქტზე 5 ფოტომდე, ანუ 40 პროდუქტი უკვე 200 ფოტოა. ორივე როლს
+ * ადმინი ანიჭებს, ამიტომ ეს ჭერი ბოტისთვის მიუწვდომელია.
+ */
+export const UPLOADS_PER_DAY_SHOP = 1000;
+/** შეკვეთის ბმულით დღეში: წერილზე 3 ფოტოა, დაზიანებას კი რამდენიმე კუთხიდან იღებენ */
+export const UPLOADS_PER_DAY_LINK = 30;
 
 export class UploadSignError extends Error {
   constructor(
@@ -126,11 +135,20 @@ export async function signUpload(input: {
     await charge(`link:${hashed}`, UPLOADS_PER_DAY_LINK);
   } else {
     /* სტუმრის ანონიმური სესია ბოტისთვის უფასოა, ანუ მასზე დათვლილი ლიმიტი
-       ახალი სესიით იშლება: ანგარიში სავალდებულოა (`hasAccount`) */
-    if (!input.uid || !(await hasAccount(input.uid))) {
+       ახალი სესიით იშლება: ანგარიში სავალდებულოა. ანგარიში `users/{uid}`
+       დოკუმენტია, იგივე, რასაც `hasAccount` ამოწმებს; აქ ის პირდაპირ
+       იკითხება, რადგან ჭერს როლიც სჭირდება. */
+    const user = input.uid
+      ? await adminDb.collection(COLLECTIONS.users).doc(input.uid).get()
+      : null;
+    if (!input.uid || !user?.exists) {
       throw new UploadSignError("ფოტოს ასატვირთად შედით ანგარიშში.", 401);
     }
-    await charge(`uid:${input.uid}`, UPLOADS_PER_DAY_ACCOUNT);
+    const role = user.get("role");
+    await charge(
+      `uid:${input.uid}`,
+      role === "vendor" || role === "admin" ? UPLOADS_PER_DAY_SHOP : UPLOADS_PER_DAY_ACCOUNT
+    );
   }
 
   const folder = input.purpose === "thread" ? EVIDENCE_FOLDER : "uploads";

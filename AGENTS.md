@@ -495,14 +495,31 @@ inside the catalog once a parent is selected.
   open, which is the one place a person without an account needs a camera.
   It signs one random `public_id` with `overwrite: false`, so a ticket
   cannot replace someone else's file and cannot be reused for a second one,
-  and it counts per day in `uploadQuota` (150 per account, 15 per link,
-  link codes hashed), charged before signing, inside a transaction, and
-  closed in `firestore.rules` like every other ceiling. The preset itself
-  must be set to **Signed** in the Cloudinary console, with an allowed
-  format list and an incoming size limit: until that switch the old open
-  door still works, and the code alone closes nothing. Scenario 23 of
+  and it counts per day in `uploadQuota`, charged before signing, inside a
+  transaction, and closed in `firestore.rules` like every other ceiling.
+  **A ceiling must stop a bot and never a real person on their busiest
+  day**, so each number is sized for that day: 150 for an ordinary account,
+  1000 for an approved shop or an admin (a shop puts its catalog online in
+  one sitting, five photos a product, and both roles are granted by an
+  admin, so a bot cannot reach them), 30 per order link, link codes hashed.
+  Failed attempts count, which is part of why the shop number is generous.
+  The widget also removes the failure a legitimate user hit most often,
+  long before signing existed: the free plan refuses a file over 10 MB or
+  over 25 megapixels, and many phones shoot 48 to 200, so a large photo is
+  redrawn in the browser to at most 2560 px before it is signed (a format
+  the browser cannot read, HEIC in Chrome, goes as it is, since Cloudinary
+  can). It prepares first and signs second, so a rejected file never
+  spends the quota, and it retries a network failure once with the same
+  ticket, which `overwrite: false` makes safe. The preset itself must be
+  set to **Signed** in the Cloudinary console: until that switch the old
+  open door still works, and the code alone closes nothing. There is
+  deliberately no allowed-format list on the preset: the signature already
+  closes the door, and a list is one more way to refuse a real parent's
+  photo. Scenario 23 of
   `e2e-orders.mjs` makes one real signed upload and deletes it, because
-  only Cloudinary can say whether a signature is valid.
+  only Cloudinary can say whether a signature is valid, and the screens
+  check uploads a real 30 megapixel image through the widget and asserts
+  what Cloudinary stored.
 - **"Has a uid" and "has an account" are different questions, and `hasAccount`
   is where the difference lives.** Anonymous sign-in is deliberately on
   (`startGuestSession`), so a guest token is as real as any other and

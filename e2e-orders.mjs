@@ -3038,13 +3038,24 @@ async function scenarioUploadSigning({ customerToken, customerUid, vendorId }) {
 
     /* ჭერი თბილისის დღით ითვლება, ისევე როგორც სერვერზე */
     const today = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    await quotas[1].set({ day: today, count: 15, updatedAt: Date.now() });
+    await quotas[1].set({ day: today, count: 30, updatedAt: Date.now() });
     const capped = await sign({ purpose: "thread", code });
     check("ბმულის დღიური ჭერი მუშაობს", capped.status, 429);
     check("ჭერზე მიზეზი ქართულად წერია", capped.data.error?.includes("ლიმიტი შუაღამისას განახლდება"), true);
-    await quotas[1].set({ day: "2000-01-01", count: 15, updatedAt: 0 });
+    await quotas[1].set({ day: "2000-01-01", count: 30, updatedAt: 0 });
     const fresh = await sign({ purpose: "thread", code });
     check("გუშინდელი მრიცხველი დღეს არ ზღუდავს", fresh.status, 200);
+
+    /* ჭერი ბოტს უნდა აჩერებდეს და არა მაღაზიას, რომელიც კატალოგს ერთ დღეს დებს */
+    await quotas[0].set({ day: today, count: 150, updatedAt: Date.now() });
+    check("ჩვეულებრივი ანგარიში 150-ზე ჩერდება", (await sign({ purpose: "general" }, customerToken)).status, 429);
+    const shopQuota = db.collection("uploadQuota").doc(`uid:${vendorId}`);
+    quotas.push(shopQuota);
+    const vendorToken = await idTokenFor(vendorId);
+    await shopQuota.set({ day: today, count: 150, updatedAt: Date.now() });
+    check("მაღაზია 150-ის მერეც ტვირთავს", (await sign({ purpose: "general" }, vendorToken)).status, 200);
+    await shopQuota.set({ day: today, count: 1000, updatedAt: Date.now() });
+    check("მაღაზიასაც აქვს ჭერი", (await sign({ purpose: "general" }, vendorToken)).status, 429);
 
     /* ნამდვილი ატვირთვა: ხელმოწერას მხოლოდ Cloudinary ამოწმებს */
     const real = await upload(fresh.data);

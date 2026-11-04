@@ -152,7 +152,7 @@ export default function CategoryPicker({
               placeholder={
                 kind === "service"
                   ? "როგორ დაარქმევდით ამ მიმართულებას"
-                  : "მაგალითად, ხის განმავითარებელი სათამაშოები"
+                  : "მაგალითად, ხის სათამაშოები"
               }
             />
           </Field>

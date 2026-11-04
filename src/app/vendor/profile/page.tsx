@@ -280,6 +280,7 @@ export default function VendorProfilePage() {
             <div className="flex flex-col gap-2">
               <span className="text-sm font-medium text-gray-800">ლოგო</span>
               <ImageUploader
+                frame
                 images={logo}
                 max={1}
                 onAdd={(id) => setLogo([id])}

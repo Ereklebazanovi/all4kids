@@ -285,6 +285,7 @@ export default function ServiceForm({
         <ImageUploader
           images={images}
           minSide={MIN_PHOTO_SIDE}
+          frame
           onAdd={(id) =>
             setImages((previous) =>
               previous.includes(id) ? previous : [...previous, id]

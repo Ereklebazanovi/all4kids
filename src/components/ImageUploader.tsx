@@ -11,6 +11,8 @@ interface Props {
   max?: number;
   /** ფოტოს მოკლე მხარის მინიმუმი პიქსელებში, იხ. `MIN_PHOTO_SIDE` */
   minSide?: number;
+  /** ატვირთვამდე კვადრატული ჩარჩო, იხ. `PhotoFramer` */
+  frame?: boolean;
 }
 
 /** სურათების ატვირთვა პირდაპირ Cloudinary-ზე */
@@ -20,6 +22,7 @@ export default function ImageUploader({
   onRemove,
   max = 5,
   minSide,
+  frame = false,
 }: Props) {
   return (
     <div className="flex flex-wrap gap-3">
@@ -53,6 +56,7 @@ export default function ImageUploader({
       <UploadWidget
         maxFiles={Math.max(1, max - images.length)}
         minSide={minSide}
+        frame={frame}
         onUploaded={(asset) => onAdd(asset.publicId)}
       >
         {(open) =>

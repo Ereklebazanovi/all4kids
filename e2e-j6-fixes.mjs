@@ -5,12 +5,16 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
+import { v2 as cloudinary } from "cloudinary";
 import { cert, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 
 const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 const PORT = 9348;
+/* ნამდვილ Cloudinary-ზე ატვირთული ფაილები: ბოლოს იშლება */
+const cloudIds = [];
+cloudinary.config({ cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, api_key: process.env.CLOUDINARY_API_KEY, api_secret: process.env.CLOUDINARY_API_SECRET });
 const stamp = Date.now(), tag = `[e2e] J6 ${stamp}`, password = `J6fixes-${stamp}`;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 initializeApp({ credential: cert({ projectId: process.env.FIREBASE_ADMIN_PROJECT_ID, clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL, privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n") }) });
@@ -335,13 +339,91 @@ try {
   await writeFile(uploadFile, pngOf(600, 600));
   await mockRequest("*api.cloudinary.com*");
   const dom = await send("DOM.getDocument"); const fileInput = await send("DOM.querySelector", { nodeId:dom.root.nodeId, selector:'main input[type=file]' });
+  const confirmFrame = async () => { await until(()=>evaluate("return !!document.querySelector('dialog[open][aria-label=\"ფოტოს ჩარჩო\"]');")); await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='დადასტურება')?.click();return true;"); await until(()=>evaluate("return !document.querySelector('dialog[open]');")); };
   await send("DOM.setFileInputFiles", {nodeId:fileInput.nodeId,files:[uploadFile]});
+  await confirmFrame();
   check("V12: ატვირთვის ჩავარდნა ქართულად ჩანს", await until(async()=> (await text()).includes("ვერ აიტვირთა")));
   await mockRequest("*api.cloudinary.com*", {public_id:"j6-preview",secure_url:"https://res.cloudinary.com/demo/image/upload/sample.jpg"}, 200);
   await send("DOM.setFileInputFiles", {nodeId:fileInput.nodeId,files:[uploadFile]});
-  check("V12: ფოტოს განმეორებით არჩევა მუშაობს", await until(()=>evaluate("return document.querySelectorAll('main img').length===5;"))); await send("Fetch.disable");
+  await confirmFrame();
+  check("V12: ფოტოს განმეორებით არჩევა მუშაობს", await until(()=>evaluate("return [...document.querySelectorAll('main img')].filter(i=>!i.closest('dialog')).length===5;"))); await send("Fetch.disable");
   const uploadQuota = db.collection("uploadQuota").doc(`uid:${vendor.uid}`); refs.push(uploadQuota);
   check("V12: ორივე ატვირთვას სერვერმა მოაწერა ხელი", (await uploadQuota.get()).data()?.count===2);
+  /* ფოტოს ჩარჩო (04.11.2026): ნამდვილი ატვირთვა ნამდვილ Cloudinary-ზე,
+     რადგან რა დაიხატა, მხოლოდ შენახული ფაილი ამბობს. 1200×800 ფოტო
+     ჩვეულებრივი ტელეფონის ფოტოს ფორმაა, რომელსაც საიტი კვადრატად ჭრიდა. */
+  const wide = join(profile, "j6-wide.png"); await writeFile(wide, pngOf(1200, 800));
+  /* სატესტო ნივთის ოთხივე ფოტო ერთი და იგივე id-ია („sample“): ერთი
+     „ფოტოს წაშლა“ ყველას შლის, და დუბლირებული გასაღებით React-ის დახატული
+     რაოდენობა ზუსტად ვერ განისაზღვრება. ნამდვილ ფორმას დუბლიკატი არ აქვს
+     (`onAdd` იმეორებს მხოლოდ ახალს), ამიტომ აქ მხოლოდ კლება მოწმდება. */
+  const removable = "return document.querySelectorAll('main button[aria-label=\"ფოტოს წაშლა\"]').length;";
+  const beforeRemove = await evaluate(removable);
+  await evaluate("document.querySelector('main button[aria-label=\"ფოტოს წაშლა\"]')?.click();return true;");
+  check("ჩარჩო: ფორმაში ადგილი გათავისუფლდა", await until(async()=> (await evaluate(removable)) < beforeRemove));
+  const shownIds = "return [...document.querySelectorAll('main img')].map(i=>(i.currentSrc||i.src).match(/uploads\\/[a-f0-9]{20}/)?.[0]).filter(Boolean);";
+  const dialogOpen = "return !!document.querySelector('dialog[open][aria-label=\"ფოტოს ჩარჩო\"]');";
+  const pressInDialog = (label) => evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()===${JSON.stringify(label)})?.click();return true;`);
+  const pick = async () => { const d = await send("DOM.getDocument"); const input = await send("DOM.querySelector", { nodeId:d.root.nodeId, selector:'main input[type=file]' }); await send("DOM.setFileInputFiles", { nodeId:input.nodeId, files:[wide] }); };
+  const framedUpload = async (setup) => {
+    const before = await evaluate(shownIds);
+    await pick();
+    const opened = await until(()=>evaluate(dialogOpen));
+    if (setup) await setup();
+    await pressInDialog("დადასტურება");
+    let id = null;
+    await until(async()=>{ id = (await evaluate(shownIds)).find(x=>!before.includes(x)) ?? null; return !!id; }, 60_000);
+    if (id) cloudIds.push(id);
+    return { opened, id };
+  };
+  const imageLeft = "return parseFloat(document.querySelector('dialog[open] [role=img] img')?.style.left ?? 'NaN');";
+
+  const filled = await framedUpload(async () => {
+    await screenshot("framer-desktop");
+    const before = await evaluate(imageLeft);
+    const box = await evaluate("const r=document.querySelector('dialog[open] [role=img]').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};");
+    await send("Input.dispatchMouseEvent", { type:"mousePressed", x:box.x, y:box.y, button:"left", clickCount:1 });
+    for (let step = 1; step <= 5; step++) await send("Input.dispatchMouseEvent", { type:"mouseMoved", x:box.x + step * 20, y:box.y, button:"left", buttons:1 });
+    await send("Input.dispatchMouseEvent", { type:"mouseReleased", x:box.x + 100, y:box.y, button:"left", clickCount:1 });
+    check("ჩარჩო: მაუსით გადაადგილება ფოტოს ამოძრავებს", (await evaluate(imageLeft)) > before);
+  });
+  check("ჩარჩო: ფოტოს არჩევისას ფანჯარა იხსნება", filled.opened);
+  if (filled.id) {
+    const stored = await cloudinary.api.resource(filled.id);
+    check("ჩარჩო: ნაგულისხმევი შევსება კვადრატს ტვირთავს, მოკლე მხარის ზომით", [stored.width, stored.height], [800, 800]);
+  } else check("ჩარჩო: შევსებული ფოტო აიტვირთა", false);
+
+  const fitted = await framedUpload(async () => {
+    await pressInDialog("მთლიანად ჩატევა");
+    check("ჩარჩო: „მთლიანად ჩატევა“ მასშტაბს მინიმუმზე სვამს", await until(()=>evaluate("const r=document.querySelector('dialog[open] input[type=range]');return Math.abs(Number(r.value)-Number(r.min))<1e-6;")));
+  });
+  if (fitted.id) {
+    const stored = await cloudinary.api.resource(fitted.id);
+    check("ჩარჩო: მთლიანად ჩატეული ფოტო კვადრატია, გრძელი მხარის ზომით", [stored.width, stored.height], [1200, 1200]);
+  } else check("ჩარჩო: ჩატეული ფოტო აიტვირთა", false);
+
+  /* ორი თითით მასშტაბი ტელეფონზე, ნამდვილი შეხებით და არა მაუსით */
+  /* ყველაზე დაბალი გავრცელებული ტელეფონი (iPhone SE): ღილაკები გადახვევის გარეშე უნდა ჩანდეს */
+  await send("Emulation.setDeviceMetricsOverride", { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+  await pick();
+  check("ჩარჩო: ტელეფონზეც იხსნება", await until(()=>evaluate(dialogOpen)));
+  await wait(400); await screenshot("framer-phone");
+  check("ჩარჩო: ტელეფონზე ფანჯარა ეკრანში ეტევა", await evaluate("const r=document.querySelector('dialog[open]').getBoundingClientRect();return r.left>=0 && r.right<=window.innerWidth;"));
+  check("ჩარჩო: დაბალ ტელეფონზე „დადასტურება“ გადახვევის გარეშე ჩანს", await evaluate("const b=[...document.querySelectorAll('dialog[open] button')].find(x=>x.textContent.trim()==='დადასტურება');const r=b.getBoundingClientRect();return r.bottom<=window.innerHeight && r.top>=0;"));
+  const zoomBefore = await evaluate("return Number(document.querySelector('dialog[open] input[type=range]').value);");
+  const centre = await evaluate("const r=document.querySelector('dialog[open] [role=img]').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};");
+  await send("Input.dispatchTouchEvent", { type:"touchStart", touchPoints:[{ x:centre.x-30, y:centre.y, id:1 }, { x:centre.x+30, y:centre.y, id:2 }] });
+  for (let step = 1; step <= 5; step++) await send("Input.dispatchTouchEvent", { type:"touchMove", touchPoints:[{ x:centre.x-30-step*15, y:centre.y, id:1 }, { x:centre.x+30+step*15, y:centre.y, id:2 }] });
+  await send("Input.dispatchTouchEvent", { type:"touchEnd", touchPoints:[] });
+  check("ჩარჩო: ორი თითის გაშლა ადიდებს", (await evaluate("return Number(document.querySelector('dialog[open] input[type=range]').value);")) > zoomBefore);
+  const quotaBeforeSkip = (await uploadQuota.get()).data()?.count;
+  await pressInDialog("ამ ფოტოს გამოტოვება");
+  check("ჩარჩო: გამოტოვება ფანჯარას ხურავს", await until(()=>evaluate("return !document.querySelector('dialog[open]');")));
+  await wait(800);
+  check("ჩარჩო: გამოტოვებული ფოტო არ იტვირთება და ლიმიტს არ ხარჯავს", (await uploadQuota.get()).data()?.count === quotaBeforeSkip && (await evaluate(shownIds)).length === 2);
+  await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   /* პროდუქტის გალერეა (03.11.2026): ადრე მეორე ფოტო 80 პიქსელიან სურათად
      იდგა და მასზე ვერაფერს დააჭერდი. ახლა მინიატურა, თითის გასმა, ისარი,
      კლავიატურა და სრული ეკრანი ერთ ზოლს ახვევს. */
@@ -447,6 +529,7 @@ finally {
   ws?.close(); chrome?.kill(); await wait(500);
   if(profile?.startsWith(join(tmpdir(), "all4kids-j6-fixes-"))) await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:300});
   for (const user of accounts) { await db.recursiveDelete(db.collection("users").doc(user.uid)); await auth.deleteUser(user.uid).catch(()=>{}); }
+  for (const id of cloudIds) await cloudinary.uploader.destroy(id, { invalidate: true }).catch(() => {});
   for (const ref of refs.reverse()) {
     if (ref.parent.id === "orders") { const links = await db.collection("orderLinks").where("orderId","==",ref.id).get(); for(const link of links.docs) await link.ref.delete(); }
     await db.recursiveDelete(ref);

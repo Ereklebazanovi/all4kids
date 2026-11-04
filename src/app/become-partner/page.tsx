@@ -527,6 +527,7 @@ export default function BecomePartnerPage() {
               მაღაზიის სახელთან ერთად გამოჩნდება. სასურველია კვადრატული.
             </span>
             <ImageUploader
+              frame
               images={logo}
               max={1}
               onAdd={(id) => setLogo([id])}

@@ -569,6 +569,7 @@ function CategoryRow({
               : "ფოტო არ არის, ამიტომ ბოლოს დამატებული პროდუქტის ფოტო ჩანს. ატვირთეთ, რომ არჩევანი თქვენი იყოს."}
           </p>
           <ImageUploader
+            frame
             images={category.imageUrl ? [category.imageUrl] : []}
             max={1}
             onAdd={(publicId) => onCoverChange(category, publicId)}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type ReactNode } from "react";
+import PhotoFramer, { type FramerJob } from "@/components/PhotoFramer";
 import { Notice } from "@/components/ui/Surface";
 import { auth } from "@/lib/firebase/clientApp";
 
@@ -162,19 +163,51 @@ async function deliver(ticket: UploadTicket, photo: Blob, name: string): Promise
  * @param orderLink შეკვეთის ბმულის კოდი: მყიდველი ანგარიშის გარეშე ამით ტვირთავს
  * @param minSide ფოტოს მოკლე მხარის მინიმუმი; ბრაუზერისთვის წაუკითხავი
  *   ფორმატი (HEIC Chrome-ში) ვერ გაიზომება და გადის
+ * @param frame ატვირთვამდე კვადრატული ჩარჩო (`PhotoFramer`): იქ, სადაც საიტი
+ *   ფოტოს კვადრატად ხატავს. მიმოწერის მტკიცებულებას ჩარჩო არ აქვს, განზრახ:
+ *   მოჭრილი ფოტო დავაში სუსტია
  */
-export default function UploadWidget({ onUploaded, maxFiles = 1, purpose = "general", orderLink, minSide = 0, children }: {
+export default function UploadWidget({ onUploaded, maxFiles = 1, purpose = "general", orderLink, minSide = 0, frame = false, children }: {
   onUploaded: (asset: UploadedAsset) => void;
   maxFiles?: number;
   purpose?: "general" | "thread";
   orderLink?: string;
   minSide?: number;
+  frame?: boolean;
   children: (open: () => void) => ReactNode;
 }) {
   const inputId = useId();
   const inFlight = useRef(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  /* ჩარჩოს ფანჯარა ატვირთვის ციკლის შუაშია: ციკლი ელოდება, ფანჯარა კი
+     პასუხს `framed`-ით აბრუნებს */
+  const [framing, setFraming] = useState<FramerJob | null>(null);
+  const framed = useRef<((photo: Blob | null) => void) | null>(null);
+
+  /** ფოტო ჩარჩოში; `null`, თუ მაღაზიამ ის გამოტოვა */
+  async function frameOf(photo: Blob, name: string, index: number, total: number): Promise<Blob | null> {
+    const url = URL.createObjectURL(photo);
+    try {
+      const size = await new Promise<{ width: number; height: number } | null>((resolve) => {
+        const image = new Image();
+        image.onload = () => resolve(image.naturalWidth > 0 ? { width: image.naturalWidth, height: image.naturalHeight } : null);
+        image.onerror = () => resolve(null);
+        image.src = url;
+      });
+      /* ბრაუზერი ფოტოს ვერ კითხულობს (HEIC Chrome-ში): ჩარჩო ვერ დაიხატება,
+         ფოტო ისე მიდის და საიტზე Cloudinary-ის ავტომატური ჭრით ჩანს */
+      if (!size) return photo;
+      return await new Promise<Blob | null>((resolve) => {
+        framed.current = resolve;
+        setFraming({ url, ...size, name, index, total });
+      });
+    } finally {
+      framed.current = null;
+      setFraming(null);
+      URL.revokeObjectURL(url);
+    }
+  }
 
   async function upload(files: File[]) {
     if (inFlight.current || files.length === 0) return;
@@ -203,6 +236,12 @@ export default function UploadWidget({ onUploaded, maxFiles = 1, purpose = "gene
           skipped.push(caught.message);
           continue;
         }
+        if (frame) {
+          const chosen = await frameOf(photo, file.name, index + 1, files.length);
+          // გამოტოვებული ფოტო შეცდომა არ არის: მაღაზიამ ასე გადაწყვიტა
+          if (!chosen) continue;
+          photo = chosen;
+        }
         const ticket = await requestTicket(purpose, orderLink);
         onUploaded(await deliver(ticket, photo, file.name));
       }
@@ -221,6 +260,7 @@ export default function UploadWidget({ onUploaded, maxFiles = 1, purpose = "gene
     <input id={inputId} type="file" accept="image/*,.heic,.heif" multiple={maxFiles > 1} hidden aria-label="ფოტოების არჩევა"
       onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void upload(files); }} />
     {children(() => { if (!progress) document.getElementById(inputId)?.click(); })}
+    {framing && <PhotoFramer key={framing.url} job={framing} minSide={minSide} onDone={(photo) => framed.current?.(photo)} />}
     {progress && <p role="status" className="tnum text-sm text-gray-600">{progress}</p>}
     {error && <div role="alert"><Notice>{error}</Notice></div>}
   </>;

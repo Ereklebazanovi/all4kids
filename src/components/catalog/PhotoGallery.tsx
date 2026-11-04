@@ -113,16 +113,20 @@ export default function PhotoGallery({ images, alt }: { images: string[]; alt: s
               aria-label={`${alt}: ფოტო ${position + 1}, სრულ ეკრანზე ნახვა`}
               className="w-full shrink-0 cursor-zoom-in snap-center"
             >
+              {/* მთავარი ფოტო მთლიანად ჩანს, თეთრ ფონზე, და არ იჭრება: ბარათზე
+                  კვადრატი ერთნაირი ბადისთვისაა, აქ კი მშობელი ნივთს სწავლობს.
+                  ჩარჩოში ატვირთული ფოტო ისედაც კვადრატია და ზუსტად ისე ჩანს,
+                  როგორც მაღაზიამ ჩასვა (`PhotoFramer`). */}
               <CldImage
                 src={image}
                 width={900}
                 height={900}
-                crop="fill"
+                crop="limit"
                 /* ღილაკის სახელი ეკრანის მკითხველისთვისაა, alt კი Google-ის
                    სურათებისთვის, ამიტომ ორივე წერია */
                 alt={position === 0 ? alt : `${alt}: ფოტო ${position + 1}`}
                 priority={position === 0}
-                className="aspect-square w-full object-cover"
+                className="aspect-square w-full object-contain"
               />
             </button>
           ))}

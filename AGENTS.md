@@ -184,7 +184,20 @@ Compose from `src/components/ui/` instead of writing new markup:
   shown: one `scroll-snap` strip that thumbnails, swipe, arrows, keys and the
   full-screen view all drive, so the browser does the touch handling. The old
   pages showed extra photos as 80px images that did nothing, which the
-  founder's team found on the first product with two photos.
+  founder's team found on the first product with two photos. The main photo
+  there is `crop="limit"` on white, whole and never cut, because a parent
+  studies the item on that page; cards stay a filled square for an even grid.
+- `PhotoFramer` (`src/components/`) is the square frame a photo passes
+  through before upload wherever the site draws it square: product and
+  service photos, shop logos, category covers (`frame` on `UploadWidget` /
+  `ImageUploader`). Drag, slider, two-finger pinch, wheel and arrow keys move
+  one frame measured in source pixels, and "მთლიანად ჩატევა" puts the whole
+  photo on white. What is in the frame is drawn and uploaded, so every place
+  shows the same thing. Cloudinary's `g_auto` was already on (next-cloudinary
+  adds it to every `fill`) and a photo was still half cut, because only the
+  shop knows what matters in it. The frame stops at `minSide`, so zooming
+  in cannot produce a blurred photo, and thread evidence deliberately has no
+  frame: a cropped photo is weak evidence.
 
 Panels are information design, not documents: summary tiles first, state encoded
 as a `Badge` as well as text, one clear next action per row.

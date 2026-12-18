@@ -22,19 +22,62 @@ import { absoluteUrl, IS_INDEXABLE } from "@/lib/site";
  * პრეფიქსად იმუშავებდა და `/vendor-terms`-საც დახურავდა, ეს კი საჯარო
  * დოკუმენტია და პარტნიორმა ის ძებნაშიც უნდა იპოვოს.
  */
+const PRIVATE_PATHS = [
+  "/admin",
+  "/vendor/",
+  "/vendor$",
+  "/cart",
+  "/checkout",
+  "/orders",
+  "/login",
+  "/register",
+  "/api/",
+];
+
+/**
+ * ბმულის გადახედვის ბოტები.
+ *
+ * ისინი კითხულობენ მხოლოდ იმ ერთ გვერდს, რომლის ბმულიც ვიღაცამ გააზიარა,
+ * იღებენ სათაურს, აღწერას და სურათს, და ძებნაში არაფერს ამატებენ. ამიტომ
+ * მათთვის კარი დაკეტილი კატალოგის დროსაც ღიაა. ეს რომ არ ყოფილიყო,
+ * LinkedIn-ზე, Facebook-ზე ან WhatsApp-ში გაზიარებული ბმული ცარიელ ბარათად
+ * გამოჩნდებოდა: LinkedIn-ის Featured ზუსტად ამაზე გაჩერდა („We couldn't
+ * generate a preview"). მაღაზიისთვისაც ესაა მთავარი გზა, რომ თავისი გვერდი
+ * (`/shops/{slug}`) თავის აუდიტორიას გაუზიაროს.
+ *
+ * საძიებო ბოტები (Googlebot, Bingbot) აქ განზრახ არ არის. AI crawler-ებს
+ * კი `src/proxy.ts` ისედაც კარშივე აჩერებს, robots.txt-ის კითხვამდე.
+ */
+const LINK_PREVIEW_BOTS = [
+  "LinkedInBot",
+  "facebookexternalhit",
+  "Facebot",
+  "Twitterbot",
+  "WhatsApp",
+  "TelegramBot",
+  "Slackbot",
+  "Discordbot",
+];
+
 export default function robots(): MetadataRoute.Robots {
-  /* დომენის ჩართვამდე კარი სრულად დაკეტილია.
+  /* დომენის ჩართვამდე კარი საძიებო სისტემებისთვის დაკეტილია.
 
      საიტი Vercel-ის მისამართზე ისედაც ხელმისაწვდომია, ანუ ღია robots.txt
      ნიშნავს, რომ Google ახლავე დაიწყებს კითხვას. კატალოგში კი ჯერ სამასამდე
      გამოგონილი პროდუქტია: ინდექსში მოხვედრილი ტყუილი კატალოგის ამოღება
      ბევრად უფრო ძნელია, ვიდრე თავიდან არ დაშვება.
 
+     ბოტი იმ ჯგუფს ემორჩილება, რომელიც მის სახელს ყველაზე ზუსტად ასახელებს,
+     ამიტომ გადახედვის ბოტები თავიანთ ჯგუფს მიჰყვებიან და `*` მათ არ ეხება.
+
      რუკა აქაც წერია განზრახ: ის თავად არაფერს ხსნის და ჩვენთვის მოსახერხებელია
      ხელით შემოწმებისას. */
   if (!IS_INDEXABLE) {
     return {
-      rules: { userAgent: "*", disallow: "/" },
+      rules: [
+        { userAgent: LINK_PREVIEW_BOTS, allow: "/", disallow: PRIVATE_PATHS },
+        { userAgent: "*", disallow: "/" },
+      ],
       sitemap: absoluteUrl("/sitemap.xml"),
     };
   }
@@ -43,17 +86,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: [
-        "/admin",
-        "/vendor/",
-        "/vendor$",
-        "/cart",
-        "/checkout",
-        "/orders",
-        "/login",
-        "/register",
-        "/api/",
-      ],
+      disallow: PRIVATE_PATHS,
     },
     sitemap: absoluteUrl("/sitemap.xml"),
   };
